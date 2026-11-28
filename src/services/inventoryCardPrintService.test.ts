@@ -4,6 +4,7 @@ import {
   calculatePrintMetrics,
   generateInventoryCardsHtml,
   getItemCategoryBilingual,
+  getPaperFormatCapabilities,
   InventoryItemForPrint,
 } from './inventoryCardPrintService';
 
@@ -92,6 +93,8 @@ test('generateInventoryCardsHtml renders bilingual_didactic Recto and Verso with
   assert.ok(html.includes('العون المسؤول<span class="fr">Agent responsable</span>'));
   assert.ok(html.includes('التعيين الجديد<span class="fr">Nouvelle affectation</span>'));
   assert.ok(html.includes('ملاحظة (التعيين)<span class="fr">Observation (Affectation)</span>'));
+  assert.equal(html.includes('bd-footer-note'), false);
+  assert.equal(html.includes('بطاقة جرد فردية مزدوجة اللغة'), false);
 });
 
 test('generateInventoryCardsHtml renders blank bilingual_didactic template with dotted/solid writing lines and escapes XSS', () => {
@@ -233,3 +236,175 @@ test('generateInventoryCardsHtml defaults to bilingual_didactic without classic 
   assert.equal(defaultHtml.includes('بطاقة الجرد العام للوسائل والتجهيزات التعليمية'), false);
 });
 
+test('QR code sits on the left of top header, identification table has vertical borders, and A4_DUAL renders a single page footer', () => {
+  const html = generateInventoryCardsHtml({
+    items: [SAMPLE_ITEM, { ...SAMPLE_ITEM, id: 'eq-2', serialNumber: '2025/099' }],
+    paperFormat: 'A4_DUAL',
+    printSides: 'front',
+    printScope: 'all',
+    includeQrCode: true,
+    includePageFooter: true,
+    showDualCutLine: false,
+    paperMargins: 'narrow',
+    cardBorderStyle: 'double',
+    ...SCHOOL_INFO,
+  });
+
+  // QR sits in top header next to Inventaire Constitutif, separated by RTL border-right
+  assert.ok(html.includes('border-right: 1.5px solid #000000'));
+  assert.ok(html.includes('<svg'));
+
+  // Cachet box stays clean for institutional stamp (no QR inside Cachet)
+  assert.ok(html.includes('الختم الرسمي / Cachet'));
+
+  // Identification strip uses explicit table borders for vertical divider between رقم الجرد and ختم المؤسسة
+  assert.equal(html.includes('bd-id-grid'), false);
+  assert.ok(html.includes('border: 1px solid #000000; background: #eef1ec;'));
+
+  // A4_DUAL with 2 items -> 1 sheet -> exactly 1 footer at bottom of paper (not duplicated per card)
+  assert.equal((html.match(/class="card-print-footer"/g) || []).length, 1);
+
+  // Dual cut line hidden when showDualCutLine=false, margins & double border applied
+  assert.equal(html.includes('class="dual-cut-line"'), false);
+  assert.ok(html.includes('margin: 4mm;'));
+  assert.ok(html.includes('border: 3px double #000000;'));
+});
+
+test('getPaperFormatCapabilities returns format-specific dimensions, margins, finance heights, and verso row counts', () => {
+  const a5 = getPaperFormatCapabilities('A5', 'single');
+  const a4 = getPaperFormatCapabilities('A4', 'single');
+  const dual = getPaperFormatCapabilities('A4_DUAL', 'all');
+  const table = getPaperFormatCapabilities('A5', 'table');
+
+  assert.equal(a5.dimensionsMm, '148×210 mm');
+  assert.equal(a5.supportsCutLine, false);
+  assert.equal(a5.financeRowHeightPx.compact, 24);
+  assert.equal(a4.financeRowHeightPx.expanded, 54);
+  assert.equal(a4.versoRows.spacious.priseEnCharge, 7);
+
+  assert.equal(dual.supportsCutLine, true);
+  assert.equal(dual.qrSizePx, 26);
+  assert.equal(dual.versoRows.compact.priseEnCharge, 5);
+
+  assert.equal(table.orientation, 'landscape');
+  assert.equal(table.supportsCardOptions, false);
+  assert.equal(table.supportsDuplexOrdering, false);
+});
+
+test('generateInventoryCardsHtml includes standalone toolbar only when standaloneToolbar is enabled and hides it in print', () => {
+  const withoutToolbar = generateInventoryCardsHtml({
+    items: [SAMPLE_ITEM],
+    paperFormat: 'A5',
+    printSides: 'both',
+    printScope: 'single',
+    ...SCHOOL_INFO,
+  });
+  assert.equal(withoutToolbar.includes('class="standalone-print-toolbar no-print"'), false);
+
+  const withToolbar = generateInventoryCardsHtml({
+    items: [SAMPLE_ITEM],
+    paperFormat: 'A5',
+    printSides: 'both',
+    printScope: 'single',
+    standaloneToolbar: true,
+    ...SCHOOL_INFO,
+  });
+  assert.ok(withToolbar.includes('class="standalone-print-toolbar no-print"'));
+  assert.ok(withToolbar.includes('has-standalone-toolbar'));
+  assert.ok(withToolbar.includes('بطاقة جرد الوسائل التعليمية (عربي/فرنسي)'));
+  assert.ok(withToolbar.includes('onclick="window.print()"'));
+  assert.ok(withToolbar.includes('onclick="window.close()"'));
+  assert.ok(withToolbar.includes('.standalone-print-toolbar {\n        display: none !important;'));
+});
+
+test('generateInventoryCardsHtml applies extended layout, typography, gutter, watermark, and appearance options', () => {
+  const html = generateInventoryCardsHtml({
+    items: [SAMPLE_ITEM],
+    paperFormat: 'A5',
+    printSides: 'both',
+    printScope: 'single',
+    orientation: 'landscape',
+    gutterMm: 12,
+    fontFamily: 'ManaraDocs',
+    customScalePercent: 120,
+    lineHeight: 'relaxed',
+    tableStriped: true,
+    compactRows: true,
+    highContrastBorders: true,
+    printBackgrounds: false,
+    watermark: 'custom',
+    customWatermarkText: '<script>alert(9)</script>أرشيف رسمي',
+    headerStyle: 'modern',
+    showRepublicHeader: true,
+    showMinistry: true,
+    showInstitutionDetails: true,
+    showLogo: true,
+    showDate: true,
+    includeStampBox: false,
+    includePageFooter: true,
+    showPrintDateTime: true,
+    customDisclaimer: 'وثيقة معتمدة للجرد المخبري',
+    showSignatures: true,
+    includeCardSignatures: true,
+    showTeacher: true,
+    teacherTitle: 'أستاذ العلوم',
+    reserveStampSpace: true,
+    ...SCHOOL_INFO,
+  });
+
+  // Font @font-face & font family
+  assert.ok(html.includes("font-family: 'ManaraDocs'"));
+  assert.ok(html.includes('/ManaraDocs_Amatti.ttf'));
+  // Landscape orientation override on A5 -> A5 landscape
+  assert.ok(html.includes('size: A5 landscape;'));
+  // Binding gutter padding right (calc(4.5mm + 12mm))
+  assert.ok(html.includes('calc(4.5mm + 12mm)'));
+  // Scale 120% -> baseFontPt (7) * 1.2 = 8.40pt
+  assert.ok(html.includes('font-size: 8.40pt;'));
+  // Relaxed line height
+  assert.ok(html.includes('line-height: 1.45;'));
+  // Watermark & XSS escape
+  assert.ok(html.includes('class="card-watermark"'));
+  assert.equal(html.includes('<script>alert(9)</script>'), false);
+  assert.ok(html.includes('&lt;script&gt;alert(9)&lt;/script&gt;أرشيف رسمي'));
+  // Republic, ministry, logo, date banner
+  assert.ok(html.includes('الجمهورية الجزائرية الديمقراطية الشعبية'));
+  assert.ok(html.includes('وزارة التربية الوطنية'));
+  assert.ok(html.includes('/ministry-logo.png'));
+  // Stamp box disabled
+  assert.equal(html.includes("Cachet de l'établissement"), false);
+  // Footer disclaimer & card signatures
+  assert.ok(html.includes('وثيقة معتمدة للجرد المخبري'));
+  assert.ok(html.includes('أستاذ العلوم'));
+  assert.ok(html.includes('card-stamp-circle'));
+});
+
+test('table registry renders dynamic signatures, striped rows, compact rows, and custom header options', () => {
+  const tableHtml = generateInventoryCardsHtml({
+    items: [SAMPLE_ITEM, { ...SAMPLE_ITEM, id: 'eq-2', serialNumber: '2025/099' }],
+    paperFormat: 'A4',
+    printSides: 'front',
+    printScope: 'table',
+    orientation: 'portrait',
+    gutterMm: 8,
+    tableStriped: true,
+    compactRows: true,
+    highContrastBorders: true,
+    showSignatures: true,
+    showTeacher: true,
+    teacherTitle: 'الأستاذ المؤطر للفيزياء',
+    showInspector: true,
+    inspectorTitle: 'مفتش التربية الوطنية',
+    reserveStampSpace: true,
+    customDisclaimer: 'جدول مصادق عليه',
+    ...SCHOOL_INFO,
+  });
+
+  assert.ok(tableHtml.includes('size: A4 portrait;'));
+  assert.ok(tableHtml.includes('table-striped'));
+  assert.ok(tableHtml.includes('compact-rows'));
+  assert.ok(tableHtml.includes('الأستاذ المؤطر للفيزياء'));
+  assert.ok(tableHtml.includes('مفتش التربية الوطنية'));
+  assert.ok(tableHtml.includes('stamp-reserve-oval'));
+  assert.ok(tableHtml.includes('جدول مصادق عليه'));
+});

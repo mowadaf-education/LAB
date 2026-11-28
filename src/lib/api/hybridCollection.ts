@@ -142,12 +142,14 @@ export function createHybridCollectionClient<T extends { id: string }>({
     } as T;
 
     let created = payload;
+    let apiSucceeded = false;
     try {
       const result = await fetchWithAuth(endpoint, {
         method: 'POST',
         body: JSON.stringify(payload),
       });
       if (result?.id) created = { ...payload, ...result };
+      apiSucceeded = true;
     } catch (apiErr) {
       console.warn(`API POST ${endpoint} unavailable, falling back to Firestore & cache:`, apiErr);
     }
@@ -156,11 +158,19 @@ export function createHybridCollectionClient<T extends { id: string }>({
       const schoolId = getActiveSchoolId();
       if (schoolId) {
         const docRef = doc(getUserCollection(schoolId, collectionKey), created.id);
-        await setDoc(
+        const fsPromise = setDoc(
           docRef,
           { ...stripUndefined(created), createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
           { merge: true }
-        );
+        ).catch((fsErr) => {
+          console.warn(`Firestore mirror error in ${collectionKey}.create:`, fsErr);
+        });
+        if (!apiSucceeded) {
+          await Promise.race([
+            fsPromise,
+            new Promise((resolve) => setTimeout(resolve, 1500)),
+          ]);
+        }
       }
     } catch (fsErr) {
       console.warn(`Firestore mirror error in ${collectionKey}.create:`, fsErr);
@@ -174,6 +184,7 @@ export function createHybridCollectionClient<T extends { id: string }>({
   async function update(id: string, data: Partial<T>): Promise<T> {
     const cleaned = stripUndefined(data);
     let updatedItem = { id, ...cleaned } as T;
+    let apiSucceeded = false;
 
     try {
       const result = await fetchWithAuth(`${endpoint}/${id}`, {
@@ -181,14 +192,28 @@ export function createHybridCollectionClient<T extends { id: string }>({
         body: JSON.stringify(cleaned),
       });
       if (result?.id) updatedItem = { ...cleaned, ...result, id } as T;
+      apiSucceeded = true;
     } catch (apiErr) {
       console.warn(`API PUT ${endpoint}/${id} unavailable, falling back to Firestore & cache:`, apiErr);
     }
 
     try {
-      for (const schoolId of getTargetSchoolIds()) {
-        const docRef = doc(getUserCollection(schoolId, collectionKey), id);
-        await setDoc(docRef, { ...cleaned, updatedAt: serverTimestamp() }, { merge: true });
+      const targets = getTargetSchoolIds();
+      if (targets.length > 0) {
+        const fsPromise = Promise.allSettled(
+          targets.map((schoolId) => {
+            const docRef = doc(getUserCollection(schoolId, collectionKey), id);
+            return setDoc(docRef, { ...cleaned, updatedAt: serverTimestamp() }, { merge: true });
+          })
+        ).catch((fsErr) => {
+          console.warn(`Firestore mirror error in ${collectionKey}.update:`, fsErr);
+        });
+        if (!apiSucceeded) {
+          await Promise.race([
+            fsPromise,
+            new Promise((resolve) => setTimeout(resolve, 1500)),
+          ]);
+        }
       }
     } catch (fsErr) {
       console.warn(`Firestore mirror error in ${collectionKey}.update:`, fsErr);

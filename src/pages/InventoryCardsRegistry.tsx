@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { 
   Printer, 
   Search, 
   Plus, 
   Database, 
-  ArrowRight,
   FileText,
   QrCode,
   Trash2,
@@ -14,26 +13,21 @@ import {
   ChevronDown,
   ChevronsUpDown,
   Eye,
-  Sliders,
   SlidersHorizontal,
   X,
   Check,
-  RotateCcw,
   Layers,
   FileSpreadsheet,
-  Calendar,
-  Building,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Edit3,
   Settings,
   Droplet,
   Stamp,
-  Copy,
-  Sparkles,
   Download,
-  ArrowUpDown
+  ArrowUpDown,
+  MapPin,
+  Building2,
+  FileCode2,
+  ExternalLink
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -44,27 +38,41 @@ import { ROUTES } from '../config/routes';
 import logo from '/ministry-logo.png';
 import { useTranslation } from 'react-i18next';
 import { useSqlCollection } from '../hooks/useSqlCollection';
-import { updateEquipment } from '../lib/api/equipment';
+import { createEquipment, updateEquipment } from '../lib/api/equipment';
 import { Equipment } from '../types/equipment';
 import {
   printInventoryCards,
+  openInventoryCardsInNewTab,
+  downloadInventoryCardsHtml,
   PrintColorMode,
   InventoryCardTemplate,
   FinancialTableHeight,
   DuplexOrder,
   QrPayloadMode,
   PrintFontScale,
+  PaperMargins,
+  CardBorderStyle,
+  VersoRowDensity,
+  getPaperFormatCapabilities,
   calculatePrintMetrics,
   getItemCategoryBilingual,
 } from '../services/inventoryCardPrintService';
 import InventoryCardPrintModal from '../components/InventoryCardPrintModal';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { useFeedback } from '../context/FeedbackContext';
 import { 
   getDateNumeric, 
   getSerialNumeric, 
   normalizeArabicForSort, 
   getPriceNumeric 
 } from '../hooks/useEquipmentLogic';
+import {
+  buildInventoryCardsCsv,
+  computeInventoryCardStats,
+  extractUniqueFieldOptions,
+  isInventoryCardIncomplete,
+  normalizeInventoryStatusCategory,
+} from '../utils/inventoryRegistryUtils';
 
 interface InventoryItem {
   id: string;
@@ -95,9 +103,31 @@ export default function InventoryCardsRegistry() {
     setHeaderLogoSrc((schoolLogo || '').trim() || logo);
   }, [schoolLogo]);
   const { openPrintSettingsModal, openPrintPreview } = usePrintSettings();
+  const { notify } = useFeedback();
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  const [supplierFilter, setSupplierFilter] = useState<string>('all');
+  const [locationFilter, setLocationFilter] = useState<string>('all');
+  const [openMenu, setOpenMenu] = useState<'templates' | 'export' | null>(null);
+  const toolbarMenusRef = useRef<HTMLDivElement>(null);
+
+  // Quick-Add Card Modal State
+  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+  const [isSavingNewCard, setIsSavingNewCard] = useState(false);
+  const [newCardForm, setNewCardForm] = useState({
+    serialNumber: '',
+    name: '',
+    type: 'other' as 'other' | 'tech',
+    foundationalInventory: '',
+    decennialReview: '',
+    totalQuantity: 1,
+    price: '',
+    supplier: '',
+    location: 'مخبر الوسائل التعليمية',
+    status: 'functional' as 'functional' | 'maintenance' | 'broken',
+    notes: '',
+  });
   
   // Printing and Formatting State
   const [printingItem, setPrintingItem] = useState<InventoryItem | null>(null);
@@ -107,7 +137,6 @@ export default function InventoryCardsRegistry() {
   const [paperFormat, setPaperFormat] = useState<PaperFormat>('A5');
   const [printSides, setPrintSides] = useState<PrintSides>('both');
   const [printScope, setPrintScope] = useState<PrintScope>('all');
-  const [previewCardSide, setPreviewCardSide] = useState<'front' | 'back'>('front');
   const [includeQrCode, setIncludeQrCode] = useState(true);
   const [includeSupervisorStamp, setIncludeSupervisorStamp] = useState(true);
   const [includeOfficialHeader, setIncludeOfficialHeader] = useState(true);
@@ -130,6 +159,11 @@ export default function InventoryCardsRegistry() {
   const [qrPayloadMode, setQrPayloadMode] = useState<QrPayloadMode>('short');
   const [includePageFooter, setIncludePageFooter] = useState<boolean>(false);
   const [printFontScale, setPrintFontScale] = useState<PrintFontScale>('normal');
+  const [paperMargins, setPaperMargins] = useState<PaperMargins>('standard');
+  const [showDualCutLine, setShowDualCutLine] = useState<boolean>(true);
+  const [cardBorderStyle, setCardBorderStyle] = useState<CardBorderStyle>('classic');
+  const [versoRowDensity, setVersoRowDensity] = useState<VersoRowDensity>('standard');
+  const [activePrintTab, setActivePrintTab] = useState<'scope_paper' | 'appearance' | 'auth' | 'fields'>('scope_paper');
   const [isBulkUpdating, setIsBulkUpdating] = useState<boolean>(false);
   const [isPrinting, setIsPrinting] = useState(false);
 
@@ -143,10 +177,30 @@ export default function InventoryCardsRegistry() {
 
   useEffect(() => {
     const handleAfterPrint = () => {
-      // Keep state intact or reset temporary printing item if needed
+      // Keep state intact
     };
     window.addEventListener('afterprint', handleAfterPrint);
     return () => window.removeEventListener('afterprint', handleAfterPrint);
+  }, []);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (toolbarMenusRef.current && !toolbarMenusRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+        setIsQuickAddOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   useEffect(() => {
@@ -274,52 +328,47 @@ export default function InventoryCardsRegistry() {
     });
   }, [items, sortDirection, sortField]);
 
+  const supplierOptions = React.useMemo(() => extractUniqueFieldOptions(items, 'supplier'), [items]);
+  const locationOptions = React.useMemo(() => extractUniqueFieldOptions(items, 'location'), [items]);
+
   const filteredItems = React.useMemo(() => {
-    return sortedItems.filter(item => 
-      item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.serialNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (item.supplier && item.supplier.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (item.location && item.location.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (item.notes && item.notes.toLowerCase().includes(searchTerm.toLowerCase()))
-    );
-  }, [sortedItems, searchTerm]);
+    const q = searchTerm.trim().toLowerCase();
+    return sortedItems.filter(item => {
+      if (supplierFilter !== 'all' && (item.supplier || '').trim() !== supplierFilter) return false;
+      if (locationFilter !== 'all' && (item.location || '').trim() !== locationFilter) return false;
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.serialNumber.toLowerCase().includes(q) ||
+        (item.supplier && item.supplier.toLowerCase().includes(q)) ||
+        (item.location && item.location.toLowerCase().includes(q)) ||
+        (item.notes && item.notes.toLowerCase().includes(q))
+      );
+    });
+  }, [sortedItems, searchTerm, supplierFilter, locationFilter]);
 
-  const isItemIncomplete = React.useCallback((item: InventoryItem) => {
-    return (
-      !item.foundationalInventory?.trim() ||
-      !item.decennialReview?.trim() ||
-      !item.supplier?.trim() ||
-      !item.location?.trim()
-    );
-  }, []);
+  const isItemIncomplete = React.useCallback((item: InventoryItem) => isInventoryCardIncomplete(item), []);
 
-  const stats = React.useMemo(() => ({
-    total: items.length,
-    good: items.filter(i => i.status === 'جيدة' || i.status === 'functional').length,
-    maintenance: items.filter(i => i.status === 'تحتاج صيانة' || i.status === 'maintenance' || i.status === 'في الإصلاح').length,
-    broken: items.filter(i => i.status === 'عاطلة' || i.status === 'broken' || i.status === 'مفقودة').length,
-    incomplete: items.filter(isItemIncomplete).length,
-    totalUnits: items.reduce((acc, it) => acc + (Number(it.totalQuantity) || 0), 0),
-    totalValue: items.reduce((acc, it) => {
-      const p = getPriceNumeric(it.price);
-      return p > 0 ? acc + p * (Number(it.totalQuantity) || 0) : acc;
-    }, 0),
-  }), [items, isItemIncomplete]);
+  const stats = React.useMemo(() => computeInventoryCardStats(items), [items]);
 
   // Filtered items based on search and optional status/readiness filter
   const printableItems = React.useMemo(() => {
     let result = filteredItems;
-    if (statusFilter === 'functional') {
-      result = result.filter(i => i.status === 'جيدة' || i.status === 'functional');
-    } else if (statusFilter === 'maintenance') {
-      result = result.filter(i => i.status === 'تحتاج صيانة' || i.status === 'maintenance' || i.status === 'في الإصلاح');
-    } else if (statusFilter === 'broken') {
-      result = result.filter(i => i.status === 'عاطلة' || i.status === 'broken' || i.status === 'مفقودة');
+    if (statusFilter === 'functional' || statusFilter === 'maintenance' || statusFilter === 'broken') {
+      result = result.filter(i => normalizeInventoryStatusCategory(i.status) === statusFilter);
     } else if (statusFilter === 'incomplete') {
       result = result.filter(isItemIncomplete);
     }
     return result;
   }, [filteredItems, statusFilter, isItemIncomplete]);
+
+  const hasActiveFilters = Boolean(searchTerm.trim() || statusFilter !== 'all' || supplierFilter !== 'all' || locationFilter !== 'all');
+  const resetAllFilters = () => {
+    setSearchTerm('');
+    setStatusFilter('all');
+    setSupplierFilter('all');
+    setLocationFilter('all');
+  };
 
   const effectivePrintableItems = React.useMemo(() => {
     if (selectedIds.size === 0) return printableItems;
@@ -368,6 +417,11 @@ export default function InventoryCardsRegistry() {
     setSelectedIds(new Set(matched.map(m => m.id)));
   };
 
+  const activeFormatCaps = React.useMemo(
+    () => getPaperFormatCapabilities(paperFormat, printModalMode === 'blank' ? 'single' : printScope),
+    [paperFormat, printScope, printModalMode]
+  );
+
   const applySmartPreset = (preset: 'official_a5' | 'eco_dual' | 'front_audit' | 'blank_batch') => {
     if (preset === 'official_a5') {
       setPrintModalMode('filled');
@@ -377,6 +431,9 @@ export default function InventoryCardsRegistry() {
       setFinancialTableHeight('compact');
       setIncludeOfficialHeader(true);
       setIncludeQrCode(true);
+      setPaperMargins('standard');
+      setCardBorderStyle('classic');
+      setVersoRowDensity('standard');
       setCopies(1);
     } else if (preset === 'eco_dual') {
       setPrintModalMode('filled');
@@ -385,6 +442,9 @@ export default function InventoryCardsRegistry() {
       setColorMode('grayscale');
       setFinancialTableHeight('compact');
       setDuplexOrder('front_then_back');
+      setShowDualCutLine(true);
+      setPaperMargins('narrow');
+      setVersoRowDensity('compact');
     } else if (preset === 'front_audit') {
       setPrintModalMode('filled');
       setPaperFormat('A4');
@@ -393,6 +453,8 @@ export default function InventoryCardsRegistry() {
       setIncludeQrCode(true);
       setQrPayloadMode('full');
       setIncludePageFooter(true);
+      setPaperMargins('standard');
+      setCardBorderStyle('double');
     } else if (preset === 'blank_batch') {
       setPrintModalMode('blank');
       setPrintScope('single');
@@ -415,10 +477,106 @@ export default function InventoryCardsRegistry() {
       await Promise.all(targets.map(it => updateEquipment(it.id, { decennialReview: targetYear })));
       const targetIds = new Set(targets.map(t => t.id));
       setItems(prev => prev.map(it => targetIds.has(it.id) ? { ...it, decennialReview: targetYear } : it));
+      notify(`تم إسناد المراجعة العشرية (${targetYear}) لـ ${targets.length} بطاقة جرد`, 'success');
     } catch (err) {
       console.error('Bulk decennial review update failed:', err);
+      notify('تعذر تحديث المراجعة العشرية جماعياً', 'error');
     } finally {
       setIsBulkUpdating(false);
+    }
+  };
+
+  const handleBulkStatusUpdate = async (newStatus: 'functional' | 'maintenance' | 'broken') => {
+    if (selectedIds.size === 0) return;
+    const label = newStatus === 'functional' ? 'جيدة' : newStatus === 'maintenance' ? 'تحتاج صيانة' : 'عاطلة';
+    const targets = effectivePrintableItems;
+    if (targets.length === 0) return;
+    setIsBulkUpdating(true);
+    try {
+      await Promise.all(targets.map(it => updateEquipment(it.id, { status: newStatus })));
+      const targetIds = new Set(targets.map(t => t.id));
+      setItems(prev => prev.map(it => targetIds.has(it.id) ? { ...it, status: label } : it));
+      notify(`تم تحديث حالة ${targets.length} بطاقة إلى «${label}»`, 'success');
+    } catch (err) {
+      console.error('Bulk status update failed:', err);
+      notify('تعذر تحديث حالة البطاقات المحددة', 'error');
+    } finally {
+      setIsBulkUpdating(false);
+    }
+  };
+
+  const openQuickAddModal = () => {
+    const numericSerials = items
+      .map(it => getSerialNumeric(it.serialNumber))
+      .filter(n => n > 0 && n < 99999999);
+    const nextNum = numericSerials.length > 0 ? Math.max(...numericSerials) + 1 : items.length + 1;
+    setNewCardForm({
+      serialNumber: String(nextNum).padStart(3, '0'),
+      name: '',
+      type: 'other',
+      foundationalInventory: new Date().getFullYear().toString(),
+      decennialReview: academicYear || '2026/2027',
+      totalQuantity: 1,
+      price: '',
+      supplier: '',
+      location: 'مخبر الوسائل التعليمية',
+      status: 'functional',
+      notes: '',
+    });
+    setIsQuickAddOpen(true);
+  };
+
+  const handleSaveQuickAddCard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCardForm.name.trim() || !newCardForm.serialNumber.trim()) {
+      notify('يرجى إدخال رقم الجرد العام وتعيين الشيء', 'warning');
+      return;
+    }
+    setIsSavingNewCard(true);
+    try {
+      const qty = Math.max(0, Number(newCardForm.totalQuantity) || 1);
+      const created = await createEquipment({
+        serialNumber: newCardForm.serialNumber.trim(),
+        name: newCardForm.name.trim(),
+        type: newCardForm.type,
+        status: newCardForm.status,
+        totalQuantity: qty,
+        availableQuantity: newCardForm.status === 'functional' ? qty : 0,
+        brokenQuantity: newCardForm.status === 'broken' ? qty : 0,
+        registrationDate: newCardForm.foundationalInventory.trim(),
+        foundationalInventory: newCardForm.foundationalInventory.trim(),
+        decennialReview: newCardForm.decennialReview.trim(),
+        price: newCardForm.price.trim(),
+        source: newCardForm.supplier.trim(),
+        supplier: newCardForm.supplier.trim(),
+        location: newCardForm.location.trim(),
+        notes: newCardForm.notes.trim(),
+      });
+      const statusLabel = newCardForm.status === 'functional' ? 'جيدة' : newCardForm.status === 'maintenance' ? 'تحتاج صيانة' : 'عاطلة';
+      setItems(prev => [
+        {
+          id: created.id,
+          serialNumber: created.serialNumber || newCardForm.serialNumber.trim(),
+          name: created.smartNameAr || created.name || newCardForm.name.trim(),
+          foundationalInventory: created.registrationDate || created.foundationalInventory || newCardForm.foundationalInventory.trim(),
+          decennialReview: created.decennialReview || newCardForm.decennialReview.trim(),
+          totalQuantity: created.totalQuantity ?? qty,
+          supplier: created.source || created.supplier || newCardForm.supplier.trim(),
+          price: created.price || newCardForm.price.trim(),
+          location: created.location || newCardForm.location.trim(),
+          exitDate: created.exitDate || '',
+          status: statusLabel,
+          notes: created.notes || newCardForm.notes.trim(),
+        },
+        ...prev.filter(p => p.id !== created.id),
+      ]);
+      setIsQuickAddOpen(false);
+      notify(`تمت إضافة بطاقة الجرد «${newCardForm.name.trim()}» بنجاح`, 'success');
+    } catch (err) {
+      console.error('Quick add inventory card failed:', err);
+      notify('تعذر حفظ بطاقة الجرد الجديدة', 'error');
+    } finally {
+      setIsSavingNewCard(false);
     }
   };
 
@@ -513,6 +671,7 @@ export default function InventoryCardsRegistry() {
         'الجرد التأسيسي': item.foundationalInventory || '—',
         'المراجعة العشرية': item.decennialReview || '—',
         'الكمية': item.totalQuantity,
+        'سعر الوحدة': item.price || '—',
         'المصدر / الممون': item.supplier || '—',
         'مكان الحفظ والموقع': item.location || '—',
         'الحالة الوظيفية': item.status,
@@ -522,20 +681,82 @@ export default function InventoryCardsRegistry() {
       const ws = XLSX.utils.json_to_sheet(dataToExport);
       ws['!cols'] = [
         { wch: 8 }, { wch: 16 }, { wch: 32 }, { wch: 16 }, 
-        { wch: 16 }, { wch: 10 }, { wch: 26 }, { wch: 22 }, 
+        { wch: 16 }, { wch: 10 }, { wch: 14 }, { wch: 26 }, { wch: 22 }, 
         { wch: 16 }, { wch: 28 }
       ];
 
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'سجل بطاقات الجرد');
       XLSX.writeFile(wb, `سجل_بطاقات_الجرد_${schoolName || 'المؤسسة'}_${new Date().toISOString().split('T')[0]}.xlsx`);
+      notify(`تم تصدير ${effectivePrintableItems.length} بطاقة إلى Excel بنجاح`, 'success');
     } catch (e) {
       console.error('Excel export error:', e);
+      notify('تعذر تصدير ملف Excel', 'error');
     }
   };
 
-  // Direct print trigger with specific scope
-  const triggerPrint = async (scope: PrintScope = printScope, item?: InventoryItem) => {
+  // Export to CSV (UTF-8 BOM)
+  const handleExportCsv = () => {
+    try {
+      const csv = buildInventoryCardsCsv(effectivePrintableItems);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `سجل_بطاقات_الجرد_${schoolName || 'المؤسسة'}_${new Date().toISOString().split('T')[0]}.csv`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      notify(`تم تصدير ${effectivePrintableItems.length} بطاقة بصيغة CSV`, 'success');
+    } catch (e) {
+      console.error('CSV export error:', e);
+      notify('تعذر تصدير ملف CSV', 'error');
+    }
+  };
+
+  // Export Standalone HTML Print Package
+  const handleExportHtmlCards = () => {
+    try {
+      downloadInventoryCardsHtml(
+        {
+          items: effectivePrintableItems,
+          paperFormat,
+          printSides,
+          printScope: printModalMode === 'blank' ? 'single' : printScope,
+          cardTemplate,
+          directorate,
+          schoolName,
+          commune,
+          academicYear,
+          includeOfficialHeader,
+          includeQrCode,
+          includeSupervisorStamp,
+          colorMode,
+          isEconomical: colorMode === 'grayscale',
+          copies,
+          lineStyle,
+          financialTableHeight,
+          duplexOrder,
+          qrPayloadMode,
+          includePageFooter,
+          printFontScale,
+          paperMargins,
+          showDualCutLine,
+          cardBorderStyle,
+          versoRowDensity,
+        },
+        `بطاقات_الجرد_${schoolName || 'المؤسسة'}_${paperFormat}.html`
+      );
+      notify('تم تنزيل ملف بطاقات الجرد الجاهز للطباعة (HTML)', 'success');
+    } catch (e) {
+      console.error('HTML export error:', e);
+      notify('تعذر تنزيل بطاقات الجرد بصيغة HTML', 'error');
+    }
+  };
+
+  // Build complete print options payload from current registry filters & settings
+  const buildInventoryPrintOptions = (scope: PrintScope = printScope, item?: InventoryItem) => {
     setPrintScope(scope);
     if (item) {
       setPrintingItem(item);
@@ -548,69 +769,97 @@ export default function InventoryCardsRegistry() {
       setPrintingItem(null);
     }
 
+    const applyDidacticDefaults = (it: InventoryItem) => ({
+      ...it,
+      fichier: didacticDefaults.fichier.trim() || undefined,
+      section: didacticDefaults.section.trim() || undefined,
+      affectation: didacticDefaults.affectation.trim() || undefined,
+    });
+
+    let targetItems: InventoryItem[] = [];
+    if (printModalMode === 'blank') {
+      targetItems = [{
+        id: 'blank',
+        serialNumber: '',
+        name: '',
+        foundationalInventory: '',
+        decennialReview: '',
+        totalQuantity: 0,
+        supplier: '',
+        price: '',
+        location: '',
+        status: '',
+        notes: '',
+        ...(didacticDefaults.fichier.trim() ? { fichier: didacticDefaults.fichier.trim() } : {}),
+        ...(didacticDefaults.section.trim() ? { section: didacticDefaults.section.trim() } : {}),
+        ...(didacticDefaults.affectation.trim() ? { affectation: didacticDefaults.affectation.trim() } : {}),
+      }];
+    } else if (scope === 'table' || scope === 'all') {
+      targetItems = effectivePrintableItems.map(applyDidacticDefaults);
+    } else {
+      const found = selectedSingleItemId ? effectivePrintableItems.find(i => i.id === selectedSingleItemId) : null;
+      const single = item || found || (effectivePrintableItems[selectedPreviewIndex] ? effectivePrintableItems[selectedPreviewIndex] : printingItem || effectivePrintableItems[0]);
+      targetItems = single ? [applyDidacticDefaults(single)] : [];
+    }
+
+    return {
+      items: targetItems,
+      paperFormat,
+      printSides,
+      printScope: printModalMode === 'blank' ? ('single' as PrintScope) : scope,
+      cardTemplate,
+      directorate,
+      schoolName,
+      commune,
+      academicYear,
+      includeOfficialHeader,
+      includeQrCode,
+      includeSupervisorStamp,
+      colorMode,
+      isEconomical: colorMode === 'grayscale',
+      copies,
+      lineStyle,
+      financialTableHeight,
+      duplexOrder,
+      qrPayloadMode,
+      includePageFooter,
+      printFontScale,
+      paperMargins,
+      showDualCutLine,
+      cardBorderStyle,
+      versoRowDensity,
+    };
+  };
+
+  // Direct print trigger with specific scope
+  const triggerPrint = async (scope: PrintScope = printScope, item?: InventoryItem) => {
+    const printOpts = buildInventoryPrintOptions(scope, item);
     setIsPrinting(true);
     try {
-      const applyDidacticDefaults = (it: InventoryItem) => ({
-        ...it,
-        fichier: didacticDefaults.fichier.trim() || undefined,
-        section: didacticDefaults.section.trim() || undefined,
-        affectation: didacticDefaults.affectation.trim() || undefined,
-      });
-
-      let targetItems: InventoryItem[] = [];
-      if (printModalMode === 'blank') {
-        targetItems = [{
-          id: 'blank',
-          serialNumber: '',
-          name: '',
-          foundationalInventory: '',
-          decennialReview: '',
-          totalQuantity: 0,
-          supplier: '',
-          price: '',
-          location: '',
-          status: '',
-          notes: '',
-          ...(didacticDefaults.fichier.trim() ? { fichier: didacticDefaults.fichier.trim() } : {}),
-          ...(didacticDefaults.section.trim() ? { section: didacticDefaults.section.trim() } : {}),
-          ...(didacticDefaults.affectation.trim() ? { affectation: didacticDefaults.affectation.trim() } : {}),
-        }];
-      } else if (scope === 'table' || scope === 'all') {
-        targetItems = effectivePrintableItems.map(applyDidacticDefaults);
-      } else {
-        const found = selectedSingleItemId ? effectivePrintableItems.find(i => i.id === selectedSingleItemId) : null;
-        const single = item || found || (effectivePrintableItems[selectedPreviewIndex] ? effectivePrintableItems[selectedPreviewIndex] : printingItem || effectivePrintableItems[0]);
-        targetItems = single ? [applyDidacticDefaults(single)] : [];
-      }
-
-      await printInventoryCards({
-        items: targetItems,
-        paperFormat,
-        printSides,
-        printScope: printModalMode === 'blank' ? 'single' : scope,
-        cardTemplate,
-        directorate,
-        schoolName,
-        commune,
-        academicYear,
-        includeOfficialHeader,
-        includeQrCode,
-        includeSupervisorStamp,
-        colorMode,
-        isEconomical: colorMode === 'grayscale',
-        copies,
-        lineStyle,
-        financialTableHeight,
-        duplexOrder,
-        qrPayloadMode,
-        includePageFooter,
-        printFontScale,
-      });
+      await printInventoryCards(printOpts);
     } catch (err) {
       console.warn('Iframe print error, falling back to window.print():', err);
       setTimeout(() => {
         window.print();
       }, 100);
+    } finally {
+      setIsPrinting(false);
+    }
+  };
+
+  // Open & print in standalone browser tab
+  const triggerPrintInNewTab = async (scope: PrintScope = printScope, item?: InventoryItem) => {
+    const printOpts = buildInventoryPrintOptions(scope, item);
+    setIsPrinting(true);
+    try {
+      await openInventoryCardsInNewTab({
+        ...printOpts,
+        standaloneToolbar: true,
+        autoPrint: true,
+      });
+    } catch (err) {
+      console.warn('Standalone tab print error:', err);
+      notify('تعذر فتح التبويب المستقل للطباعة', 'error');
     } finally {
       setIsPrinting(false);
     }
@@ -908,59 +1157,65 @@ export default function InventoryCardsRegistry() {
                           <div className="text-[7.5pt] font-extrabold" dir="ltr">FICHE D'INVENTAIRE</div>
                         </div>
 
-                        <div className="border border-black px-2.5 py-2 text-[7.5pt] font-bold bg-white space-y-1.5">
-                          <div className="flex items-baseline gap-2">
-                            <span className="whitespace-nowrap font-extrabold">الجرد التأسيسي لسنة / Inventaire Constitutif de :</span>
-                            <span className={`flex-1 border-b ${lineBorderStyle} border-gray-600 text-center font-mono font-black`}>
-                              {isBlankFallback ? '' : (item.foundationalInventory || '')}
-                            </span>
+                        {/* أ. الترويسة العلوية — En-tête supérieur (QR on left side in RTL) */}
+                        <div className="border border-black px-2.5 py-2 text-[7.5pt] font-bold bg-white flex items-center justify-between gap-2.5">
+                          <div className="flex-1 space-y-1.5">
+                            <div className="flex items-baseline gap-2">
+                              <span className="whitespace-nowrap font-extrabold">الجرد التأسيسي لسنة / Inventaire Constitutif de :</span>
+                              <span className={`flex-1 border-b ${lineBorderStyle} border-gray-600 text-center font-mono font-black`}>
+                                {isBlankFallback ? '' : (item.foundationalInventory || '')}
+                              </span>
+                            </div>
+                            <div className="flex items-baseline gap-2">
+                              <span className="whitespace-nowrap font-extrabold">المراجعة العشرية لسنة / Réception Décennale :</span>
+                              <span className={`flex-1 border-b ${lineBorderStyle} border-gray-600 text-center font-mono font-black`}>
+                                {isBlankFallback ? '' : (item.decennialReview || '')}
+                              </span>
+                            </div>
                           </div>
-                          <div className="flex items-baseline gap-2">
-                            <span className="whitespace-nowrap font-extrabold">المراجعة العشرية لسنة / Réception Décennale :</span>
-                            <span className={`flex-1 border-b ${lineBorderStyle} border-gray-600 text-center font-mono font-black`}>
-                              {isBlankFallback ? '' : (item.decennialReview || '')}
-                            </span>
-                          </div>
+                          {includeQrCode && !isBlankFallback && (
+                            <div className="pr-2 flex flex-col items-center justify-center shrink-0" style={{ borderRight: '1.5px solid #000000' }}>
+                              <QRCodeSVG value={`DZ-EDU-DIDACTIC:${item.serialNumber}:${item.name}`} size={28} />
+                              <span className="text-[4.8pt] font-mono font-extrabold">QR</span>
+                            </div>
+                          )}
                         </div>
 
-                        <div className="grid grid-cols-4 border border-black text-center divide-x divide-x-reverse divide-black">
-                          <div className="flex flex-col">
-                            <div className="bg-[#eef1ec] border-b border-black py-1 px-1 text-[6.5pt] font-extrabold">
-                              الفهرس<span className="block text-[5.5pt] text-gray-700" dir="ltr">Fichier</span>
-                            </div>
-                            <div className="min-h-[38px] flex items-center justify-center p-1 text-[7pt] font-black">
-                              {fichierVal || '............'}
-                            </div>
-                          </div>
-                          <div className="flex flex-col">
-                            <div className="bg-[#eef1ec] border-b border-black py-1 px-1 text-[6.5pt] font-extrabold">
-                              الفرع<span className="block text-[5.5pt] text-gray-700" dir="ltr">Section</span>
-                            </div>
-                            <div className="min-h-[38px] flex items-center justify-center p-1 text-[7pt] font-black">
-                              {sectionVal || '............'}
-                            </div>
-                          </div>
-                          <div className="flex flex-col">
-                            <div className="bg-[#eef1ec] border-b border-black py-1 px-1 text-[6.5pt] font-extrabold">
-                              رقم الجرد<span className="block text-[5.5pt] text-gray-700" dir="ltr">N° d'inventaire</span>
-                            </div>
-                            <div className="min-h-[38px] flex items-center justify-center p-1 text-[9pt] font-black font-mono">
-                              {isBlankFallback ? '............' : item.serialNumber}
-                            </div>
-                          </div>
-                          <div className="flex flex-col">
-                            <div className="bg-[#eef1ec] border-b border-black py-1 px-1 text-[6.5pt] font-extrabold">
-                              ختم المؤسسة<span className="block text-[5.5pt] text-gray-700" dir="ltr">Cachet de l'établissement</span>
-                            </div>
-                            <div className="min-h-[38px] flex items-center justify-center p-1">
-                              {includeQrCode && !isBlankFallback ? (
-                                <QRCodeSVG value={`DZ-EDU-DIDACTIC:${item.serialNumber}:${item.name}`} size={28} />
-                              ) : (
+                        {/* ب. شريط الترقيم والختم — Identification et Cachet */}
+                        <table className="w-full border-collapse border border-black text-center table-fixed">
+                          <thead>
+                            <tr>
+                              <th className="bg-[#eef1ec] border border-black py-1 px-1 text-[6.5pt] font-extrabold w-[22%]">
+                                الفهرس<span className="block text-[5.5pt] text-gray-700" dir="ltr">Fichier</span>
+                              </th>
+                              <th className="bg-[#eef1ec] border border-black py-1 px-1 text-[6.5pt] font-extrabold w-[24%]">
+                                الفرع<span className="block text-[5.5pt] text-gray-700" dir="ltr">Section</span>
+                              </th>
+                              <th className="bg-[#eef1ec] border border-black py-1 px-1 text-[6.5pt] font-extrabold w-[26%]">
+                                رقم الجرد<span className="block text-[5.5pt] text-gray-700" dir="ltr">N° d'inventaire</span>
+                              </th>
+                              <th className="bg-[#eef1ec] border border-black py-1 px-1 text-[6.5pt] font-extrabold w-[28%]">
+                                ختم المؤسسة<span className="block text-[5.5pt] text-gray-700" dir="ltr">Cachet de l'établissement</span>
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr>
+                              <td className="border border-black p-1 text-[7pt] font-black h-[38px] align-middle">
+                                {fichierVal || '............'}
+                              </td>
+                              <td className="border border-black p-1 text-[7pt] font-black h-[38px] align-middle">
+                                {sectionVal || '............'}
+                              </td>
+                              <td className="border border-black p-1 text-[9pt] font-black font-mono h-[38px] align-middle">
+                                {isBlankFallback ? '............' : item.serialNumber}
+                              </td>
+                              <td className="border border-black p-1 h-[38px] align-middle text-center">
                                 <span className="text-[6pt] text-gray-500">الختم الرسمي / Cachet</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
 
                         <div className="border border-black bg-white flex-1 flex flex-col">
                           <div className="bg-[#eef1ec] border-b border-black px-2 py-0.5 flex items-center justify-between text-[7pt] font-black">
@@ -1121,10 +1376,6 @@ export default function InventoryCardsRegistry() {
                             </tbody>
                           </table>
                         </div>
-
-                        <div className="text-[6pt] text-gray-700 border-t border-black pt-1 text-center">
-                          بطاقة جرد فردية مزدوجة اللغة (عربي / فرنسي) — Fiche d'inventaire bilingue du matériel didactique
-                        </div>
                       </div>
                     </div>
                   )}
@@ -1203,102 +1454,303 @@ export default function InventoryCardsRegistry() {
           </button>
         </div>
 
-        {/* Action Toolbar */}
-        <div className="flex flex-wrap justify-between items-center gap-4 mb-6 no-print">
-          <div className="flex flex-wrap items-center gap-3">
-            <button 
-              onClick={() => navigate(ROUTES.EQUIPMENT)}
-              className="group flex items-center gap-2 px-5 py-3.5 bg-primary text-white rounded-2xl font-black shadow-lg shadow-primary/20 hover:scale-[1.02] active:scale-[0.98] transition-all text-sm cursor-pointer"
-            >
-              <Plus size={18} className="group-hover:rotate-90 transition-transform duration-300" />
-              {t('inventory_cards.btn_add_equipment', 'إضافة تجهيز')}
-            </button>
+        {/* Grouped Action Toolbar + Search & Filters */}
+        <div ref={toolbarMenusRef} className="space-y-3 mb-6 no-print">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Left/Start Cluster: Primary Add + Unified Print & Templates + Unified Export */}
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Primary CTA: Quick Add Card */}
+              <button
+                type="button"
+                onClick={openQuickAddModal}
+                className="group flex items-center gap-2 px-4 py-2.5 bg-primary text-white rounded-xl font-black shadow-sm hover:bg-primary/90 transition-colors text-xs sm:text-sm cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Plus size={17} className="group-hover:rotate-90 transition-transform duration-300" />
+                <span>بطاقة جرد جديدة</span>
+              </button>
 
-            {/* DEDICATED PRINT OPTIONS BUTTON (PROMINENT TOGGLE) */}
-            <button 
-              onClick={() => setIsPrintOptionsOpen(prev => !prev)}
-              className={cn(
-                "group flex items-center gap-2.5 px-5 py-3.5 rounded-2xl font-black shadow-lg transition-all text-sm cursor-pointer border-2",
-                isPrintOptionsOpen 
-                  ? "bg-amber-600 text-white border-amber-500 shadow-amber-600/30 scale-[1.02]" 
-                  : "bg-surface-container-high hover:bg-surface-container-highest text-primary border-primary/20 hover:border-primary/40 shadow-sm"
-              )}
-              title="فتح وإغلاق لوحة خيارات وإعدادات الطباعة الرسمية"
-            >
-              <SlidersHorizontal size={18} className={cn("transition-transform duration-300", isPrintOptionsOpen && "rotate-90")} />
-              <span>خيارات الطباعة</span>
-              <span className={cn(
-                "text-[10px] px-2 py-0.5 rounded-full font-bold",
-                isPrintOptionsOpen ? "bg-white/25 text-white" : "bg-primary/10 text-primary"
-              )}>
-                {paperFormat} • {colorMode === 'color' ? 'ملون' : colorMode === 'grayscale' ? 'رمادي' : 'أبيض/أسود'}
-              </span>
-              <ChevronDown size={14} className={cn("transition-transform duration-300", isPrintOptionsOpen && "rotate-180")} />
-            </button>
+              {/* Cluster 1: Print & Templates (الطباعة والنماذج) */}
+              <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-surface-container-low border border-outline/15">
+                <button
+                  type="button"
+                  onClick={() => triggerPrint(printScope)}
+                  disabled={isPrinting}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-primary/10 hover:bg-primary hover:text-white text-primary rounded-lg font-black text-xs transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                  title="طباعة مباشرة بالإعدادات المحددة"
+                >
+                  {isPrinting ? (
+                    <div className="w-3.5 h-3.5 border-2 border-current/30 border-t-current rounded-full animate-spin" />
+                  ) : (
+                    <Printer size={15} />
+                  )}
+                  <span>طباعة</span>
+                </button>
 
-            {/* PREVIEW & FORMAT BUTTON */}
-            <button 
-              onClick={openBatchPreview}
-              className="flex items-center gap-2 px-5 py-3.5 bg-amber-600 hover:bg-amber-700 text-white rounded-2xl font-black shadow-lg shadow-amber-600/25 hover:scale-[1.02] active:scale-[0.98] transition-all text-sm cursor-pointer"
-              title="معاينة نموذج البطاقة وتنسيقها في نافذة مخصصة"
-            >
-              <Eye size={18} />
-              <span>معاينة نموذج الطباعة</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => triggerPrintInNewTab(printScope)}
+                  disabled={isPrinting}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600/10 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 rounded-lg font-black text-xs transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                  title="فتح وطباعة بطاقة الوسائل التعليمية في تبويب متصفح مستقل"
+                >
+                  <ExternalLink size={15} />
+                  <span>تبويب مستقل</span>
+                </button>
 
-            {/* DIRECT PRINT CARDS BUTTON */}
-            <button 
-              onClick={() => triggerPrint(printScope)}
-              disabled={isPrinting}
-              className="flex items-center gap-2 px-5 py-3.5 bg-secondary hover:bg-secondary-dim text-white rounded-2xl font-black shadow-lg shadow-secondary/20 hover:scale-[1.02] active:scale-[0.98] transition-all text-sm cursor-pointer disabled:opacity-50"
-              title="طباعة بطاقات الجرد مباشرة بالإعدادات المحددة"
-            >
-              {isPrinting ? (
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : (
-                <Printer size={18} />
-              )}
-              <span>{t('inventory_cards.btn_print_cards', 'طباعة بطاقات الجرد')}</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={openBatchPreview}
+                  className="flex items-center gap-1.5 px-3 py-2 text-on-surface/85 hover:bg-surface hover:text-primary rounded-lg font-black text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  title="معاينة نموذج البطاقة وتنسيقها في نافذة مخصصة"
+                >
+                  <Eye size={15} />
+                  <span>معاينة</span>
+                </button>
 
-            {/* BLANK FORM TEMPLATE BUTTON */}
-            <button 
-              onClick={openBlankPreview}
-              className="flex items-center gap-2 px-4 py-3.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30 rounded-2xl font-black shadow-sm transition-all text-xs cursor-pointer whitespace-nowrap shrink-0"
-              title="طباعة استمارة بطاقة جرد فارغة للملء اليدوي"
-            >
-              <Edit3 size={16} />
-              <span>استمارة فارغة</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPrintOptionsOpen(prev => !prev)}
+                  aria-expanded={isPrintOptionsOpen}
+                  className={cn(
+                    "flex items-center gap-1.5 px-3 py-2 rounded-lg font-black text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0",
+                    isPrintOptionsOpen
+                      ? "bg-amber-600 text-white"
+                      : "text-on-surface/85 hover:bg-surface hover:text-primary"
+                  )}
+                  title="فتح وإغلاق لوحة خيارات وإعدادات الطباعة الرسمية"
+                >
+                  <SlidersHorizontal size={15} />
+                  <span>خيارات الطباعة</span>
+                  <span className={cn("text-[10px] font-mono opacity-75", isPrintOptionsOpen ? "text-white" : "text-primary")}>
+                    ({paperFormat})
+                  </span>
+                </button>
 
-            {/* BILINGUAL DIDACTIC INVENTORY CARD TEMPLATE BUTTON */}
-            <button
-              type="button"
-              onClick={openDidacticCardPreview}
-              className="flex items-center gap-2 px-4 py-3.5 bg-primary/10 hover:bg-primary/15 text-primary border border-primary/25 rounded-2xl font-black shadow-xs transition-all text-xs cursor-pointer whitespace-nowrap shrink-0"
-              title="فتح نموذج بطاقة جرد الوسائل التعليمية المزدوج اللغة (عربي / فرنسي - Recto/Verso)"
-            >
-              <FileText size={16} />
-              <span>بطاقة جرد الوسائل التعليمية (عربي/فرنسي)</span>
-            </button>
+                {/* Templates Dropdown (النماذج ▾) */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    aria-expanded={openMenu === 'templates'}
+                    onClick={() => setOpenMenu(prev => (prev === 'templates' ? null : 'templates'))}
+                    className={cn(
+                      "flex items-center gap-1.5 px-3 py-2 rounded-lg font-black text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0",
+                      openMenu === 'templates'
+                        ? "bg-surface text-primary shadow-xs"
+                        : "text-on-surface/85 hover:bg-surface hover:text-primary"
+                    )}
+                    title="نماذج البطاقات والسجلات الرسمية"
+                  >
+                    <FileText size={15} />
+                    <span>النماذج</span>
+                    <ChevronDown size={13} className={cn("transition-transform", openMenu === 'templates' && "rotate-180")} />
+                  </button>
 
-            {/* PRINT REGISTRY TABLE BUTTON */}
-            <button 
-              onClick={handleOpenUnifiedPreview}
-              className="flex items-center gap-2 px-4 py-3.5 bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-2xl font-black shadow transition-all text-xs cursor-pointer"
-              title="معاينة وطباعة السجل الإجمالي كجدول رسمي A4 أفقي"
-            >
-              <FileSpreadsheet size={16} />
-              <span>السجل كجدول</span>
-            </button>
+                  {openMenu === 'templates' && (
+                    <div
+                      role="menu"
+                      className="absolute start-0 mt-2 w-72 bg-surface border border-outline/20 rounded-2xl shadow-xl p-1.5 z-30 space-y-1"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          openDidacticCardPreview();
+                        }}
+                        className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-primary flex items-center gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <FileText size={15} className="shrink-0" />
+                        <div>
+                          <div>بطاقة الوسائل التعليمية (عربي/فرنسي)</div>
+                          <div className="text-[10px] font-medium text-on-surface/55">نموذج Recto/Verso ثنائي اللغة</div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          triggerPrintInNewTab(printScope === 'table' ? 'single' : printScope);
+                        }}
+                        className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-emerald-500/10 text-xs font-black text-emerald-700 dark:text-emerald-300 flex items-center gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <ExternalLink size={15} className="shrink-0" />
+                        <div>
+                          <div>طباعة بطاقة الوسائل في تبويب مستقل</div>
+                          <div className="text-[10px] font-medium text-on-surface/55">فتح وطباعة في تبويب متصفح خارجي مستقل</div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          openBlankPreview();
+                        }}
+                        className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <Edit3 size={15} className="shrink-0 text-amber-600" />
+                        <div>
+                          <div>استمارة فارغة للملء اليدوي</div>
+                          <div className="text-[10px] font-medium text-on-surface/55">بأسطر منقطة أو متصلة للطباعة الورقية</div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          handleOpenUnifiedPreview();
+                        }}
+                        className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors"
+                      >
+                        <FileSpreadsheet size={15} className="shrink-0 text-secondary" />
+                        <div>
+                          <div>معاينة السجل الموحدة (A4 أفقي)</div>
+                          <div className="text-[10px] font-medium text-on-surface/55">جدول الجرد العام الرسمي مع التوقيعات</div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          navigate(ROUTES.QR_PRINT_CENTER);
+                        }}
+                        className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors border-t border-outline/10 mt-1 pt-2"
+                      >
+                        <QrCode size={15} className="shrink-0 text-primary" />
+                        <div>
+                          <div>مركز طباعة ملصقات QR</div>
+                          <div className="text-[10px] font-medium text-on-surface/55">توليد ملصقات الترقيم للرفوف والأجهزة</div>
+                        </div>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Cluster 2: Unified Export Dropdown (تصدير ▾) */}
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-expanded={openMenu === 'export'}
+                  onClick={() => setOpenMenu(prev => (prev === 'export' ? null : 'export'))}
+                  className={cn(
+                    "flex items-center gap-2 px-3.5 py-2.5 rounded-xl border font-black text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0",
+                    openMenu === 'export'
+                      ? "bg-emerald-700 text-white border-emerald-700"
+                      : "bg-surface-container-low hover:bg-surface-container text-emerald-800 dark:text-emerald-300 border-emerald-500/30"
+                  )}
+                  title="خيارات التصدير وجدول الطباعة"
+                >
+                  <Download size={15} />
+                  <span>تصدير</span>
+                  <ChevronDown size={13} className={cn("transition-transform", openMenu === 'export' && "rotate-180")} />
+                </button>
+
+                {openMenu === 'export' && (
+                  <div
+                    role="menu"
+                    className="absolute start-0 mt-2 w-72 bg-surface border border-outline/20 rounded-2xl shadow-xl p-1.5 z-30 space-y-1"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        handleExportExcel();
+                      }}
+                      className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-emerald-700 dark:text-emerald-400 flex items-center gap-2.5 cursor-pointer transition-colors"
+                    >
+                      <FileSpreadsheet size={15} className="shrink-0" />
+                      <div>
+                        <div>تصدير Excel (.xlsx)</div>
+                        <div className="text-[10px] font-medium text-on-surface/55">جدول منسق يشمل {effectivePrintableItems.length} تجهيز</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        handleExportCsv();
+                      }}
+                      className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors"
+                    >
+                      <Download size={15} className="shrink-0 text-primary" />
+                      <div>
+                        <div>تصدير CSV (UTF-8)</div>
+                        <div className="text-[10px] font-medium text-on-surface/55">متوافق مع Excel وبرامج الجداول</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        handleExportHtmlCards();
+                      }}
+                      className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors"
+                    >
+                      <FileCode2 size={15} className="shrink-0 text-amber-600" />
+                      <div>
+                        <div>تنزيل بطاقات الطباعة (HTML)</div>
+                        <div className="text-[10px] font-medium text-on-surface/55">ملف مستقل للطباعة أو الأرشفة ({paperFormat})</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        openTablePreview();
+                      }}
+                      className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors border-t border-outline/10 mt-1 pt-2"
+                    >
+                      <Printer size={15} className="shrink-0 text-secondary" />
+                      <div>
+                        <div>طباعة السجل كجدول (A4 أفقي)</div>
+                        <div className="text-[10px] font-medium text-on-surface/55">معاينة جدول السجل داخل النافذة</div>
+                      </div>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => navigate(ROUTES.EQUIPMENT)}
+                className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface/75 hover:text-primary border border-outline/15 font-bold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                title="الانتقال إلى سجل العتاد الشامل لإدارة التجهيزات والصيانة"
+              >
+                <ExternalLink size={14} />
+                <span>سجل العتاد</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 flex-1 max-w-xl justify-end">
-            {/* Quick Sort Dropdown (زر الفرز السريع) */}
-            <div className="flex items-center gap-1.5 bg-surface-container-low px-3 py-2 rounded-2xl border border-primary/20 shadow-inner" title="فرز وتنسيق سجل بطاقات الجرد حسب رقم الجرد، التسمية، الجرد التأسيسي، أو الكمية">
-              <ArrowUpDown size={16} className="text-primary shrink-0" />
-              <select 
-                className="bg-transparent border-none text-xs font-black text-primary focus:ring-0 cursor-pointer py-1"
+          {/* Search, Sort & Metadata Filters Row */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+            <div className="relative md:col-span-5 group">
+              <Search className={cn("absolute top-1/2 -translate-y-1/2 text-primary/45 group-focus-within:text-primary transition-colors", i18n.language === 'ar' ? 'right-3.5' : 'left-3.5')} size={16} />
+              <input
+                type="text"
+                placeholder={t('inventory_cards.search_placeholder', 'بحث بالرقم، التعيين، الممون أو الموقع...')}
+                className={cn(
+                  "w-full py-2.5 bg-surface-container-low border border-outline/15 focus:border-primary/40 focus:bg-surface rounded-xl font-bold text-xs transition-all outline-none",
+                  i18n.language === 'ar' ? "pr-10 pl-3" : "pl-10 pr-3"
+                )}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+            </div>
+
+            <div className="md:col-span-3 flex items-center gap-1.5 bg-surface-container-low px-3 py-2 rounded-xl border border-outline/15">
+              <ArrowUpDown size={14} className="text-primary shrink-0" />
+              <select
+                aria-label="فرز السجل"
+                className="w-full bg-transparent border-none text-xs font-bold text-on-surface focus:ring-0 cursor-pointer outline-none"
                 value={`${sortField}_${sortDirection}`}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -1307,37 +1759,65 @@ export default function InventoryCardsRegistry() {
                   setSortDirection(dir);
                 }}
               >
-                <option value="serialNumber_asc">الترتيب: رقم الجرد (تصاعدي 1 ← 99)</option>
-                <option value="serialNumber_desc">الترتيب: رقم الجرد (تنازلي 99 ← 1)</option>
-                <option value="name_asc">الترتيب: التسمية (أبجدياً أ ← ي)</option>
-                <option value="name_desc">الترتيب: التسمية (أبجدياً ي ← أ)</option>
-                <option value="foundationalInventory_desc">الترتيب: الجرد التأسيسي (الأحدث أولاً)</option>
-                <option value="foundationalInventory_asc">الترتيب: الجرد التأسيسي (الأقدم أولاً)</option>
-                <option value="totalQuantity_desc">الترتيب: الكمية (من الأكبر إلى الأصغر)</option>
-                <option value="totalQuantity_asc">الترتيب: الكمية (من الأصغر إلى الأكبر)</option>
-                <option value="supplier_asc">الترتيب: الممون</option>
-                <option value="status_asc">الترتيب: الحالة الوظيفية</option>
+                <option value="serialNumber_asc">ترتيب: رقم الجرد (1 ← 99)</option>
+                <option value="serialNumber_desc">ترتيب: رقم الجرد (99 ← 1)</option>
+                <option value="name_asc">ترتيب: التسمية (أ ← ي)</option>
+                <option value="name_desc">ترتيب: التسمية (ي ← أ)</option>
+                <option value="foundationalInventory_desc">ترتيب: الجرد التأسيسي (الأحدث)</option>
+                <option value="foundationalInventory_asc">ترتيب: الجرد التأسيسي (الأقدم)</option>
+                <option value="totalQuantity_desc">ترتيب: الكمية (الأكبر)</option>
+                <option value="totalQuantity_asc">ترتيب: الكمية (الأصغر)</option>
+                <option value="supplier_asc">ترتيب: الممون</option>
+                <option value="status_asc">ترتيب: الحالة</option>
               </select>
             </div>
 
-            <div className="relative flex-1 min-w-[220px] max-w-sm group">
-              <Search className={cn("absolute top-1/2 -translate-y-1/2 text-primary/40 group-focus-within:text-primary transition-colors", i18n.language === 'ar' ? 'right-5' : 'left-5')} size={18} />
-              <input
-                type="text"
-                placeholder={t('inventory_cards.search_placeholder', 'بحث في السجل بالرقم أو التعيين أو الممون...')}
-                className={cn(
-                  "w-full py-3.5 bg-surface-container-low border-2 border-transparent focus:border-primary/20 focus:bg-surface rounded-2xl font-bold text-xs md:text-sm shadow-inner transition-all outline-none",
-                  i18n.language === 'ar' ? "pr-12 pl-4" : "pl-12 pr-4"
-                )}
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
+            <div className="md:col-span-2 flex items-center gap-1.5 bg-surface-container-low px-3 py-2 rounded-xl border border-outline/15">
+              <Building2 size={14} className="text-primary/70 shrink-0" />
+              <select
+                aria-label="تصفية حسب الممون"
+                className="w-full bg-transparent border-none text-xs font-bold text-on-surface focus:ring-0 cursor-pointer outline-none"
+                value={supplierFilter}
+                onChange={(e) => setSupplierFilter(e.target.value)}
+              >
+                <option value="all">كل الممونين</option>
+                {supplierOptions.map(sup => (
+                  <option key={sup} value={sup}>{sup}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-2 flex items-center gap-1.5">
+              <div className="flex-1 flex items-center gap-1.5 bg-surface-container-low px-3 py-2 rounded-xl border border-outline/15">
+                <MapPin size={14} className="text-primary/70 shrink-0" />
+                <select
+                  aria-label="تصفية حسب الموقع"
+                  className="w-full bg-transparent border-none text-xs font-bold text-on-surface focus:ring-0 cursor-pointer outline-none"
+                  value={locationFilter}
+                  onChange={(e) => setLocationFilter(e.target.value)}
+                >
+                  <option value="all">كل المواقع</option>
+                  {locationOptions.map(loc => (
+                    <option key={loc} value={loc}>{loc}</option>
+                  ))}
+                </select>
+              </div>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="px-2.5 py-2 rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-300 hover:bg-rose-500/20 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
+                  title="مسح جميع الفلاتر"
+                >
+                  مسح
+                </button>
+              )}
             </div>
           </div>
         </div>
 
         {/* =========================================================================
-            EXPANDABLE PRINT OPTIONS PANEL (لوحة خيارات الطباعة الرسمية)
+            EXPANDABLE PRINT OPTIONS PANEL (لوحة خيارات الطباعة الرسمية — تبويبات مستقلة)
             ========================================================================= */}
         <AnimatePresence>
           {isPrintOptionsOpen && (
@@ -1348,7 +1828,7 @@ export default function InventoryCardsRegistry() {
               transition={{ duration: 0.25 }}
               className="overflow-hidden mb-8 no-print"
             >
-              <div className="bg-gradient-to-br from-surface-container-low to-surface-container p-5 md:p-6 rounded-3xl border-2 border-amber-500/30 shadow-xl space-y-6">
+              <div className="bg-gradient-to-br from-surface-container-low to-surface-container p-5 md:p-6 rounded-3xl border-2 border-amber-500/30 shadow-xl space-y-5">
                 
                 {/* Header of Options Panel */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-outline/10">
@@ -1361,13 +1841,13 @@ export default function InventoryCardsRegistry() {
                         لوحة خيارات وإعدادات الطباعة الذكية
                       </h3>
                       <p className="text-xs text-on-surface/65 font-medium mt-0.5 tabular-nums">
-                        {selectedIds.size > 0
-                          ? `نطاق مخصص: ${effectivePrintableItems.length} تجهيز محدد`
-                          : searchTerm.trim()
-                            ? `تصفية نشطة: "${searchTerm}" · ${effectivePrintableItems.length} من ${items.length}`
-                            : `${effectivePrintableItems.length} تجهيز جاهز من أصل ${items.length}`}
+                        {activeFormatCaps.paperLabel} ({activeFormatCaps.dimensionsMm})
                         {' · '}
-                        {printMetrics.pagesCount} صفحة ({printMetrics.sheetsNeeded} ورقة طباعة)
+                        {selectedIds.size > 0
+                          ? `نطاق مخصص: ${effectivePrintableItems.length} تجهيز`
+                          : `${effectivePrintableItems.length} تجهيز جاهز`}
+                        {' · '}
+                        {printMetrics.pagesCount} صفحة ({printMetrics.sheetsNeeded} ورقة)
                       </p>
                     </div>
                   </div>
@@ -1421,345 +1901,452 @@ export default function InventoryCardsRegistry() {
                   </div>
                 </div>
 
-                {/* Grid of Options Controls */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                  
-                  {/* Column 1: Scope & Active Page Filter */}
-                  <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black text-primary flex items-center gap-1.5">
-                        <Layers size={14} />
-                        <span>1. نطاق الطباعة من الصفحة:</span>
-                      </span>
-                      <span className="text-[10px] font-mono font-bold text-on-surface/60">
-                        {printableItems.length} تجهيز
-                      </span>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      {[
-                        { id: 'all', label: `البطاقات المعروضة (${printableItems.length})`, icon: Database },
-                        { id: 'single', label: 'بطاقة تجهيز محددة', icon: FileText },
-                        { id: 'table', label: 'جدول السجل العام (A4 أفقي)', icon: FileSpreadsheet }
-                      ].map((sc) => (
-                        <button
-                          key={sc.id}
-                          type="button"
-                          onClick={() => {
-                            setPrintScope(sc.id as PrintScope);
-                            if (sc.id === 'table') {
-                              setPrintModalMode('filled');
-                              setPaperFormat('A4');
-                            }
-                            if (sc.id === 'single' && !selectedSingleItemId && printableItems[0]) {
-                              setSelectedSingleItemId(printableItems[0].id);
-                            }
-                          }}
-                          className={cn(
-                            "w-full p-2.5 rounded-xl text-right text-xs font-black border transition-all flex items-center justify-between cursor-pointer",
-                            printScope === sc.id
-                              ? "bg-primary text-white border-primary shadow-xs"
-                              : "bg-surface-container-low hover:bg-surface-container text-on-surface/80 border-transparent"
-                          )}
-                        >
-                          <div className="flex items-center gap-2">
-                            <sc.icon size={14} />
-                            <span>{sc.label}</span>
+                {/* Independent Tab Bar (تبويب مستقل لخيارات الطباعة) */}
+                <div
+                  role="tablist"
+                  aria-label="تبويبات خيارات الطباعة"
+                  className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-surface p-1.5 rounded-2xl border border-outline/15"
+                >
+                  {[
+                    { id: 'scope_paper', label: '1. النطاق ومقاس الورق', sub: `${activeFormatCaps.dimensionsMm}`, icon: Layers },
+                    { id: 'appearance', label: '2. المظهر والحبر والخطوط', sub: `${colorMode === 'color' ? 'ملون' : colorMode === 'grayscale' ? 'رمادي' : 'أبيض/أسود'} · ${activeFormatCaps.financeRowHeightPx[financialTableHeight]}px`, icon: Droplet },
+                    { id: 'auth', label: '3. التوثيق والختم والترقيم', sub: includeQrCode ? `QR ${activeFormatCaps.qrSizePx}px` : 'بدون QR', icon: Stamp },
+                    { id: 'fields', label: '4. تخصيص حقول البطاقة', sub: didacticDefaults.fichier || didacticDefaults.section || didacticDefaults.affectation ? 'مخصص' : 'تلقائي', icon: Edit3 },
+                  ].map((tab) => {
+                    const TabIcon = tab.icon;
+                    const active = activePrintTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setActivePrintTab(tab.id as typeof activePrintTab)}
+                        className={cn(
+                          "px-3 py-2.5 rounded-xl text-right transition-all flex items-center justify-between gap-2 cursor-pointer border",
+                          active
+                            ? "bg-primary text-white border-primary shadow-sm"
+                            : "bg-surface-container-low hover:bg-surface-container text-on-surface/80 border-transparent"
+                        )}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <TabIcon size={15} className="shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-black truncate">{tab.label}</div>
+                            <div className={cn("text-[10px] font-mono truncate", active ? "text-white/80" : "text-on-surface/55")}>
+                              {tab.sub}
+                            </div>
                           </div>
-                          {printScope === sc.id && <Check size={14} />}
-                        </button>
-                      ))}
-                    </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
 
-                    {/* Single card item selector dropdown */}
-                    {printScope === 'single' && printModalMode === 'filled' && (
-                      <div className="pt-2 border-t border-outline/10 space-y-1">
-                        <label className="text-[11px] font-bold text-on-surface/70 block">اختر التجهيز من القائمة:</label>
-                        <select
-                          value={selectedSingleItemId || (printableItems[0]?.id || '')}
-                          onChange={(e) => {
-                            setSelectedSingleItemId(e.target.value);
-                            const found = printableItems.find(i => i.id === e.target.value);
-                            if (found) setPrintingItem(found);
-                          }}
-                          className="w-full p-2 bg-surface-container-low rounded-xl border border-outline/15 text-xs font-bold outline-none focus:border-primary cursor-pointer"
-                        >
-                          {printableItems.map((it, idx) => (
-                            <option key={it.id || idx} value={it.id}>
-                              {it.serialNumber} — {it.name} ({it.totalQuantity})
-                            </option>
-                          ))}
-                        </select>
+                {/* Tab Panel 1: النطاق ومقاس الورق */}
+                {activePrintTab === 'scope_paper' && (
+                  <div role="tabpanel" className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-black text-primary flex items-center gap-1.5">
+                          <Layers size={14} />
+                          <span>نطاق الطباعة وتصفية التجهيزات:</span>
+                        </span>
+                        <span className="text-[10px] font-mono font-bold text-on-surface/60">
+                          {printableItems.length} تجهيز
+                        </span>
                       </div>
-                    )}
 
-                    {/* Filter by status matching page stats */}
-                    <div className="pt-2 border-t border-outline/10 space-y-1.5">
-                      <span className="text-[11px] font-black text-on-surface/70 block">تصفية التجهيزات حسب الحالة:</span>
-                      <div className="grid grid-cols-2 gap-1 text-[10px]">
+                      <div className="space-y-1.5">
                         {[
-                          { id: 'all', label: `الكل (${items.length})` },
-                          { id: 'functional', label: `جيدة (${stats.good})` },
-                          { id: 'maintenance', label: `صيانة (${stats.maintenance})` },
-                          { id: 'broken', label: `عاطلة (${stats.broken})` }
-                        ].map(st => (
+                          { id: 'all', label: `البطاقات المعروضة (${printableItems.length})`, icon: Database },
+                          { id: 'single', label: 'بطاقة تجهيز محددة', icon: FileText },
+                          { id: 'table', label: 'جدول السجل العام (A4 أفقي)', icon: FileSpreadsheet }
+                        ].map((sc) => (
                           <button
-                            key={st.id}
+                            key={sc.id}
                             type="button"
-                            onClick={() => setStatusFilter(st.id as any)}
+                            onClick={() => {
+                              setPrintScope(sc.id as PrintScope);
+                              if (sc.id === 'table') {
+                                setPrintModalMode('filled');
+                                setPaperFormat('A4');
+                              }
+                              if (sc.id === 'single' && !selectedSingleItemId && printableItems[0]) {
+                                setSelectedSingleItemId(printableItems[0].id);
+                              }
+                            }}
                             className={cn(
-                              "py-1.5 px-2 rounded-lg font-bold border transition-all text-center cursor-pointer",
-                              statusFilter === st.id
-                                ? "bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40"
-                                : "bg-surface-container-low hover:bg-surface-container border-transparent text-on-surface/60"
+                              "w-full p-2.5 rounded-xl text-right text-xs font-black border transition-all flex items-center justify-between cursor-pointer",
+                              printScope === sc.id
+                                ? "bg-primary text-white border-primary shadow-xs"
+                                : "bg-surface-container-low hover:bg-surface-container text-on-surface/80 border-transparent"
                             )}
                           >
-                            {st.label}
+                            <div className="flex items-center gap-2">
+                              <sc.icon size={14} />
+                              <span>{sc.label}</span>
+                            </div>
+                            {printScope === sc.id && <Check size={14} />}
+                          </button>
+                        ))}
+                      </div>
+
+                      {printScope === 'single' && printModalMode === 'filled' && (
+                        <div className="pt-2 border-t border-outline/10 space-y-1">
+                          <label className="text-[11px] font-bold text-on-surface/70 block">اختر التجهيز من القائمة:</label>
+                          <select
+                            value={selectedSingleItemId || (printableItems[0]?.id || '')}
+                            onChange={(e) => {
+                              setSelectedSingleItemId(e.target.value);
+                              const found = printableItems.find(i => i.id === e.target.value);
+                              if (found) setPrintingItem(found);
+                            }}
+                            className="w-full p-2 bg-surface-container-low rounded-xl border border-outline/15 text-xs font-bold outline-none focus:border-primary cursor-pointer"
+                          >
+                            {printableItems.map((it, idx) => (
+                              <option key={it.id || idx} value={it.id}>
+                                {it.serialNumber} — {it.name} ({it.totalQuantity})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      <div className="pt-2 border-t border-outline/10 space-y-1.5">
+                        <span className="text-[11px] font-black text-on-surface/70 block">تصفية التجهيزات حسب الحالة:</span>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 text-[10px]">
+                          {[
+                            { id: 'all', label: `الكل (${items.length})` },
+                            { id: 'functional', label: `جيدة (${stats.good})` },
+                            { id: 'maintenance', label: `صيانة (${stats.maintenance})` },
+                            { id: 'broken', label: `عاطلة (${stats.broken})` }
+                          ].map(st => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => setStatusFilter(st.id as any)}
+                              className={cn(
+                                "py-1.5 px-2 rounded-lg font-bold border transition-all text-center cursor-pointer",
+                                statusFilter === st.id
+                                  ? "bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40"
+                                  : "bg-surface-container-low hover:bg-surface-container border-transparent text-on-surface/60"
+                              )}
+                            >
+                              {st.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
+                      {!activeFormatCaps.supportsCardOptions ? (
+                        <>
+                          <span className="text-xs font-black text-primary flex items-center gap-1.5">
+                            <FileSpreadsheet size={14} />
+                            <span>تخطيط جدول السجل العام ({activeFormatCaps.dimensionsMm}):</span>
+                          </span>
+                          <div className="p-3 rounded-xl bg-primary/5 border border-primary/15 space-y-1.5 text-[11px]">
+                            <div className="font-black text-primary">مقاس A4 أفقي (Landscape)</div>
+                            <p className="text-on-surface/70 leading-relaxed">
+                              يطبع الأعمدة التسعة الظاهرة في سجل الصفحة وفق الترتيب والبحث الحالي.
+                            </p>
+                            <div className="pt-1 font-bold text-on-surface/80">
+                              عدد السطور الجاهزة: <span className="font-mono text-primary">{printableItems.length}</span> سطر
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="pb-1 border-b border-outline/10 flex items-center justify-between">
+                            <span className="text-xs font-black text-primary flex items-center gap-1.5">
+                              <FileText size={14} />
+                              <span>مقاس الورق والوجهين:</span>
+                            </span>
+                            <span className="text-[10px] font-mono font-bold text-primary">{activeFormatCaps.dimensionsMm}</span>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            {[
+                              { id: 'A5', label: 'A5 قياسي (148×210 mm)', desc: 'المقاس الرسمي المعتمد للبطاقة الفردية' },
+                              { id: 'A4', label: 'A4 كامل (210×297 mm)', desc: 'صفحة كاملة بخط وجداول موسعة' },
+                              { id: 'A4_DUAL', label: 'A4 مزدوج (بطاقتان/ورقة)', desc: 'بطاقتان A5 في الورقة مع خط قص' }
+                            ].map((fmt) => (
+                              <button
+                                key={fmt.id}
+                                type="button"
+                                onClick={() => setPaperFormat(fmt.id as PaperFormat)}
+                                className={cn(
+                                  "w-full p-2 rounded-xl text-right border transition-all cursor-pointer",
+                                  paperFormat === fmt.id
+                                    ? "bg-primary/10 border-primary text-primary shadow-xs"
+                                    : "bg-surface-container-low hover:bg-surface-container border-transparent text-on-surface/80"
+                                )}
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="text-xs font-black">{fmt.label}</span>
+                                  {paperFormat === fmt.id && <Check size={14} />}
+                                </div>
+                                <p className="text-[10px] text-on-surface/50 font-medium mt-0.5">{fmt.desc}</p>
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-outline/10">
+                            <div className="space-y-1">
+                              <span className="text-[11px] font-black text-on-surface/70 block">أوجه الطباعة:</span>
+                              <div className="grid grid-cols-3 gap-1">
+                                {[
+                                  { id: 'both', label: 'الوجهان' },
+                                  { id: 'front', label: 'الأمامي' },
+                                  { id: 'back', label: 'الخلفي' }
+                                ].map(sd => (
+                                  <button
+                                    key={sd.id}
+                                    type="button"
+                                    onClick={() => setPrintSides(sd.id as PrintSides)}
+                                    className={cn(
+                                      "py-1.5 px-1 rounded-lg text-[10.5px] font-bold border transition-all text-center cursor-pointer",
+                                      printSides === sd.id
+                                        ? "bg-primary text-white border-primary"
+                                        : "bg-surface-container-low border-transparent text-on-surface/70 hover:bg-surface-container"
+                                    )}
+                                  >
+                                    {sd.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="space-y-1">
+                              <span className="text-[11px] font-black text-on-surface/70 block">عدد النسخ:</span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setCopies(prev => Math.max(1, prev - 1))}
+                                  className="w-8 h-8 rounded-lg bg-surface-container-low hover:bg-surface-container border border-outline/15 font-black text-xs cursor-pointer flex items-center justify-center"
+                                >
+                                  -
+                                </button>
+                                <span className="flex-1 text-center font-mono font-black text-xs">{copies}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setCopies(prev => Math.min(99, prev + 1))}
+                                  className="w-8 h-8 rounded-lg bg-surface-container-low hover:bg-surface-container border border-outline/15 font-black text-xs cursor-pointer flex items-center justify-center"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </>
+                      )}
+
+                      {/* Paper Margins (compatible with all formats) */}
+                      <div className="pt-2 border-t border-outline/10 space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-black text-on-surface/75">هوامش الورقة (نسبة لـ {activeFormatCaps.paperLabel}):</span>
+                          <span className="text-[10px] font-mono font-bold text-primary">{activeFormatCaps.marginMm[paperMargins]}</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {[
+                            { id: 'narrow', label: 'ضيق' },
+                            { id: 'standard', label: 'قياسي' },
+                            { id: 'wide', label: 'واسع' },
+                          ].map(m => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => setPaperMargins(m.id as PaperMargins)}
+                              className={cn(
+                                "py-1.5 px-2 rounded-lg text-[10.5px] font-black border cursor-pointer transition-colors",
+                                paperMargins === m.id
+                                  ? "bg-primary text-white border-primary"
+                                  : "bg-surface-container-low border-outline/15 text-on-surface/75"
+                              )}
+                            >
+                              {m.label} ({activeFormatCaps.marginMm[m.id as PaperMargins]})
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Dual cut line toggle only when A4_DUAL */}
+                      {activeFormatCaps.supportsCutLine && (
+                        <label className="flex items-center justify-between p-2 rounded-xl bg-primary/5 border border-primary/20 text-xs font-bold text-primary cursor-pointer">
+                          <span>إظهار خط القص الفاصل بين البطاقتين (A5)</span>
+                          <input
+                            type="checkbox"
+                            checked={showDualCutLine}
+                            onChange={(e) => setShowDualCutLine(e.target.checked)}
+                            className="rounded text-primary focus:ring-primary h-4 w-4"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Tab Panel 2: المظهر والحبر والخطوط */}
+                {activePrintTab === 'appearance' && (
+                  <div role="tabpanel" className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
+                      <span className="text-xs font-black text-primary flex items-center gap-1.5">
+                        <Droplet size={14} />
+                        <span>نمط التعبئة والألوان:</span>
+                      </span>
+
+                      {activeFormatCaps.supportsCardOptions && (
+                        <div className="grid grid-cols-2 gap-1.5 pb-2 border-b border-outline/10">
+                          <button
+                            type="button"
+                            onClick={() => setPrintModalMode('filled')}
+                            className={cn(
+                              "py-1.5 px-2 rounded-lg text-[11px] font-black border transition-all text-center cursor-pointer",
+                              printModalMode === 'filled'
+                                ? "bg-primary text-white border-primary"
+                                : "bg-surface-container-low border-transparent text-on-surface/70 hover:bg-surface-container"
+                            )}
+                          >
+                            معبأة من السجل
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPrintModalMode('blank')}
+                            className={cn(
+                              "py-1.5 px-2 rounded-lg text-[11px] font-black border transition-all text-center cursor-pointer",
+                              printModalMode === 'blank'
+                                ? "bg-amber-600 text-white border-amber-600"
+                                : "bg-surface-container-low border-transparent text-on-surface/70 hover:bg-surface-container"
+                            )}
+                          >
+                            استمارة فارغة
+                          </button>
+                        </div>
+                      )}
+
+                      {activeFormatCaps.supportsCardOptions && printModalMode === 'blank' && (
+                        <div className="grid grid-cols-2 gap-1.5 pb-2 border-b border-outline/10">
+                          <button
+                            type="button"
+                            onClick={() => setLineStyle('dotted')}
+                            className={cn(
+                              "py-1.5 px-2 rounded-lg text-[10.5px] font-bold border transition-all text-center cursor-pointer",
+                              lineStyle === 'dotted'
+                                ? "bg-amber-500/20 text-amber-800 border-amber-500/40"
+                                : "bg-surface-container-low border-transparent text-on-surface/70"
+                            )}
+                          >
+                            أسطر منقطة (...)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setLineStyle('solid')}
+                            className={cn(
+                              "py-1.5 px-2 rounded-lg text-[10.5px] font-bold border transition-all text-center cursor-pointer",
+                              lineStyle === 'solid'
+                                ? "bg-amber-500/20 text-amber-800 border-amber-500/40"
+                                : "bg-surface-container-low border-transparent text-on-surface/70"
+                            )}
+                          >
+                            أسطر متصلة (___)
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="space-y-1.5">
+                        {[
+                          { id: 'color', label: 'ملون رسمي', badge: 'عالي الجودة' },
+                          { id: 'grayscale', label: 'تدرج رمادي (اقتصادي)', badge: 'Eco' },
+                          { id: 'bw', label: 'أبيض وأسود للنسخ', badge: 'نسخ سريع' }
+                        ].map((cm) => (
+                          <button
+                            key={cm.id}
+                            type="button"
+                            onClick={() => setColorMode(cm.id as PrintColorMode)}
+                            className={cn(
+                              "w-full p-2 rounded-xl text-right border transition-all cursor-pointer",
+                              colorMode === cm.id
+                                ? "bg-amber-500/15 border-amber-600 text-amber-900 dark:text-amber-200 shadow-xs"
+                                : "bg-surface-container-low hover:bg-surface-container border-transparent text-on-surface/80"
+                            )}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-black">{cm.label}</span>
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-surface border border-outline/10 font-bold">{cm.badge}</span>
+                            </div>
                           </button>
                         ))}
                       </div>
                     </div>
-                  </div>
 
-                  {/* Column 2: Template, Mode & Paper Format (or Table Info) */}
-                  <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
-                    {printScope === 'table' ? (
-                      <>
-                        <span className="text-xs font-black text-primary flex items-center gap-1.5">
-                          <FileSpreadsheet size={14} />
-                          <span>2. تخطيط جدول السجل العام:</span>
-                        </span>
-                        <div className="p-3 rounded-xl bg-primary/5 border border-primary/15 space-y-1.5 text-[11px]">
-                          <div className="font-black text-primary">مقاس A4 أفقي (Landscape)</div>
-                          <p className="text-on-surface/70 leading-relaxed">
-                            يطبع الأعمدة التسعة الظاهرة في سجل الصفحة (رقم التسجيل، تاريخ التكفل، التعيين، الممون، القيمة، الموقع، الخروج، الملاحظات) وفق الترتيب والبحث الحالي.
-                          </p>
-                          <div className="pt-1 font-bold text-on-surface/80">
-                            عدد السطور الجاهزة: <span className="font-mono text-primary">{printableItems.length}</span> سطر
-                          </div>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="pb-1 border-b border-outline/10">
-                          <span className="text-xs font-black text-primary flex items-center gap-1.5">
-                            <FileText size={14} />
-                            <span>2. مقاس الورق (بطاقة الوسائل التعليمية):</span>
-                          </span>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          {[
-                            { id: 'A5', label: 'A5 قياسي (148×210 mm)', desc: 'المقاس الرسمي المعتمد للبطاقة الفردية' },
-                            { id: 'A4', label: 'A4 كامل (210×297 mm)', desc: 'صفحة كاملة بخط وجداول موسعة' },
-                            { id: 'A4_DUAL', label: 'A4 مزدوج (بطاقتان/ورقة)', desc: 'بطاقتان A5 في الورقة مع خط قص' }
-                          ].map((fmt) => (
-                            <button
-                              key={fmt.id}
-                              type="button"
-                              onClick={() => setPaperFormat(fmt.id as PaperFormat)}
-                              className={cn(
-                                "w-full p-2 rounded-xl text-right border transition-all cursor-pointer",
-                                paperFormat === fmt.id
-                                  ? "bg-primary/10 border-primary text-primary shadow-xs"
-                                  : "bg-surface-container-low hover:bg-surface-container border-transparent text-on-surface/80"
-                              )}
-                            >
-                              <div className="flex items-center justify-between">
-                                <span className="text-xs font-black">{fmt.label}</span>
-                                {paperFormat === fmt.id && <Check size={14} />}
-                              </div>
-                              <p className="text-[10px] text-on-surface/50 font-medium mt-0.5">{fmt.desc}</p>
-                            </button>
-                          ))}
-                        </div>
-
-                        {/* Sides selector */}
-                        <div className="pt-2 border-t border-outline/10 space-y-1.5">
-                          <span className="text-[11px] font-black text-on-surface/70 block">أوجه الطباعة:</span>
-                          <div className="grid grid-cols-3 gap-1">
-                            {[
-                              { id: 'both', label: 'الوجهان' },
-                              { id: 'front', label: 'الأمامي' },
-                              { id: 'back', label: 'الخلفي' }
-                            ].map(sd => (
-                              <button
-                                key={sd.id}
-                                type="button"
-                                onClick={() => setPrintSides(sd.id as PrintSides)}
-                                className={cn(
-                                  "py-1.5 px-2 rounded-lg text-xs font-bold border transition-all text-center cursor-pointer",
-                                  printSides === sd.id
-                                    ? "bg-primary text-white border-primary"
-                                    : "bg-surface-container-low border-transparent text-on-surface/70 hover:bg-surface-container"
-                                )}
-                              >
-                                {sd.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </>
-                    )}
-                  </div>
-
-                  {/* Column 3: Color Mode, Fill Mode & Copies */}
-                  <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
-                    <span className="text-xs font-black text-primary flex items-center gap-1.5">
-                      <Droplet size={14} />
-                      <span>3. نمط التعبئة والألوان والنسخ:</span>
-                    </span>
-
-                    {printScope !== 'table' && (
-                      <div className="grid grid-cols-2 gap-1.5 pb-2 border-b border-outline/10">
-                        <button
-                          type="button"
-                          onClick={() => setPrintModalMode('filled')}
-                          className={cn(
-                            "py-1.5 px-2 rounded-lg text-[11px] font-black border transition-all text-center cursor-pointer",
-                            printModalMode === 'filled'
-                              ? "bg-primary text-white border-primary"
-                              : "bg-surface-container-low border-transparent text-on-surface/70 hover:bg-surface-container"
-                          )}
-                        >
-                          معبأة من السجل
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPrintModalMode('blank')}
-                          className={cn(
-                            "py-1.5 px-2 rounded-lg text-[11px] font-black border transition-all text-center cursor-pointer",
-                            printModalMode === 'blank'
-                              ? "bg-amber-600 text-white border-amber-600"
-                              : "bg-surface-container-low border-transparent text-on-surface/70 hover:bg-surface-container"
-                          )}
-                        >
-                          استمارة فارغة
-                        </button>
-                      </div>
-                    )}
-
-                    {printScope !== 'table' && printModalMode === 'blank' && (
-                      <div className="grid grid-cols-2 gap-1.5 pb-2 border-b border-outline/10">
-                        <button
-                          type="button"
-                          onClick={() => setLineStyle('dotted')}
-                          className={cn(
-                            "py-1.5 px-2 rounded-lg text-[10.5px] font-bold border transition-all text-center cursor-pointer",
-                            lineStyle === 'dotted'
-                              ? "bg-amber-500/20 text-amber-800 border-amber-500/40"
-                              : "bg-surface-container-low border-transparent text-on-surface/70"
-                          )}
-                        >
-                          أسطر منقطة (...)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setLineStyle('solid')}
-                          className={cn(
-                            "py-1.5 px-2 rounded-lg text-[10.5px] font-bold border transition-all text-center cursor-pointer",
-                            lineStyle === 'solid'
-                              ? "bg-amber-500/20 text-amber-800 border-amber-500/40"
-                              : "bg-surface-container-low border-transparent text-on-surface/70"
-                          )}
-                        >
-                          أسطر متصلة (___)
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="space-y-1.5">
-                      {[
-                        { id: 'color', label: 'ملون رسمي', badge: 'عالي الجودة' },
-                        { id: 'grayscale', label: 'تدرج رمادي (اقتصادي)', badge: 'Eco' },
-                        { id: 'bw', label: 'أبيض وأسود للنسخ', badge: 'نسخ سريع' }
-                      ].map((cm) => (
-                        <button
-                          key={cm.id}
-                          type="button"
-                          onClick={() => setColorMode(cm.id as PrintColorMode)}
-                          className={cn(
-                            "w-full p-2 rounded-xl text-right border transition-all cursor-pointer",
-                            colorMode === cm.id
-                              ? "bg-amber-500/15 border-amber-600 text-amber-900 dark:text-amber-200 shadow-xs"
-                              : "bg-surface-container-low hover:bg-surface-container border-transparent text-on-surface/80"
-                          )}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-black">{cm.label}</span>
-                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-surface border border-outline/10 font-bold">{cm.badge}</span>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Copies Counter */}
-                    <div className="pt-2 border-t border-outline/10 flex items-center justify-between">
-                      <span className="text-[11px] font-black text-on-surface/70">عدد النسخ:</span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setCopies(prev => Math.max(1, prev - 1))}
-                          className="w-7 h-7 rounded-lg bg-surface-container-low hover:bg-surface-container border border-outline/15 font-black text-xs cursor-pointer flex items-center justify-center"
-                        >
-                          -
-                        </button>
-                        <span className="w-8 text-center font-mono font-black text-xs">{copies}</span>
-                        <button
-                          type="button"
-                          onClick={() => setCopies(prev => prev + 1)}
-                          className="w-7 h-7 rounded-lg bg-surface-container-low hover:bg-surface-container border border-outline/15 font-black text-xs cursor-pointer flex items-center justify-center"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Column 4: Context-Specific Elements for Selected Template/Scope */}
-                  <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
-                    <span className="text-xs font-black text-primary flex items-center gap-1.5">
-                      <Stamp size={14} />
-                      <span>
-                        {printScope === 'table'
-                          ? '4. توثيق السجل الإجمالي:'
-                          : '4. حقول وتوثيق البطاقة المزدوجة:'}
+                    <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
+                      <span className="text-xs font-black text-primary block">
+                        الأحجام والخطوط المتناسبة مع ({activeFormatCaps.paperLabel}):
                       </span>
-                    </span>
 
-                    <div className="space-y-2 text-xs font-bold text-on-surface/80">
-                      {printScope !== 'table' && (
+                      {activeFormatCaps.supportsCardOptions ? (
                         <>
-                          <label className="flex items-center justify-between p-2 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer">
-                            <span>الترويسة الرسمية للجمهورية</span>
-                            <input
-                              type="checkbox"
-                              checked={includeOfficialHeader}
-                              onChange={(e) => setIncludeOfficialHeader(e.target.checked)}
-                              className="rounded text-primary focus:ring-primary h-4 w-4"
-                            />
-                          </label>
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px] font-bold">
+                              <span>نمط الإطار الخارجي للبطاقة:</span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {[
+                                { id: 'classic', label: 'كلاسيكي' },
+                                { id: 'double', label: 'مزدوج رسمي' },
+                                { id: 'minimal', label: 'خفيف 1px' },
+                              ].map(bs => (
+                                <button
+                                  key={bs.id}
+                                  type="button"
+                                  onClick={() => setCardBorderStyle(bs.id as CardBorderStyle)}
+                                  className={cn(
+                                    "py-1.5 px-2 rounded-lg text-[10.5px] font-black border cursor-pointer transition-colors",
+                                    cardBorderStyle === bs.id ? "bg-primary text-white border-primary" : "bg-surface-container-low border-outline/15 text-on-surface/75"
+                                  )}
+                                >
+                                  {bs.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
 
-                          <label className="flex items-center justify-between p-2 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer">
-                            <span className="flex items-center gap-1.5">
-                              <QrCode size={13} className="text-primary" />
-                              <span>رمز QR في خانة ختم المؤسسة</span>
-                            </span>
-                            <input
-                              type="checkbox"
-                              checked={includeQrCode}
-                              onChange={(e) => setIncludeQrCode(e.target.checked)}
-                              className="rounded text-primary focus:ring-primary h-4 w-4"
-                            />
-                          </label>
-                        </>
-                      )}
+                          <div className="space-y-1.5 pt-2 border-t border-outline/10">
+                            <div className="flex items-center justify-between text-[11px] font-bold">
+                              <span>مقياس خط البطاقة:</span>
+                              <span className="font-mono text-primary">
+                                {(activeFormatCaps.baseFontPt * (printFontScale === 'compact' ? 0.93 : printFontScale === 'large' ? 1.08 : 1)).toFixed(1)}pt
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {[
+                                { id: 'compact', label: 'مضغوط' },
+                                { id: 'normal', label: 'قياسي' },
+                                { id: 'large', label: 'واضح +' }
+                              ].map(fs => (
+                                <button
+                                  key={fs.id}
+                                  type="button"
+                                  onClick={() => setPrintFontScale(fs.id as PrintFontScale)}
+                                  className={cn(
+                                    "py-1.5 px-2 rounded-lg text-[10.5px] font-black border cursor-pointer transition-colors",
+                                    printFontScale === fs.id ? "bg-primary text-white border-primary" : "bg-surface-container-low border-outline/15 text-on-surface/75"
+                                  )}
+                                >
+                                  {fs.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
 
-                      {printScope !== 'table' && (
-                        <div className="pt-1 space-y-1.5 border-t border-outline/10">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10.5px] font-black text-primary">ارتفاع جدول القيد المالي:</span>
-                            <div className="flex items-center gap-1">
+                          <div className="space-y-1.5 pt-2 border-t border-outline/10">
+                            <div className="flex items-center justify-between text-[11px] font-bold">
+                              <span>ارتفاع صفوف القيد المالي (5 صفوف):</span>
+                              <span className="font-mono text-primary">{activeFormatCaps.financeRowHeightPx[financialTableHeight]}px</span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5">
                               {[
                                 { id: 'compact', label: 'منخفض' },
                                 { id: 'standard', label: 'قياسي' },
@@ -1770,85 +2357,99 @@ export default function InventoryCardsRegistry() {
                                   type="button"
                                   onClick={() => setFinancialTableHeight(h.id as FinancialTableHeight)}
                                   className={cn(
-                                    "px-2 py-0.5 rounded text-[10px] font-black border cursor-pointer transition-colors",
+                                    "py-1.5 px-2 rounded-lg text-[10.5px] font-black border cursor-pointer transition-colors",
                                     financialTableHeight === h.id
                                       ? "bg-primary text-white border-primary"
-                                      : "bg-surface-container-low border-outline/15 text-on-surface/70"
+                                      : "bg-surface-container-low border-outline/15 text-on-surface/75"
                                   )}
                                 >
-                                  {h.label}
+                                  {h.label} ({activeFormatCaps.financeRowHeightPx[h.id as FinancialTableHeight]}px)
                                 </button>
                               ))}
                             </div>
                           </div>
-                          <span className="text-[10.5px] font-black text-primary block pt-1">
-                            تعبئة افتراضية لشريط الترقيم والتخصيص:
-                          </span>
-                          <input
-                            type="text"
-                            placeholder="الفهرس / Fichier (اختياري)"
-                            value={didacticDefaults.fichier}
-                            onChange={(e) => setDidacticDefaults(prev => ({ ...prev, fichier: e.target.value }))}
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline/15 text-[11px] font-bold outline-none focus:border-primary"
-                          />
-                          <input
-                            type="text"
-                            placeholder="الفرع / Section (اختياري)"
-                            value={didacticDefaults.section}
-                            onChange={(e) => setDidacticDefaults(prev => ({ ...prev, section: e.target.value }))}
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline/15 text-[11px] font-bold outline-none focus:border-primary"
-                          />
-                          <input
-                            type="text"
-                            placeholder="التخصيص / Affectation (اختياري)"
-                            value={didacticDefaults.affectation}
-                            onChange={(e) => setDidacticDefaults(prev => ({ ...prev, affectation: e.target.value }))}
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline/15 text-[11px] font-bold outline-none focus:border-primary"
-                          />
+
+                          <div className="space-y-1.5 pt-2 border-t border-outline/10">
+                            <div className="flex items-center justify-between text-[11px] font-bold">
+                              <span>كثافة أسطر الظهر الخلفي (Verso):</span>
+                              <span className="font-mono text-primary">
+                                {activeFormatCaps.versoRows[versoRowDensity].priseEnCharge}+{activeFormatCaps.versoRows[versoRowDensity].affectation}+{activeFormatCaps.versoRows[versoRowDensity].reforme} سطر
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {[
+                                { id: 'compact', label: 'مكثف' },
+                                { id: 'standard', label: 'قياسي' },
+                                { id: 'spacious', label: 'مريح' },
+                              ].map(vd => (
+                                <button
+                                  key={vd.id}
+                                  type="button"
+                                  onClick={() => setVersoRowDensity(vd.id as VersoRowDensity)}
+                                  className={cn(
+                                    "py-1.5 px-2 rounded-lg text-[10.5px] font-black border cursor-pointer transition-colors",
+                                    versoRowDensity === vd.id ? "bg-primary text-white border-primary" : "bg-surface-container-low border-outline/15 text-on-surface/75"
+                                  )}
+                                >
+                                  {vd.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="p-3 rounded-xl bg-primary/5 border border-primary/15 text-xs text-on-surface/75 leading-relaxed">
+                          في وضع <b>جدول السجل العام</b> يتم ضبط عرض الأعمدة وارتفاع الصفوف تلقائياً على صفحة A4 أفقية مع إمكانية تغيير نمط الألوان والهوامش.
                         </div>
                       )}
+                    </div>
+                  </div>
+                )}
 
-                      {printScope !== 'table' && (
-                        <div className="pt-1.5 space-y-1.5 border-t border-outline/10">
-                          {printSides === 'both' && (
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[10.5px] font-bold text-on-surface/75">ترتيب الوجهين:</span>
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setDuplexOrder('interleaved')}
-                                  className={cn(
-                                    "px-2 py-0.5 rounded text-[10px] font-black border cursor-pointer",
-                                    duplexOrder === 'interleaved' ? "bg-primary text-white border-primary" : "bg-surface-container-low border-outline/15"
-                                  )}
-                                >
-                                  متسلسل
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setDuplexOrder('front_then_back')}
-                                  className={cn(
-                                    "px-2 py-0.5 rounded text-[10px] font-black border cursor-pointer",
-                                    duplexOrder === 'front_then_back' ? "bg-primary text-white border-primary" : "bg-surface-container-low border-outline/15"
-                                  )}
-                                  title="الأوجه الأمامية أولاً ثم الخلفية للطباعة اليدوية على وجهين"
-                                >
-                                  يدوي (أمام ← خلف)
-                                </button>
-                              </div>
-                            </div>
-                          )}
+                {/* Tab Panel 3: التوثيق والختم والترقيم */}
+                {activePrintTab === 'auth' && (
+                  <div role="tabpanel" className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-2.5 text-xs font-bold text-on-surface/80">
+                      <span className="text-xs font-black text-primary flex items-center gap-1.5">
+                        <Stamp size={14} />
+                        <span>عناصر التوثيق والرمز المربع:</span>
+                      </span>
+
+                      {activeFormatCaps.supportsCardOptions ? (
+                        <>
+                          <label className="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer">
+                            <span>الترويسة الرسمية للمؤسسة</span>
+                            <input
+                              type="checkbox"
+                              checked={includeOfficialHeader}
+                              onChange={(e) => setIncludeOfficialHeader(e.target.checked)}
+                              className="rounded text-primary focus:ring-primary h-4 w-4"
+                            />
+                          </label>
+
+                          <label className="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer">
+                            <span className="flex items-center gap-1.5">
+                              <QrCode size={14} className="text-primary" />
+                              <span>رمز QR (يسار الترويسة العلوية) · {activeFormatCaps.qrSizePx}px</span>
+                            </span>
+                            <input
+                              type="checkbox"
+                              checked={includeQrCode}
+                              onChange={(e) => setIncludeQrCode(e.target.checked)}
+                              className="rounded text-primary focus:ring-primary h-4 w-4"
+                            />
+                          </label>
 
                           {includeQrCode && (
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[10.5px] font-bold text-on-surface/75">تفاصيل QR:</span>
+                            <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-surface-container-low">
+                              <span className="text-[11px] font-bold text-on-surface/75">تفاصيل بيانات QR:</span>
                               <div className="flex items-center gap-1">
                                 <button
                                   type="button"
                                   onClick={() => setQrPayloadMode('short')}
                                   className={cn(
-                                    "px-2 py-0.5 rounded text-[10px] font-black border cursor-pointer",
-                                    qrPayloadMode === 'short' ? "bg-primary text-white border-primary" : "bg-surface-container-low border-outline/15"
+                                    "px-2.5 py-1 rounded-lg text-[10.5px] font-black border cursor-pointer",
+                                    qrPayloadMode === 'short' ? "bg-primary text-white border-primary" : "bg-surface border-outline/15"
                                   )}
                                 >
                                   مختصر
@@ -1857,8 +2458,8 @@ export default function InventoryCardsRegistry() {
                                   type="button"
                                   onClick={() => setQrPayloadMode('full')}
                                   className={cn(
-                                    "px-2 py-0.5 rounded text-[10px] font-black border cursor-pointer",
-                                    qrPayloadMode === 'full' ? "bg-primary text-white border-primary" : "bg-surface-container-low border-outline/15"
+                                    "px-2.5 py-1 rounded-lg text-[10.5px] font-black border cursor-pointer",
+                                    qrPayloadMode === 'full' ? "bg-primary text-white border-primary" : "bg-surface border-outline/15"
                                   )}
                                 >
                                   شامل
@@ -1866,22 +2467,10 @@ export default function InventoryCardsRegistry() {
                               </div>
                             </div>
                           )}
-
-                          <label className="flex items-center justify-between p-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer text-[11px]">
-                            <span>ترقيم الصفحات وتاريخ الطباعة</span>
-                            <input
-                              type="checkbox"
-                              checked={includePageFooter}
-                              onChange={(e) => setIncludePageFooter(e.target.checked)}
-                              className="rounded text-primary focus:ring-primary h-3.5 w-3.5"
-                            />
-                          </label>
-                        </div>
-                      )}
-
-                      {printScope === 'table' && (
-                        <label className="flex items-center justify-between p-2 rounded-xl bg-primary/10 border border-primary/20 text-primary transition-colors cursor-pointer">
-                          <span>خانة الناظر (التوقيع والختم)</span>
+                        </>
+                      ) : (
+                        <label className="flex items-center justify-between p-2.5 rounded-xl bg-primary/10 border border-primary/20 text-primary transition-colors cursor-pointer">
+                          <span>تضمين خانة الناظر (التوقيع والختم)</span>
                           <input
                             type="checkbox"
                             checked={includeSupervisorStamp}
@@ -1891,61 +2480,143 @@ export default function InventoryCardsRegistry() {
                         </label>
                       )}
                     </div>
+
+                    <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-2.5 text-xs font-bold text-on-surface/80">
+                      <span className="text-xs font-black text-primary block">الترقيم وترتيب الوجهين:</span>
+
+                      {activeFormatCaps.supportsDuplexOrdering && printSides === 'both' && (
+                        <div className="p-2.5 rounded-xl bg-surface-container-low space-y-1.5">
+                          <span className="text-[11px] font-bold text-on-surface/75 block">ترتيب الوجهين (للطباعة اليدوية أو الآلية):</span>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setDuplexOrder('interleaved')}
+                              className={cn(
+                                "py-1.5 px-2 rounded-lg text-[10.5px] font-black border cursor-pointer",
+                                duplexOrder === 'interleaved' ? "bg-primary text-white border-primary" : "bg-surface border-outline/15"
+                              )}
+                            >
+                              متسلسل (أمام / خلف)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDuplexOrder('front_then_back')}
+                              className={cn(
+                                "py-1.5 px-2 rounded-lg text-[10.5px] font-black border cursor-pointer",
+                                duplexOrder === 'front_then_back' ? "bg-primary text-white border-primary" : "bg-surface border-outline/15"
+                              )}
+                            >
+                              يدوي (أمام ← خلف)
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <label className="flex items-center justify-between p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer">
+                        <span>ترقيم الصفحات وتاريخ الطباعة أسفل الورقة</span>
+                        <input
+                          type="checkbox"
+                          checked={includePageFooter}
+                          onChange={(e) => setIncludePageFooter(e.target.checked)}
+                          className="rounded text-primary focus:ring-primary h-4 w-4"
+                        />
+                      </label>
+                    </div>
                   </div>
+                )}
 
-                </div>
+                {/* Tab Panel 4: تخصيص حقول البطاقة */}
+                {activePrintTab === 'fields' && (
+                  <div role="tabpanel" className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-black text-primary">
+                        تعبئة افتراضية لشريط الترقيم والتخصيص (اختياري):
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setDidacticDefaults({ fichier: '', section: '', affectation: '' })}
+                        className="text-xs font-bold text-on-surface/60 hover:text-error cursor-pointer"
+                      >
+                        إعادة ضبط الحقول
+                      </button>
+                    </div>
+                    {printScope === 'table' ? (
+                      <p className="text-xs text-on-surface/65">
+                        هذه الحقول مخصصة لنماذج بطاقات الوسائل التعليمية الفردية والمزدوجة (A5 / A4 / A4 مزدوج).
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <input
+                          type="text"
+                          placeholder="الفهرس / Fichier (اختياري)"
+                          value={didacticDefaults.fichier}
+                          onChange={(e) => setDidacticDefaults(prev => ({ ...prev, fichier: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-bold outline-none focus:border-primary"
+                        />
+                        <input
+                          type="text"
+                          placeholder="الفرع / Section (اختياري)"
+                          value={didacticDefaults.section}
+                          onChange={(e) => setDidacticDefaults(prev => ({ ...prev, section: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-bold outline-none focus:border-primary"
+                        />
+                        <input
+                          type="text"
+                          placeholder="التخصيص / Affectation (اختياري)"
+                          value={didacticDefaults.affectation}
+                          onChange={(e) => setDidacticDefaults(prev => ({ ...prev, affectation: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-bold outline-none focus:border-primary"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
 
-                {/* Footer Action Buttons in Panel */}
+                {/* Footer Action Buttons in Panel (Print & Format Actions Grouped) */}
                 <div className="pt-4 border-t border-outline/10 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    {/* Open interactive modal with current choices */}
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
                         setSelectedPreviewIndex(0);
                         setIsPreviewModalOpen(true);
                       }}
-                      className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs shadow-md shadow-amber-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-xs shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <Eye size={15} />
+                      <Eye size={14} />
                       <span>معاينة وتنسيق نموذج الطباعة</span>
                     </button>
 
-                    {/* Direct print now */}
                     <button
                       type="button"
                       onClick={() => triggerPrint(printScope)}
                       disabled={isPrinting}
-                      className="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-white font-black text-xs shadow-md shadow-primary/20 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                      className="px-4 py-2 rounded-xl bg-primary hover:bg-primary-container text-white font-black text-xs shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                     >
                       {isPrinting ? (
-                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                       ) : (
-                        <Printer size={15} />
+                        <Printer size={14} />
                       )}
                       <span>طباعة فورية بالإعدادات الحالية</span>
                     </button>
 
-                    {/* Open unified Algerian table preview */}
                     <button
                       type="button"
-                      onClick={handleOpenUnifiedPreview}
-                      className="px-4 py-2.5 rounded-xl bg-surface text-on-surface border border-outline/20 font-black text-xs hover:bg-surface-container hover:text-primary transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                      title="معاينة وطباعة السجل كجدول رسمي A4 أفقي"
+                      onClick={() => triggerPrintInNewTab(printScope)}
+                      disabled={isPrinting}
+                      className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs shadow-sm transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                     >
-                      <FileSpreadsheet size={15} />
-                      <span>معاينة السجل الموحدة</span>
+                      <ExternalLink size={14} />
+                      <span>الطباعة في تبويب مستقل</span>
                     </button>
 
-                    {/* Excel export */}
                     <button
                       type="button"
-                      onClick={handleExportExcel}
-                      className="px-4 py-2.5 rounded-xl bg-surface text-emerald-700 dark:text-emerald-400 border border-emerald-300/40 font-black text-xs hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                      title="تصدير بيانات السجل إلى ملف Excel"
+                      onClick={() => applySmartPreset('official_a5')}
+                      className="px-3 py-2 rounded-xl bg-surface hover:bg-surface-container text-on-surface/75 border border-outline/15 font-bold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      <Download size={15} />
-                      <span>تصدير Excel</span>
+                      إعادة ضبط الافتراضي
                     </button>
                   </div>
 
@@ -1959,22 +2630,64 @@ export default function InventoryCardsRegistry() {
           )}
         </AnimatePresence>
 
-        {/* Stats Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8 no-print">
+        {/* Interactive Single-Elevation KPI Filter Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 mb-6 no-print">
           {[
-            { label: t('inventory_cards.stat_total', 'إجمالي بطاقات الجرد'), value: stats.total, color: 'border-primary', icon: Database },
-            { label: t('inventory_cards.stat_good', 'في حالة جيدة'), value: stats.good, color: 'border-success', icon: Package },
-            { label: t('inventory_cards.stat_maintenance', 'تحتاج صيانة'), value: stats.maintenance, color: 'border-warning', icon: Package },
-            { label: t('inventory_cards.stat_broken', 'عاطلة / مفقودة'), value: stats.broken, color: 'border-error', icon: Trash2 }
-          ].map((stat, i) => (
-            <div key={i} className={cn("p-5 bg-surface-container-low rounded-3xl border-t-4 shadow-sm hover:shadow transition-all", stat.color)}>
-              <div className="flex justify-between items-center mb-2">
-                <stat.icon size={20} className="text-on-surface/40" />
-                <div className="text-2xl font-black text-on-surface">{stat.value}</div>
-              </div>
-              <div className="text-xs font-black text-on-surface/60">{stat.label}</div>
-            </div>
-          ))}
+            {
+              id: 'all' as const,
+              label: t('inventory_cards.stat_total', 'إجمالي بطاقات الجرد'),
+              sub: <>اكتمال البيانات: <span dir="ltr" className="font-mono">{stats.completionRate}%</span></>,
+              value: stats.total,
+              tone: 'text-primary',
+              icon: Database,
+            },
+            {
+              id: 'functional' as const,
+              label: t('inventory_cards.stat_good', 'في حالة جيدة'),
+              sub: 'تجهيزات صالحة للاستعمال',
+              value: stats.good,
+              tone: 'text-emerald-600 dark:text-emerald-400',
+              icon: Package,
+            },
+            {
+              id: 'maintenance' as const,
+              label: t('inventory_cards.stat_maintenance', 'تحتاج صيانة'),
+              sub: 'تتطلب فحصاً أو تصليحاً',
+              value: stats.maintenance,
+              tone: 'text-amber-600 dark:text-amber-400',
+              icon: Package,
+            },
+            {
+              id: 'broken' as const,
+              label: t('inventory_cards.stat_broken', 'عاطلة / مفقودة'),
+              sub: `${stats.incomplete} بطاقة ناقصة البيانات`,
+              value: stats.broken,
+              tone: 'text-rose-600 dark:text-rose-400',
+              icon: Trash2,
+            },
+          ].map((stat) => {
+            const active = statusFilter === stat.id;
+            return (
+              <button
+                key={stat.id}
+                type="button"
+                onClick={() => setStatusFilter(stat.id)}
+                className={cn(
+                  "text-right p-4 rounded-2xl border transition-all cursor-pointer",
+                  active
+                    ? "bg-primary/[0.06] border-primary shadow-sm"
+                    : "bg-surface-container-low border-outline/15 hover:border-primary/35"
+                )}
+              >
+                <div className="flex justify-between items-center mb-1.5">
+                  <span className="text-xs font-black text-on-surface/70">{stat.label}</span>
+                  <stat.icon size={17} className={cn("shrink-0", stat.tone)} />
+                </div>
+                <div className={cn("text-2xl font-black tabular-nums", stat.tone)}>{stat.value}</div>
+                <div className="text-[11px] font-bold text-on-surface/55 mt-1 tabular-nums">{stat.sub}</div>
+              </button>
+            );
+          })}
         </div>
 
         {/* Smart Registry Toolbar: Filter Tabs, Metrics, Density & Bulk Actions */}
@@ -2006,14 +2719,14 @@ export default function InventoryCardsRegistry() {
             </div>
 
             {/* Clean Typographic Inventory Metrics & Density Toggle */}
-            <div className="flex flex-wrap items-center gap-4 text-xs text-on-surface/75 font-bold tabular-nums">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-on-surface/75 font-bold tabular-nums">
               <span>الوحدات: <strong className="text-primary font-mono">{stats.totalUnits}</strong></span>
               <span aria-hidden="true" className="text-outline/30">·</span>
               <span>القيمة: <strong className="text-primary font-mono">{stats.totalValue > 0 ? `${Math.round(stats.totalValue).toLocaleString('ar-DZ')} دج` : '—'}</strong></span>
               <span aria-hidden="true" className="text-outline/30">·</span>
               <span>الطباعة: <strong className="text-primary font-mono">{printMetrics.pagesCount} ص / {printMetrics.sheetsNeeded} ورقة</strong></span>
 
-              <div className="flex items-center gap-1 bg-surface p-0.5 rounded-lg border border-outline/10">
+              <div className="flex items-center gap-1 bg-surface p-0.5 rounded-lg border border-outline/10 shrink-0">
                 <button
                   type="button"
                   onClick={() => setTableDensity('compact')}
@@ -2043,7 +2756,7 @@ export default function InventoryCardsRegistry() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-black text-primary tabular-nums">
                 {selectedIds.size > 0
-                  ? `تم تحديد ${selectedIds.size} تجهيز للطباعة`
+                  ? `تم تحديد ${selectedIds.size} تجهيز`
                   : 'تحديد ذكي للطباعة السريعة:'}
               </span>
               <button
@@ -2092,6 +2805,33 @@ export default function InventoryCardsRegistry() {
               )}
               {selectedIds.size > 0 && (
                 <>
+                  <div className="flex items-center gap-1 bg-surface-container-low p-0.5 rounded-lg border border-outline/15">
+                    <span className="px-2 text-[11px] font-bold text-on-surface/60">تعيين الحالة:</span>
+                    <button
+                      type="button"
+                      disabled={isBulkUpdating}
+                      onClick={() => handleBulkStatusUpdate('functional')}
+                      className="px-2 py-1 rounded-md text-[11px] font-black text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/15 cursor-pointer disabled:opacity-50"
+                    >
+                      جيدة
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBulkUpdating}
+                      onClick={() => handleBulkStatusUpdate('maintenance')}
+                      className="px-2 py-1 rounded-md text-[11px] font-black text-amber-700 dark:text-amber-400 hover:bg-amber-500/15 cursor-pointer disabled:opacity-50"
+                    >
+                      صيانة
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBulkUpdating}
+                      onClick={() => handleBulkStatusUpdate('broken')}
+                      className="px-2 py-1 rounded-md text-[11px] font-black text-rose-700 dark:text-rose-400 hover:bg-rose-500/15 cursor-pointer disabled:opacity-50"
+                    >
+                      عاطلة
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={openBatchPreview}
@@ -2222,7 +2962,7 @@ export default function InventoryCardsRegistry() {
                     <SortIcon field="notes" />
                   </div>
                 </th>
-                <th className={cn("text-center font-black text-xs uppercase tracking-wider no-print w-[96px]", tableDensity === 'compact' ? "py-2 px-1.5" : "p-3")}>
+                <th className={cn("text-center font-black text-xs uppercase tracking-wider no-print w-[112px]", tableDensity === 'compact' ? "py-2 px-1.5" : "p-3")}>
                   {t('common.actions', 'الطباعة')}
                 </th>
               </tr>
@@ -2358,6 +3098,15 @@ export default function InventoryCardsRegistry() {
                           >
                             <Printer size={14} />
                           </button>
+                          <button 
+                            type="button"
+                            onClick={() => triggerPrintInNewTab('single', item)}
+                            title={`طباعة بطاقة «${item.name || item.serialNumber}» في تبويب مستقل`}
+                            aria-label={`طباعة بطاقة «${item.name || item.serialNumber}» في تبويب مستقل`}
+                            className="p-1 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 rounded-lg transition-colors border border-emerald-300/60 hover:border-emerald-500 cursor-pointer"
+                          >
+                            <ExternalLink size={14} />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -2401,6 +3150,10 @@ export default function InventoryCardsRegistry() {
         initialQrPayloadMode={qrPayloadMode}
         initialIncludePageFooter={includePageFooter}
         initialPrintFontScale={printFontScale}
+        initialPaperMargins={paperMargins}
+        initialShowDualCutLine={showDualCutLine}
+        initialCardBorderStyle={cardBorderStyle}
+        initialVersoRowDensity={versoRowDensity}
         initialDidacticOverrides={didacticDefaults}
         schoolInfo={{
           directorate: directorate || "مديرية التربية لولاية أم البواقي",
@@ -2409,6 +3162,208 @@ export default function InventoryCardsRegistry() {
           academicYear: academicYear || "2026/2027"
         }}
       />
+
+      {/* Quick-Add Inventory Card Modal */}
+      <AnimatePresence>
+        {isQuickAddOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 rtl" dir="rtl" role="dialog" aria-modal="true" aria-labelledby="quick-add-card-title">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsQuickAddOpen(false)}
+              className="absolute inset-0 bg-on-surface/35 backdrop-blur-sm"
+            />
+            <motion.form
+              onSubmit={handleSaveQuickAddCard}
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              className="relative bg-surface w-full max-w-2xl rounded-3xl shadow-2xl border border-outline/15 overflow-hidden"
+            >
+              <div className="px-6 py-4 border-b border-outline/10 flex items-center justify-between bg-surface-container-low">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+                    <Plus size={18} />
+                  </div>
+                  <div>
+                    <h3 id="quick-add-card-title" className="text-base font-black text-primary">
+                      إضافة بطاقة جرد جديدة
+                    </h3>
+                    <p className="text-[11px] font-bold text-on-surface/60">
+                      يُحفظ التجهيز مباشرة في قاعدة بيانات العتاد وسجل بطاقات الجرد
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsQuickAddOpen(false)}
+                  className="p-2 rounded-xl text-on-surface/60 hover:bg-surface-container hover:text-on-surface transition-colors cursor-pointer"
+                  aria-label="إغلاق النافذة"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                <label className="space-y-1.5 block">
+                  <span className="font-black text-on-surface/80">رقم الجرد العام *</span>
+                  <input
+                    type="text"
+                    required
+                    value={newCardForm.serialNumber}
+                    onChange={(e) => setNewCardForm(prev => ({ ...prev, serialNumber: e.target.value }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline/15 focus:border-primary outline-none font-mono font-bold"
+                    placeholder="مثال: 045"
+                  />
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <span className="font-black text-on-surface/80">تعيين الشيء / التجهيز *</span>
+                  <input
+                    type="text"
+                    required
+                    value={newCardForm.name}
+                    onChange={(e) => setNewCardForm(prev => ({ ...prev, name: e.target.value }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline/15 focus:border-primary outline-none font-bold"
+                    placeholder="مثال: راسم الاهتزاز المهبطي"
+                  />
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <span className="font-black text-on-surface/80">الجرد التأسيسي</span>
+                  <input
+                    type="text"
+                    value={newCardForm.foundationalInventory}
+                    onChange={(e) => setNewCardForm(prev => ({ ...prev, foundationalInventory: e.target.value }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline/15 focus:border-primary outline-none font-mono font-bold"
+                    placeholder="مثال: 2024"
+                  />
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <span className="font-black text-on-surface/80">المراجعة العشرية</span>
+                  <input
+                    type="text"
+                    value={newCardForm.decennialReview}
+                    onChange={(e) => setNewCardForm(prev => ({ ...prev, decennialReview: e.target.value }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline/15 focus:border-primary outline-none font-mono font-bold"
+                    placeholder="مثال: 2026/2027"
+                  />
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <span className="font-black text-on-surface/80">الكمية</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={newCardForm.totalQuantity}
+                    onChange={(e) => setNewCardForm(prev => ({ ...prev, totalQuantity: Math.max(1, Number(e.target.value) || 1) }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline/15 focus:border-primary outline-none font-mono font-bold"
+                  />
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <span className="font-black text-on-surface/80">سعر الوحدة (دج)</span>
+                  <input
+                    type="text"
+                    value={newCardForm.price}
+                    onChange={(e) => setNewCardForm(prev => ({ ...prev, price: e.target.value }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline/15 focus:border-primary outline-none font-mono font-bold"
+                    placeholder="مثال: 18500"
+                  />
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <span className="font-black text-on-surface/80">المصدر / الممون</span>
+                  <input
+                    type="text"
+                    value={newCardForm.supplier}
+                    onChange={(e) => setNewCardForm(prev => ({ ...prev, supplier: e.target.value }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline/15 focus:border-primary outline-none font-bold"
+                    placeholder="الديوان الوطني / مديرية التربية..."
+                  />
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <span className="font-black text-on-surface/80">الموقع / التخصيص</span>
+                  <input
+                    type="text"
+                    value={newCardForm.location}
+                    onChange={(e) => setNewCardForm(prev => ({ ...prev, location: e.target.value }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline/15 focus:border-primary outline-none font-bold"
+                  />
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <span className="font-black text-on-surface/80">الحالة الوظيفية</span>
+                  <select
+                    value={newCardForm.status}
+                    onChange={(e) => setNewCardForm(prev => ({ ...prev, status: e.target.value as any }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline/15 focus:border-primary outline-none font-bold cursor-pointer"
+                  >
+                    <option value="functional">جيدة</option>
+                    <option value="maintenance">تحتاج صيانة</option>
+                    <option value="broken">عاطلة</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1.5 block">
+                  <span className="font-black text-on-surface/80">تصنيف التجهيز</span>
+                  <select
+                    value={newCardForm.type}
+                    onChange={(e) => setNewCardForm(prev => ({ ...prev, type: e.target.value as any }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline/15 focus:border-primary outline-none font-bold cursor-pointer"
+                  >
+                    <option value="other">عتاد ووسائل تعليمية</option>
+                    <option value="tech">جهاز تقني / إلكتروني</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1.5 block sm:col-span-2">
+                  <span className="font-black text-on-surface/80">ملاحظات</span>
+                  <input
+                    type="text"
+                    value={newCardForm.notes}
+                    onChange={(e) => setNewCardForm(prev => ({ ...prev, notes: e.target.value }))}
+                    className="w-full px-3 py-2.5 rounded-xl bg-surface-container-low border border-outline/15 focus:border-primary outline-none font-bold"
+                    placeholder="خصائص إضافية أو ملحقات التجهيز"
+                  />
+                </label>
+              </div>
+
+              <div className="px-6 py-4 border-t border-outline/10 bg-surface-container-low flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsQuickAddOpen(false);
+                    navigate(ROUTES.EQUIPMENT);
+                  }}
+                  className="text-xs font-bold text-primary hover:underline cursor-pointer"
+                >
+                  فتح نموذج العتاد التفصيلي
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsQuickAddOpen(false)}
+                    className="px-4 py-2 rounded-xl bg-surface border border-outline/15 text-xs font-black text-on-surface/75 hover:bg-surface-container cursor-pointer"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingNewCard}
+                    className="px-5 py-2 rounded-xl bg-primary text-white text-xs font-black shadow-sm hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
+                  >
+                    {isSavingNewCard ? 'جاري الحفظ...' : 'حفظ البطاقة'}
+                  </button>
+                </div>
+              </div>
+            </motion.form>
+          </div>
+        )}
+      </AnimatePresence>
     </>
   );
 }
