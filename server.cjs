@@ -132650,6 +132650,27 @@ function getSchoolId(req, res) {
   }
   return schoolId;
 }
+function normalizeChemicalPayload(raw) {
+  const cleaned = pickAllowed(raw, chemicalAllowedFields);
+  if (cleaned.quantity !== void 0) {
+    cleaned.quantity = Math.max(0, Math.round(Number(cleaned.quantity) || 0));
+  }
+  return cleaned;
+}
+function prepareChemicalInsert(raw, schoolId) {
+  const cleaned = normalizeChemicalPayload(raw);
+  const fallbackName = String(raw?.name || cleaned.nameAr || cleaned.nameEn || "\u0645\u0627\u062F\u0629 \u0643\u064A\u0645\u064A\u0627\u0626\u064A\u0629").trim();
+  return {
+    ...cleaned,
+    id: raw?.id || generateId(),
+    schoolId,
+    nameEn: String(cleaned.nameEn || fallbackName),
+    nameAr: String(cleaned.nameAr || fallbackName),
+    unit: String(cleaned.unit || "g"),
+    quantity: cleaned.quantity !== void 0 ? cleaned.quantity : 0,
+    ghs: Array.isArray(cleaned.ghs) ? cleaned.ghs : []
+  };
+}
 var import_express, import_drizzle_orm, router, MAX_BULK_ITEMS, chemicalAllowedFields, equipmentAllowedFields, teacherAllowedFields, studentClassAllowedFields, labSessionAllowedFields, labScheduleAllowedFields, glasswareAllowedFields, equipmentScrappingAllowedFields, maintenanceLogsAllowedFields, labUsageLogsAllowedFields, dbRoutes_default;
 var init_dbRoutes = __esm({
   "src/routes/dbRoutes.ts"() {
@@ -132662,20 +132683,19 @@ var init_dbRoutes = __esm({
     router.use(requireAuth);
     MAX_BULK_ITEMS = 250;
     chemicalAllowedFields = [
-      "name",
-      "casNumber",
+      "nameEn",
+      "nameAr",
       "formula",
-      "purity",
-      "quantity",
+      "casNumber",
+      "storageTemp",
       "unit",
-      "hazardClasses",
-      "storageLocation",
+      "quantity",
+      "state",
+      "hazardClass",
+      "ghs",
+      "shelf",
       "expiryDate",
-      "supplier",
-      "notes",
-      "minimumThreshold",
-      "physicalState",
-      "safetyNotes"
+      "notes"
     ];
     equipmentAllowedFields = [
       "name",
@@ -132716,38 +132736,29 @@ var init_dbRoutes = __esm({
     ];
     studentClassAllowedFields = [
       "name",
-      "grade",
-      "specialty",
-      "studentCount",
-      "academicYear"
+      "level",
+      "academicYear",
+      "groups"
     ];
     labSessionAllowedFields = [
-      "sessionName",
-      "teacherId",
       "classId",
-      "labNumber",
-      "date",
-      "startTime",
-      "endTime",
-      "experimentTitle",
-      "experimentDescription",
-      "chemicalsUsed",
-      "equipmentUsed",
+      "className",
+      "groupName",
+      "teacherName",
+      "roomName",
+      "benches",
       "status",
-      "notes",
-      "observations"
+      "date",
+      "incidents"
     ];
     labScheduleAllowedFields = [
-      "labNumber",
-      "dayOfWeek",
-      "period",
-      "startTime",
-      "endTime",
-      "teacherId",
-      "classId",
+      "labName",
+      "day",
+      "time",
+      "teacher",
       "subject",
-      "academicYear",
-      "semester"
+      "group",
+      "status"
     ];
     glasswareAllowedFields = [
       "designationFr",
@@ -132760,39 +132771,35 @@ var init_dbRoutes = __esm({
       "notes"
     ];
     equipmentScrappingAllowedFields = [
-      "equipmentId",
-      "equipmentName",
-      "serialNumber",
-      "quantity",
-      "reason",
-      "decisionNumber",
-      "decisionDate",
+      "pvNumber",
+      "date",
+      "location",
       "committeeMembers",
-      "status",
-      "notes",
-      "scrappedAt"
+      "scrapItems",
+      "proposalData",
+      "status"
     ];
     maintenanceLogsAllowedFields = [
       "equipmentId",
       "equipmentName",
-      "issueDescription",
-      "maintenanceType",
-      "cost",
-      "performedBy",
+      "issue",
+      "technician",
       "status",
-      "reportDate",
-      "completedDate",
+      "priority",
+      "cost",
+      "startDate",
+      "completionDate",
       "notes"
     ];
     labUsageLogsAllowedFields = [
       "date",
       "teacherName",
-      "subject",
       "className",
-      "topic",
-      "usedMaterials",
-      "observations",
-      "period"
+      "groupName",
+      "experimentTitle",
+      "consumedItems",
+      "notes",
+      "signed"
     ];
     router.get("/chemicals", async (req, res) => {
       try {
@@ -132809,8 +132816,9 @@ var init_dbRoutes = __esm({
         const schoolId = getSchoolId(req, res);
         if (!schoolId) return;
         const { id } = req.params;
-        const cleaned = pickAllowed(req.body, chemicalAllowedFields);
-        const [updated] = await db.update(chemicals).set(cleaned).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(chemicals.id, id), (0, import_drizzle_orm.eq)(chemicals.schoolId, schoolId))).returning();
+        const cleaned = normalizeChemicalPayload(req.body);
+        const [updated] = await db.update(chemicals).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(chemicals.id, id), (0, import_drizzle_orm.eq)(chemicals.schoolId, schoolId))).returning();
+        if (!updated) return res.status(404).json({ error: "Chemical not found" });
         res.json(updated);
       } catch (error) {
         res.status(500).json({ error: "Failed to update chemical" });
@@ -132831,9 +132839,7 @@ var init_dbRoutes = __esm({
       try {
         const schoolId = getSchoolId(req, res);
         if (!schoolId) return;
-        const id = req.body.id || generateId();
-        const cleaned = pickAllowed(req.body, chemicalAllowedFields);
-        const newChemical = { ...cleaned, id, schoolId };
+        const newChemical = prepareChemicalInsert(req.body, schoolId);
         const [inserted] = await db.insert(chemicals).values(newChemical).returning();
         res.json(inserted);
       } catch (error) {
@@ -132849,11 +132855,7 @@ var init_dbRoutes = __esm({
         if (items.length > MAX_BULK_ITEMS) {
           return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
         }
-        const formatted = items.map((item) => ({
-          ...pickAllowed(item, chemicalAllowedFields),
-          id: item.id || generateId(),
-          schoolId
-        }));
+        const formatted = items.map((item) => prepareChemicalInsert(item, schoolId));
         const inserted = await db.insert(chemicals).values(formatted).returning();
         res.json(inserted);
       } catch (error) {
@@ -132894,7 +132896,11 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const { id } = req.params;
         const cleaned = pickAllowed(req.body, equipmentAllowedFields);
-        const [updated] = await db.update(equipment).set(cleaned).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(equipment.id, id), (0, import_drizzle_orm.eq)(equipment.schoolId, schoolId))).returning();
+        if (cleaned.totalQuantity !== void 0) cleaned.totalQuantity = Math.max(0, Math.round(Number(cleaned.totalQuantity) || 0));
+        if (cleaned.availableQuantity !== void 0) cleaned.availableQuantity = Math.max(0, Math.round(Number(cleaned.availableQuantity) || 0));
+        if (cleaned.brokenQuantity !== void 0) cleaned.brokenQuantity = Math.max(0, Math.round(Number(cleaned.brokenQuantity) || 0));
+        const [updated] = await db.update(equipment).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(equipment.id, id), (0, import_drizzle_orm.eq)(equipment.schoolId, schoolId))).returning();
+        if (!updated) return res.status(404).json({ error: "Equipment not found" });
         res.json(updated);
       } catch (error) {
         res.status(500).json({ error: "Failed to update equipment" });
@@ -132922,6 +132928,9 @@ var init_dbRoutes = __esm({
           type: "other",
           status: "functional",
           ...cleaned,
+          totalQuantity: Math.max(0, Math.round(Number(cleaned.totalQuantity) || 0)),
+          availableQuantity: Math.max(0, Math.round(Number(cleaned.availableQuantity) || 0)),
+          brokenQuantity: Math.max(0, Math.round(Number(cleaned.brokenQuantity) || 0)),
           id,
           schoolId
         };
@@ -132940,18 +132949,42 @@ var init_dbRoutes = __esm({
         if (items.length > MAX_BULK_ITEMS) {
           return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
         }
-        const formatted = items.map((item) => ({
-          name: "\u0635\u0646\u0641 \u0628\u062F\u0648\u0646 \u0627\u0633\u0645",
-          type: "other",
-          status: "functional",
-          ...pickAllowed(item, equipmentAllowedFields),
-          id: item.id || generateId(),
-          schoolId
-        }));
+        const formatted = items.map((item) => {
+          const cleaned = pickAllowed(item, equipmentAllowedFields);
+          return {
+            name: "\u0635\u0646\u0641 \u0628\u062F\u0648\u0646 \u0627\u0633\u0645",
+            type: "other",
+            status: "functional",
+            ...cleaned,
+            totalQuantity: Math.max(0, Math.round(Number(cleaned.totalQuantity) || 0)),
+            availableQuantity: Math.max(0, Math.round(Number(cleaned.availableQuantity) || 0)),
+            brokenQuantity: Math.max(0, Math.round(Number(cleaned.brokenQuantity) || 0)),
+            id: item.id || generateId(),
+            schoolId
+          };
+        });
         const inserted = await db.insert(equipment).values(formatted).returning();
         res.json(inserted);
       } catch (error) {
         res.status(500).json({ error: "Failed to bulk insert equipment" });
+      }
+    });
+    router.post("/equipment/bulk-delete", async (req, res) => {
+      try {
+        const schoolId = getSchoolId(req, res);
+        if (!schoolId) return;
+        const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id) => typeof id === "string" && id.trim().length > 0) : [];
+        if (ids.length === 0) {
+          return res.status(400).json({ error: "No equipment IDs provided" });
+        }
+        if (ids.length > MAX_BULK_ITEMS) {
+          return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
+        }
+        await db.delete(equipment).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.inArray)(equipment.id, ids), (0, import_drizzle_orm.eq)(equipment.schoolId, schoolId)));
+        res.json({ success: true, deletedCount: ids.length });
+      } catch (error) {
+        console.error("Failed to bulk delete equipment:", error);
+        res.status(500).json({ error: "Failed to bulk delete equipment" });
       }
     });
     router.get("/teachers", async (req, res) => {
@@ -132970,7 +133003,8 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const { id } = req.params;
         const cleaned = pickAllowed(req.body, teacherAllowedFields);
-        const [updated] = await db.update(teachers).set(cleaned).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(teachers.id, id), (0, import_drizzle_orm.eq)(teachers.schoolId, schoolId))).returning();
+        const [updated] = await db.update(teachers).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(teachers.id, id), (0, import_drizzle_orm.eq)(teachers.schoolId, schoolId))).returning();
+        if (!updated) return res.status(404).json({ error: "Teacher not found" });
         res.json(updated);
       } catch (error) {
         res.status(500).json({ error: "Failed to update teacher" });
@@ -133049,6 +133083,9 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id) => typeof id === "string" && id.trim()) : [];
         if (ids.length === 0) return res.status(400).json({ error: "No teacher IDs provided" });
+        if (ids.length > MAX_BULK_ITEMS) {
+          return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
+        }
         await db.delete(teachers).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.inArray)(teachers.id, ids), (0, import_drizzle_orm.eq)(teachers.schoolId, schoolId)));
         res.json({ success: true, deletedCount: ids.length });
       } catch (error) {
@@ -133072,7 +133109,14 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const id = req.body.id || generateId();
         const cleaned = pickAllowed(req.body, studentClassAllowedFields);
-        const [inserted] = await db.insert(studentClasses).values({ ...cleaned, id, schoolId }).returning();
+        const [inserted] = await db.insert(studentClasses).values({
+          ...cleaned,
+          id,
+          schoolId,
+          name: String(cleaned.name || "\u0642\u0633\u0645"),
+          level: String(cleaned.level || "1"),
+          groups: Array.isArray(cleaned.groups) ? cleaned.groups : []
+        }).returning();
         res.json(inserted);
       } catch (error) {
         res.status(500).json({ error: "Failed to create student class" });
@@ -133084,7 +133128,8 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const { id } = req.params;
         const cleaned = pickAllowed(req.body, studentClassAllowedFields);
-        const [updated] = await db.update(studentClasses).set(cleaned).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(studentClasses.id, id), (0, import_drizzle_orm.eq)(studentClasses.schoolId, schoolId))).returning();
+        const [updated] = await db.update(studentClasses).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(studentClasses.id, id), (0, import_drizzle_orm.eq)(studentClasses.schoolId, schoolId))).returning();
+        if (!updated) return res.status(404).json({ error: "Student class not found" });
         res.json(updated);
       } catch (error) {
         res.status(500).json({ error: "Failed to update student class" });
@@ -133117,7 +133162,18 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const id = req.body.id || generateId();
         const cleaned = pickAllowed(req.body, labSessionAllowedFields);
-        const [inserted] = await db.insert(labSessions).values({ ...cleaned, id, schoolId }).returning();
+        const [inserted] = await db.insert(labSessions).values({
+          ...cleaned,
+          id,
+          schoolId,
+          className: String(cleaned.className || "\u0642\u0633\u0645"),
+          groupName: String(cleaned.groupName || "\u0627\u0644\u0641\u0648\u062C 1"),
+          teacherName: String(cleaned.teacherName || ""),
+          roomName: String(cleaned.roomName || "\u0627\u0644\u0645\u062E\u0628\u0631 1"),
+          benches: Math.max(1, Math.round(Number(cleaned.benches) || 12)),
+          status: String(cleaned.status || "active"),
+          incidents: Array.isArray(cleaned.incidents) ? cleaned.incidents : []
+        }).returning();
         res.json(inserted);
       } catch (error) {
         res.status(500).json({ error: "Failed to create lab session" });
@@ -133129,7 +133185,8 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const { id } = req.params;
         const cleaned = pickAllowed(req.body, labSessionAllowedFields);
-        const [updated] = await db.update(labSessions).set(cleaned).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(labSessions.id, id), (0, import_drizzle_orm.eq)(labSessions.schoolId, schoolId))).returning();
+        const [updated] = await db.update(labSessions).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(labSessions.id, id), (0, import_drizzle_orm.eq)(labSessions.schoolId, schoolId))).returning();
+        if (!updated) return res.status(404).json({ error: "Lab session not found" });
         res.json(updated);
       } catch (error) {
         res.status(500).json({ error: "Failed to update lab session" });
@@ -133162,7 +133219,18 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const id = req.body.id || generateId();
         const cleaned = pickAllowed(req.body, labScheduleAllowedFields);
-        const [inserted] = await db.insert(labSchedule).values({ ...cleaned, id, schoolId }).returning();
+        const [inserted] = await db.insert(labSchedule).values({
+          ...cleaned,
+          id,
+          schoolId,
+          labName: String(cleaned.labName || "\u0645\u062E\u0628\u0631 \u0627\u0644\u0639\u0644\u0648\u0645 1"),
+          day: String(cleaned.day || "\u0627\u0644\u0623\u062D\u062F"),
+          time: String(cleaned.time || "08:00 - 09:00"),
+          teacher: String(cleaned.teacher || ""),
+          subject: String(cleaned.subject || "\u0641\u064A\u0632\u064A\u0627\u0621"),
+          group: String(cleaned.group || ""),
+          status: String(cleaned.status || "confirmed")
+        }).returning();
         res.json(inserted);
       } catch (error) {
         res.status(500).json({ error: "Failed to create lab reservation" });
@@ -133174,7 +133242,8 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const { id } = req.params;
         const cleaned = pickAllowed(req.body, labScheduleAllowedFields);
-        const [updated] = await db.update(labSchedule).set(cleaned).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(labSchedule.id, id), (0, import_drizzle_orm.eq)(labSchedule.schoolId, schoolId))).returning();
+        const [updated] = await db.update(labSchedule).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(labSchedule.id, id), (0, import_drizzle_orm.eq)(labSchedule.schoolId, schoolId))).returning();
+        if (!updated) return res.status(404).json({ error: "Lab reservation not found" });
         res.json(updated);
       } catch (error) {
         res.status(500).json({ error: "Failed to update lab reservation" });
@@ -133214,7 +133283,7 @@ var init_dbRoutes = __esm({
           nameAr: cleaned.nameAr || req.body.name || "\u0632\u062C\u0627\u062C\u064A\u0629 \u0645\u062E\u0628\u0631\u064A\u0629",
           type: cleaned.type || "\u0623\u062E\u0631\u0649",
           unit: cleaned.unit || "\u0642\u0637\u0639\u0629",
-          quantity: Number(cleaned.quantity) || 0,
+          quantity: Math.max(0, Math.round(Number(cleaned.quantity) || 0)),
           status: cleaned.status || "\u062C\u064A\u062F\u0629"
         }).returning();
         res.json(inserted);
@@ -133240,7 +133309,7 @@ var init_dbRoutes = __esm({
             nameAr: cleaned.nameAr || item.name || "\u0632\u062C\u0627\u062C\u064A\u0629 \u0645\u062E\u0628\u0631\u064A\u0629",
             type: cleaned.type || "\u0623\u062E\u0631\u0649",
             unit: cleaned.unit || "\u0642\u0637\u0639\u0629",
-            quantity: Number(cleaned.quantity) || 0,
+            quantity: Math.max(0, Math.round(Number(cleaned.quantity) || 0)),
             status: cleaned.status || "\u062C\u064A\u062F\u0629"
           };
         });
@@ -133274,7 +133343,9 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const { id } = req.params;
         const cleaned = pickAllowed(req.body, glasswareAllowedFields);
-        const [updated] = await db.update(glasswareInventory).set(cleaned).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(glasswareInventory.id, id), (0, import_drizzle_orm.eq)(glasswareInventory.schoolId, schoolId))).returning();
+        if (cleaned.quantity !== void 0) cleaned.quantity = Math.max(0, Math.round(Number(cleaned.quantity) || 0));
+        const [updated] = await db.update(glasswareInventory).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(glasswareInventory.id, id), (0, import_drizzle_orm.eq)(glasswareInventory.schoolId, schoolId))).returning();
+        if (!updated) return res.status(404).json({ error: "Glassware item not found" });
         res.json(updated);
       } catch (error) {
         res.status(500).json({ error: "Failed to update glassware" });
@@ -133307,7 +133378,14 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const id = req.body.id || generateId();
         const cleaned = pickAllowed(req.body, equipmentScrappingAllowedFields);
-        const [inserted] = await db.insert(equipmentScrapping).values({ ...cleaned, id, schoolId }).returning();
+        const [inserted] = await db.insert(equipmentScrapping).values({
+          ...cleaned,
+          id,
+          schoolId,
+          committeeMembers: Array.isArray(cleaned.committeeMembers) ? cleaned.committeeMembers : [],
+          scrapItems: Array.isArray(cleaned.scrapItems) ? cleaned.scrapItems : [],
+          status: String(cleaned.status || "submitted")
+        }).returning();
         res.json(inserted);
       } catch (error) {
         res.status(500).json({ error: "Failed to create scrapping record" });
@@ -133319,7 +133397,8 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const { id } = req.params;
         const cleaned = pickAllowed(req.body, equipmentScrappingAllowedFields);
-        const [updated] = await db.update(equipmentScrapping).set(cleaned).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(equipmentScrapping.id, id), (0, import_drizzle_orm.eq)(equipmentScrapping.schoolId, schoolId))).returning();
+        const [updated] = await db.update(equipmentScrapping).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(equipmentScrapping.id, id), (0, import_drizzle_orm.eq)(equipmentScrapping.schoolId, schoolId))).returning();
+        if (!updated) return res.status(404).json({ error: "Scrapping record not found" });
         res.json(updated);
       } catch (error) {
         res.status(500).json({ error: "Failed to update scrapping record" });
@@ -133352,7 +133431,15 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const id = req.body.id || generateId();
         const cleaned = pickAllowed(req.body, maintenanceLogsAllowedFields);
-        const [inserted] = await db.insert(maintenanceLogs).values({ ...cleaned, id, schoolId }).returning();
+        const [inserted] = await db.insert(maintenanceLogs).values({
+          ...cleaned,
+          id,
+          schoolId,
+          equipmentName: String(cleaned.equipmentName || "\u062C\u0647\u0627\u0632 \u0645\u062E\u0628\u0631\u064A"),
+          issue: String(cleaned.issue || "\u0635\u064A\u0627\u0646\u0629 \u062F\u0648\u0631\u064A\u0629"),
+          status: String(cleaned.status || "pending"),
+          priority: String(cleaned.priority || "medium")
+        }).returning();
         res.json(inserted);
       } catch (error) {
         res.status(500).json({ error: "Failed to create maintenance log" });
@@ -133364,7 +133451,8 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const { id } = req.params;
         const cleaned = pickAllowed(req.body, maintenanceLogsAllowedFields);
-        const [updated] = await db.update(maintenanceLogs).set(cleaned).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(maintenanceLogs.id, id), (0, import_drizzle_orm.eq)(maintenanceLogs.schoolId, schoolId))).returning();
+        const [updated] = await db.update(maintenanceLogs).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(maintenanceLogs.id, id), (0, import_drizzle_orm.eq)(maintenanceLogs.schoolId, schoolId))).returning();
+        if (!updated) return res.status(404).json({ error: "Maintenance log not found" });
         res.json(updated);
       } catch (error) {
         res.status(500).json({ error: "Failed to update maintenance log" });
@@ -133397,10 +133485,33 @@ var init_dbRoutes = __esm({
         if (!schoolId) return;
         const id = req.body.id || generateId();
         const cleaned = pickAllowed(req.body, labUsageLogsAllowedFields);
-        const [inserted] = await db.insert(labUsageLogs).values({ ...cleaned, id, schoolId }).returning();
+        const [inserted] = await db.insert(labUsageLogs).values({
+          ...cleaned,
+          id,
+          schoolId,
+          date: String(cleaned.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0]),
+          teacherName: String(cleaned.teacherName || ""),
+          className: String(cleaned.className || ""),
+          experimentTitle: String(cleaned.experimentTitle || ""),
+          consumedItems: Array.isArray(cleaned.consumedItems) ? cleaned.consumedItems : [],
+          signed: String(cleaned.signed || "\u0646\u0639\u0645")
+        }).returning();
         res.json(inserted);
       } catch (error) {
         res.status(500).json({ error: "Failed to create lab usage log" });
+      }
+    });
+    router.put("/lab-usage-logs/:id", async (req, res) => {
+      try {
+        const schoolId = getSchoolId(req, res);
+        if (!schoolId) return;
+        const { id } = req.params;
+        const cleaned = pickAllowed(req.body, labUsageLogsAllowedFields);
+        const [updated] = await db.update(labUsageLogs).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(labUsageLogs.id, id), (0, import_drizzle_orm.eq)(labUsageLogs.schoolId, schoolId))).returning();
+        if (!updated) return res.status(404).json({ error: "Lab usage log not found" });
+        res.json(updated);
+      } catch (error) {
+        res.status(500).json({ error: "Failed to update lab usage log" });
       }
     });
     router.delete("/lab-usage-logs/:id", async (req, res) => {
@@ -133544,6 +133655,13 @@ async function startServer() {
       if (!model || !ALLOWED_MODELS.includes(model)) {
         model = "gemini-4-hydrogen";
       }
+      const safeConfig = config && typeof config === "object" && !Array.isArray(config) ? ["systemInstruction", "temperature", "topP", "topK", "maxOutputTokens", "responseMimeType", "responseSchema"].reduce(
+        (acc, key) => {
+          if (config[key] !== void 0) acc[key] = config[key];
+          return acc;
+        },
+        {}
+      ) : void 0;
       const ai = new import_genai.GoogleGenAI({
         apiKey,
         httpOptions: {
@@ -133561,7 +133679,7 @@ async function startServer() {
       let lastError = null;
       for (const currentModel of modelsToTry) {
         try {
-          const response = await ai.models.generateContent({ model: currentModel, contents, config });
+          const response = await ai.models.generateContent({ model: currentModel, contents, config: safeConfig });
           return res.status(200).json({ text: response.text });
         } catch (err) {
           lastError = err;
