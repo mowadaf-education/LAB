@@ -36,7 +36,7 @@ export function useChemicalsLogic(isNested = false) {
   const { schoolId, schoolName, directorate: stateName, commune, academicYear: contextAcademicYear, jobTitle, educationLevel, schoolLogo } = useSchool();
   const { userProfile } = useUserRole();
   const { openPrintPreview } = usePrintSettings();
-  const academicYear = contextAcademicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || '2025/2026';
+  const academicYear = contextAcademicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || '2026/2027';
   const [searchParams] = useSearchParams();
   const [chemicals, setChemicals] = useState<Chemical[]>([]);
   const [loading, setLoading] = useState(true);

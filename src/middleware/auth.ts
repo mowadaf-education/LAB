@@ -75,7 +75,7 @@ export const requireAuth = async (
     req.user = decodedToken;
 
     const normalizedEmail = (decodedToken.email || '').trim().toLowerCase();
-    const isVerifiedOwner = Boolean(normalizedEmail === 'faycalassoul@gmail.com' && decodedToken.email_verified === true);
+    const isVerifiedOwner = Boolean(normalizedEmail === 'lab.education.dz@gmail.com' && decodedToken.email_verified === true);
     req.isOwner = isVerifiedOwner;
 
     // Determine admin status strictly from server-verified token claims

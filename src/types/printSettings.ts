@@ -100,7 +100,7 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
     school: 'مؤسسة التعليم الثانوي والتقني',
     commune: '',
     laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
-    academicYear: '2025/2026',
+    academicYear: '2026/2027',
     headerStyle: 'official',
     showRepublicHeader: true,
     showMinistry: true,

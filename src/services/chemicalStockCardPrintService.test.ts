@@ -29,7 +29,7 @@ const SCHOOL_INFO = {
   schoolName: 'ثانوية الأمير عبد القادر',
   directorate: 'مديرية التربية لولاية الجزائر وسط',
   commune: 'الجزائر الوسطى',
-  academicYear: '2025/2026',
+  academicYear: '2026/2027',
   officerRank: 'ملحق رئيس بالمخابر',
   educationLevel: 'Lycée',
 };

@@ -1058,7 +1058,7 @@ export function useTeachers() {
 
     openPrintPreview({
       title: 'القائمة الاسمية لهيئة التدريس وموظفي المخبر',
-      subtitle: `${schoolName || 'المؤسسة التربوية'} — السنة الدراسية ${academicYear || '2025/2026'}`,
+      subtitle: `${schoolName || 'المؤسسة التربوية'} — السنة الدراسية ${academicYear || '2026/2027'}`,
       type: 'table',
       suggestedOrientation: 'landscape',
       summaryCards: [

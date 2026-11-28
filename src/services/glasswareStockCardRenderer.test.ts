@@ -39,7 +39,7 @@ const SCHOOL_INFO = {
   schoolName: 'متوسطة العقيد عميروش',
   directorate: 'مديرية التربية لولاية سطيف',
   commune: 'سطيف',
-  academicYear: '2025/2026',
+  academicYear: '2026/2027',
   officerRank: 'ملحق رئيس بالمخابر',
   educationLevel: 'CEM',
 };

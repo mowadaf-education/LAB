@@ -342,7 +342,7 @@ export default function InventoryCardPrintModal({
       directorate: schoolInfo.directorate,
       schoolName: schoolInfo.schoolName,
       commune: schoolInfo.commune,
-      academicYear: schoolInfo.academicYear || '2025/2026',
+      academicYear: schoolInfo.academicYear || '2026/2027',
       includeOfficialHeader,
       includeQrCode,
       includeSupervisorStamp,
@@ -1299,7 +1299,7 @@ export default function InventoryCardPrintModal({
                       <div className="text-right">
                         <div className="font-bold text-xs">{schoolInfo.directorate}</div>
                         <div className="font-bold text-xs">{formattedSchool}</div>
-                        <div className="font-bold text-[10px] text-gray-700">مخبر الوسائل التعليمية والعلوم</div>
+                        <div className="font-bold text-[10px] text-gray-700">مخبر العلوم الفيزيائية والعلوم الطبيعية</div>
                       </div>
                       <div className="text-center">
                         <div className="font-black text-sm whitespace-nowrap">الجمهورية الجزائرية الديمقراطية الشعبية</div>
@@ -1307,7 +1307,7 @@ export default function InventoryCardPrintModal({
                         <h2 className="text-base font-black mt-2 underline">سجل بطاقات الجرد العام للوسائل والتجهيزات</h2>
                       </div>
                       <div className="text-left font-bold text-xs">
-                        <div>السنة الدراسية: {schoolInfo.academicYear || '2025/2026'}</div>
+                        <div>السنة الدراسية: {schoolInfo.academicYear || '2026/2027'}</div>
                         <div>العدد الإجمالي: {items.length}</div>
                       </div>
                     </div>
@@ -1357,9 +1357,9 @@ export default function InventoryCardPrintModal({
                         <div className="flex-1 min-h-0 flex flex-col">
                           {includeOfficialHeader && (
                             <div className="border-b-2 border-[#2b3d22] pb-1 mb-1.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-[6.6pt] font-bold shrink-0">
-                              <div className="text-right truncate">{schoolInfo.directorate} — {formattedSchool}</div>
-                              <div className="text-center font-black text-[#2b3d22] whitespace-nowrap">الجمهورية الجزائرية الديمقراطية الشعبية · وزارة التربية الوطنية</div>
-                              <div className="text-left truncate">مخبر الوسائل التعليمية والعلوم</div>
+                              <div className="text-right truncate">{formattedSchool}</div>
+                              <div className="text-center font-black text-[#2b3d22] whitespace-nowrap">مخبر العلوم الفيزيائية والعلوم الطبيعية</div>
+                              <div className="text-left truncate"> 2.6.2 </div>
                             </div>
                           )}
 
@@ -1553,10 +1553,18 @@ export default function InventoryCardPrintModal({
                                       <tr className={`${rowHeightClass} border-b border-black font-bold tabular-nums leading-tight`}>
                                         <td className="border border-black px-1 py-0.5 align-middle">{didacticOverrides.entryDate.trim() || currentItem.entryDate || currentItem.foundationalInventory || '—'}</td>
                                         <td className="border border-black px-1 py-0.5 align-middle font-black">{currentItem.totalQuantity}</td>
-                                        <td className="border border-black px-1 py-0.5 align-middle">{currentItem.price ? `${currentItem.price} دج` : '—'}</td>
-                                        <td className="border border-black px-1 py-0.5 align-middle font-black">
+                                        <td className="border border-black px-1 py-0.5 align-middle" dir="ltr">
                                           {(() => {
-                                            const n = currentItem.price ? Number(String(currentItem.price).replace(/[^\d.]/g, '')) : NaN;
+                                            const rawP = String(currentItem.price || '').trim();
+                                            const cleanP = rawP ? (rawP.includes('دج') ? rawP.replace(/دج/g, '').trim() : rawP) : '';
+                                            return cleanP ? `${cleanP} دج` : '—';
+                                          })()}
+                                        </td>
+                                        <td className="border border-black px-1 py-0.5 align-middle font-black" dir="ltr">
+                                          {(() => {
+                                            const rawP = String(currentItem.price || '').trim();
+                                            const cleanP = rawP ? (rawP.includes('دج') ? rawP.replace(/دج/g, '').trim() : rawP) : '';
+                                            const n = cleanP ? Number(cleanP.replace(/[^\d.]/g, '')) : NaN;
                                             return !Number.isNaN(n) && n > 0 && currentItem.totalQuantity > 0
                                               ? `${Math.round(n * currentItem.totalQuantity).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} دج`
                                               : '—';
@@ -1585,7 +1593,7 @@ export default function InventoryCardPrintModal({
 
                         {includePageFooter && (
                           <div className="border-t border-dotted border-gray-400 pt-1 flex items-center justify-between text-[6pt] text-gray-600 tabular-nums shrink-0">
-                            <span>{schoolInfo.schoolName} · {schoolInfo.academicYear || '2025/2026'}</span>
+                            <span>{schoolInfo.schoolName} · {schoolInfo.academicYear || '2026/2027'}</span>
                             <span>الوجه الأمامي · صفحة 1 من {printMetrics.pagesCount}</span>
                           </div>
                         )}
@@ -1694,7 +1702,7 @@ export default function InventoryCardPrintModal({
                     )}
                     {includePageFooter && (
                       <div className="border-t border-dotted border-gray-400 pt-1 mt-1 flex items-center justify-between text-[6pt] text-gray-600 tabular-nums shrink-0">
-                        <span>{schoolInfo.schoolName} · {schoolInfo.academicYear || '2025/2026'}</span>
+                        <span>{schoolInfo.schoolName} · {schoolInfo.academicYear || '2026/2027'}</span>
                         <span>{activeSide === 'front' ? 'الوجه الأمامي' : 'الوجه الخلفي'} · صفحة {activeSide === 'front' ? 1 : 2} من {printMetrics.pagesCount}</span>
                       </div>
                     )}

@@ -72,9 +72,9 @@ export default function SettingsPage() {
   const { userProfile, syncUserRoleFromAuth } = useUserRole();
   const [academicYear, setAcademicYear] = useState(() => {
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('algeria_lab_academic_year') || contextAcademicYear || '2025/2026';
+      return localStorage.getItem('algeria_lab_academic_year') || contextAcademicYear || '2026/2027';
     }
-    return contextAcademicYear || '2025/2026';
+    return contextAcademicYear || '2026/2027';
   });
 
   useEffect(() => {
@@ -878,7 +878,7 @@ export default function SettingsPage() {
 
   const handleSave = async () => {
     setIsSaving(true);
-    const cleanAcademicYear = academicYear.trim() || '2025/2026';
+    const cleanAcademicYear = academicYear.trim() || '2026/2027';
     const dirName = currentDirData?.name || selectedDirectorate || 'مديرية التربية';
     const comName = currentCommune?.name || selectedCommune || '';
     const matchedSchoolObj = schoolsList.find((s: any) => s.code === selectedSchool);
@@ -1627,7 +1627,7 @@ export default function SettingsPage() {
                             </div>
 
                             <div className="text-left leading-relaxed font-bold" dir="rtl">
-                              <div>السنة الدراسية: {academicYear || '2025/2026'}</div>
+                              <div>السنة الدراسية: {academicYear || '2026/2027'}</div>
                               <div className="text-neutral-500">الصفة: {jobTitle}</div>
                             </div>
                           </div>
@@ -1778,7 +1778,7 @@ export default function SettingsPage() {
                       <input 
                         type="text"
                         className="w-full bg-background border-2 border-transparent rounded-[20px] px-6 py-4 focus:ring-0 focus:border-primary transition-all font-bold text-base"
-                        placeholder="مثال: 2025/2026 أو 2026/2027"
+                        placeholder="مثال: 2026/2027 أو 2026/2027"
                         value={academicYear}
                         onChange={(e) => setAcademicYear(e.target.value)}
                       />

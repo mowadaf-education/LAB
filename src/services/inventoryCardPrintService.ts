@@ -783,7 +783,7 @@ function renderRegistrySummaryTable(items: InventoryItemForPrint[], options: Inv
           <div class="header-right">
             ${escapeHtml(directorate)}<br>
             ${escapeHtml(formatSchoolWithCommune(schoolName, commune))}<br>
-            مخبر الوسائل التعليمية والعلوم
+            مخبر العلوم الفيزيائية والعلوم الطبيعية
           </div>
           <div class="header-center">
             <div class="rep-title">الجمهورية الجزائرية الديمقراطية الشعبية</div>
@@ -851,7 +851,7 @@ function renderRegistrySummaryTable(items: InventoryItemForPrint[], options: Inv
         </div>
         ` : ''}
         <div class="stamp-box">
-          <div>رئيس المؤسسة (المدير):</div>
+          <div>مدير المؤسسة :</div>
           <div style="height: 48px;"></div>
         </div>
       </div>
@@ -866,7 +866,7 @@ function renderCardsCollection(items: InventoryItemForPrint[], options: Inventor
     copies = 1,
     duplexOrder = 'interleaved',
     includePageFooter = false,
-    academicYear = '2025/2026',
+    academicYear = '2026/2027',
   } = options;
   const safeCopies = Math.max(1, Math.min(99, Number(copies) || 1));
   const expandedItems: InventoryItemForPrint[] = [];
@@ -1017,8 +1017,10 @@ function renderBilingualDidacticCardFront(
   const accessoriesValue = item.accessories?.trim() || '';
   const affectationValue = item.affectation?.trim() || item.location?.trim() || '';
 
-  const unitPriceNum = item.price ? Number(String(item.price).replace(/[^\d.]/g, '')) : NaN;
-  const priceDisplay = !isBlank && item.price ? `${escapeHtml(item.price)} دج` : '';
+  const rawPriceStr = String(item.price || '').trim();
+  const cleanedPrice = rawPriceStr ? (rawPriceStr.includes('دج') ? rawPriceStr.replace(/دج/g, '').trim() : rawPriceStr) : '';
+  const priceDisplay = !isBlank && cleanedPrice ? `${escapeHtml(cleanedPrice)} دج` : '';
+  const unitPriceNum = cleanedPrice ? Number(cleanedPrice.replace(/[^\d.]/g, '')) : NaN;
   const amountDisplay =
     !isBlank && !Number.isNaN(unitPriceNum) && unitPriceNum > 0 && item.totalQuantity > 0
       ? `${Math.round(unitPriceNum * item.totalQuantity).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} دج`
@@ -1034,9 +1036,8 @@ function renderBilingualDidacticCardFront(
       <div class="bd-front-top">
         ${includeOfficialHeader ? `
           <div class="bd-inst-bar">
-            <div class="bd-inst-side-right">${escapeHtml(directorate)} — ${escapeHtml(formatSchoolWithCommune(schoolName, commune))}</div>
-            <div class="bd-inst-center">الجمهورية الجزائرية الديمقراطية الشعبية · وزارة التربية الوطنية</div>
-            <div class="bd-inst-side-left">مخبر الوسائل التعليمية والعلوم</div>
+            <div class="bd-inst-side-right">${escapeHtml(formatSchoolWithCommune(schoolName, commune))}</div>
+            <div class="bd-inst-side-left">مخبر العلوم الفيزيائية والعلوم الطبيعية</div>
           </div>
         ` : ''}
 
@@ -1142,8 +1143,8 @@ function renderBilingualDidacticCardFront(
               <tr style="font-weight:700;">
                 <td>${escapeHtml(entryDateValue || '—')}</td>
                 <td style="font-weight:900;">${escapeHtml(item.totalQuantity)}</td>
-                <td>${priceDisplay || '—'}</td>
-                <td style="font-weight:900;">${amountDisplay || '—'}</td>
+                <td><span dir="ltr">${priceDisplay || '—'}</span></td>
+                <td style="font-weight:900;"><span dir="ltr">${amountDisplay || '—'}</span></td>
                 <td>${escapeHtml(item.supplier || '—')}</td>
                 <td>${escapeHtml(affectationValue || 'مخبر الوسائل التعليمية')}</td>
               </tr>

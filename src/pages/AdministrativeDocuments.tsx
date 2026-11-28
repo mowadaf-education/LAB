@@ -498,7 +498,7 @@ const TEMPLATES: AdminTemplateItem[] = [
       { col1: '042/PHY', col2: 'راسم اهتزاز مهبطي قديم', col3: '2005', col4: '00.00 دج (هالك)', col5: 'شطب وتحويل لمستودع الخردة' } as any,
       { col1: '115/BIO', col2: 'مجموعة زجاجيات متصدعة ومشروخة', col3: '2012', col4: '00.00 دج (متلاشٍ)', col5: 'إتلاف تام' } as any
     ],
-    signers: ['مسير المخبر', 'المقتصد', 'أستاذ ممثل عن المادة', 'رئيس المؤسسة']
+    signers: ['مسير المخبر', 'المقتصد', 'أستاذ ممثل عن المادة', 'مدير المؤسسة']
   },
   {
     id: 'min-breakage-loss',
@@ -660,7 +660,7 @@ export default function AdministrativeDocuments() {
   const [docSender, setDocSender] = useState('');
   const [docRecipient, setDocRecipient] = useState('');
   const [docDepartment, setDocDepartment] = useState('مخبر العلوم الفيزيائية والعلوم الطبيعية');
-  const [docAcademicYear, setDocAcademicYear] = useState(() => academicYear || '2025/2026');
+  const [docAcademicYear, setDocAcademicYear] = useState(() => academicYear || '2026/2027');
 
   useEffect(() => {
     if (academicYear) {

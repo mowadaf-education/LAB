@@ -412,7 +412,7 @@ export default function GlasswareBreakage({ isNested = false }: { isNested?: boo
             <p className="font-bold text-sm">وزارة التربية الوطنية</p>
           </div>
           <div className="text-left text-sm font-bold">
-            <p>السنة الدراسية: {academicYear || '2025/2026'}</p>
+            <p>السنة الدراسية: {academicYear || '2026/2027'}</p>
           </div>
         </div>
         <h2 className="text-center text-2xl font-black underline mt-6">جرد مخزون الزجاجيات — مخبر الوسائل التعليمية</h2>

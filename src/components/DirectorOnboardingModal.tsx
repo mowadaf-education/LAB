@@ -70,7 +70,7 @@ export default function DirectorOnboardingModal({
   const [directorName, setDirectorName] = useState(userProfile?.name || 'مدير المؤسسة');
   const [directorEmail, setDirectorEmail] = useState(auth.currentUser?.email || userProfile?.email || 'cemguettaftaher@gmail.com');
   const [phone, setPhone] = useState(userProfile?.phone || '');
-  const [academicYear, setAcademicYear] = useState(currentAcademicYear || '2025/2026');
+  const [academicYear, setAcademicYear] = useState(currentAcademicYear || '2026/2027');
 
   useEffect(() => {
     // Dynamically adjust directorate when wilaya changes
@@ -121,7 +121,7 @@ export default function DirectorOnboardingModal({
         commune: commune.trim() || 'المركز',
         directorate: directorate.trim() || `مديرية التربية لولاية ${getWilayaName(wilaya)}`,
         educationLevel,
-        academicYear: academicYear.trim() || '2025/2026',
+        academicYear: academicYear.trim() || '2026/2027',
         directorUid: uid,
         directorName: directorName.trim(),
         directorEmail: directorEmail.trim(),
@@ -388,7 +388,7 @@ export default function DirectorOnboardingModal({
                       required
                       value={academicYear}
                       onChange={(e) => setAcademicYear(e.target.value)}
-                      placeholder="2025/2026"
+                      placeholder="2026/2027"
                       className="w-full bg-surface border border-outline/20 focus:border-primary rounded-xl py-2.5 pr-11 pl-3 text-xs font-bold outline-none font-mono"
                     />
                   </div>

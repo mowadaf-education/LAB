@@ -501,7 +501,7 @@ export function buildExcelWorkbook(
   const metaHeaderRows: any[][] = [
     ['الجمهورية الجزائرية الديمقراطية الشعبية — نظام مخبري للنسخ الاحتياطي'],
     ['المؤسسة التعليمية', meta.schoolName || 'غير محددة', 'معرف المؤسسة', meta.schoolId],
-    ['مديرية التربية', meta.directorate || 'غير محددة', 'السنة الدراسية', meta.academicYear || '2025/2026'],
+    ['مديرية التربية', meta.directorate || 'غير محددة', 'السنة الدراسية', meta.academicYear || '2026/2027'],
     ['تاريخ التصدير', exportedAt, 'بواسطة', meta.exportedBy || 'مسؤول المخبر'],
     ['إجمالي السجلات', totalRows, 'أوراق البيانات', exportedSheetsCount],
     [],

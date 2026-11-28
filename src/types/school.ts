@@ -12,7 +12,7 @@ export interface RegisteredSchool {
   address?: string;
   phone?: string;
   email?: string;
-  academicYear: string; // e.g. "2025/2026"
+  academicYear: string; // e.g. "2026/2027"
   directorUid?: string;
   directorName?: string;
   directorEmail?: string;

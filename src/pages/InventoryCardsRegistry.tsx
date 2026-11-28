@@ -405,7 +405,7 @@ export default function InventoryCardsRegistry() {
   };
 
   const handleBulkAssignDecennialReview = async () => {
-    const targetYear = academicYear || '2025/2026';
+    const targetYear = academicYear || '2026/2027';
     const targets = selectedIds.size > 0
       ? effectivePrintableItems
       : printableItems.filter(i => !i.decennialReview?.trim());
@@ -473,7 +473,7 @@ export default function InventoryCardsRegistry() {
   const handleOpenUnifiedPreview = () => {
     openPrintPreview({
       title: 'سجل بطاقات الجرد العام للوسائل والتجهيزات التعليمية',
-      subtitle: `${directorate} • ${formatSchoolWithCommune(schoolName, commune)} • السنة الدراسية: ${academicYear || '2025/2026'}`,
+      subtitle: `${directorate} • ${formatSchoolWithCommune(schoolName, commune)} • السنة الدراسية: ${academicYear || '2026/2027'}`,
       type: 'table',
       headers: [
         '#',
@@ -810,7 +810,7 @@ export default function InventoryCardsRegistry() {
                 <div className="text-right">
                   {directorate}<br />
                   {formatSchoolWithCommune(schoolName, commune)}<br />
-                  مخبر الوسائل التعليمية والعلوم
+                  مخبر العلوم الفيزيائية والعلوم الطبيعية
                 </div>
                 <div className="text-center">
                   <div className="text-sm font-black whitespace-nowrap">الجمهورية الجزائرية الديمقراطية الشعبية</div>
@@ -818,7 +818,7 @@ export default function InventoryCardsRegistry() {
                   <div className="text-base font-black mt-1 underline decoration-double">سجل بطاقات الجرد العام للوسائل التعليمية</div>
                 </div>
                 <div className="text-left text-xs font-bold">
-                  السنة الدراسية: {academicYear || '2025/2026'}<br />
+                  السنة الدراسية: {academicYear || '2026/2027'}<br />
                   تاريخ الطباعة: {new Date().toLocaleDateString('ar-DZ')}<br />
                   عدد التجهيزات: {filteredItems.length}
                 </div>
@@ -868,7 +868,7 @@ export default function InventoryCardsRegistry() {
                 <div className="w-36 border-b border-black mx-auto"></div>
               </div>
               <div>
-                <p className="mb-14">رئيس المؤسسة (المدير)</p>
+                <p className="mb-14">مدير المؤسسة :</p>
                 <div className="w-36 border-b border-black mx-auto"></div>
               </div>
             </div>
@@ -898,9 +898,8 @@ export default function InventoryCardsRegistry() {
                       <div className="flex flex-col h-full justify-between gap-1.5">
                         {includeOfficialHeader && (
                           <div className="border-b-2 border-[#2b3d22] pb-1 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-[6.8pt] font-bold">
-                            <div className="text-right truncate">{directorate} — {formatSchoolWithCommune(schoolName, commune)}</div>
-                            <div className="text-center font-black text-[#2b3d22] whitespace-nowrap">الجمهورية الجزائرية الديمقراطية الشعبية · وزارة التربية الوطنية</div>
-                            <div className="text-left truncate">مخبر الوسائل التعليمية والعلوم</div>
+                            <div className="text-right truncate">{formatSchoolWithCommune(schoolName, commune)}</div>
+                            <div className="text-left truncate">مخبر العلوم الفيزيائية والعلوم الطبيعية</div>
                           </div>
                         )}
 
@@ -999,8 +998,23 @@ export default function InventoryCardsRegistry() {
                               <tr className="border-b border-black font-bold tabular-nums h-6">
                                 <td className="border border-black p-1">{item.foundationalInventory || '—'}</td>
                                 <td className="border border-black p-1 font-black">{item.totalQuantity}</td>
-                                <td className="border border-black p-1">{item.price ? `${item.price} دج` : '—'}</td>
-                                <td className="border border-black p-1 font-black">{amountVal}</td>
+                                <td className="border border-black p-1" dir="ltr">
+                                  {(() => {
+                                    const rawP = String(item.price || '').trim();
+                                    const cleanP = rawP ? (rawP.includes('دج') ? rawP.replace(/دج/g, '').trim() : rawP) : '';
+                                    return cleanP ? `${cleanP} دج` : '—';
+                                  })()}
+                                </td>
+                                <td className="border border-black p-1 font-black" dir="ltr">
+                                  {(() => {
+                                    const rawP = String(item.price || '').trim();
+                                    const cleanP = rawP ? (rawP.includes('دج') ? rawP.replace(/دج/g, '').trim() : rawP) : '';
+                                    const n = cleanP ? Number(cleanP.replace(/[^\d.]/g, '')) : NaN;
+                                    return !Number.isNaN(n) && n > 0 && item.totalQuantity > 0
+                                      ? `${Math.round(n * item.totalQuantity).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} دج`
+                                      : '—';
+                                  })()}
+                                </td>
                                 <td className="border border-black p-1">{item.supplier || '—'}</td>
                                 <td className="border border-black p-1">{affectationVal || 'مخبر الوسائل التعليمية'}</td>
                               </tr>
@@ -1135,7 +1149,7 @@ export default function InventoryCardsRegistry() {
                   : `${t('inventory_cards.directorate_label', 'مديرية التربية لولاية:')} ${directorate || ''}`.trim()}
               </p>
               <p className="font-bold text-on-surface/80">{formatSchoolWithCommune(schoolName, commune)}</p>
-              <p className="text-xs font-bold text-secondary">مخبر الوسائل التعليمية والعلوم</p>
+              <p className="text-xs font-bold text-secondary">مخبر العلوم الفيزيائية والعلوم الطبيعية</p>
             </div>
 
             <div className="flex flex-col items-center justify-center text-center order-first md:order-none">
@@ -1159,7 +1173,7 @@ export default function InventoryCardsRegistry() {
             <div className="space-y-1 text-center md:text-end leading-relaxed">
               <p className="text-on-surface/80">
                 {t('inventory_cards.academic_year', 'السنة الدراسية:')}{' '}
-                <span className="font-black text-primary tabular-nums">{academicYear || '2025/2026'}</span>
+                <span className="font-black text-primary tabular-nums">{academicYear || '2026/2027'}</span>
               </p>
               <p className="text-xs text-secondary">
                 إجمالي التجهيزات المسجلة:{' '}
@@ -2073,7 +2087,7 @@ export default function InventoryCardsRegistry() {
                   className="px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-primary/10 text-primary border border-primary/20 font-black transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                   title="إسناد سنة المراجعة العشرية الحالية للتجهيزات المحددة أو التي ينقصها تاريخ المراجعة"
                 >
-                  {isBulkUpdating ? 'جاري التحديث...' : `إسناد المراجعة العشرية (${academicYear || '2025/2026'})`}
+                  {isBulkUpdating ? 'جاري التحديث...' : `إسناد المراجعة العشرية (${academicYear || '2026/2027'})`}
                 </button>
               )}
               {selectedIds.size > 0 && (
@@ -2392,7 +2406,7 @@ export default function InventoryCardsRegistry() {
           directorate: directorate || "مديرية التربية لولاية أم البواقي",
           schoolName: schoolName || "متوسطة قطاف الطاهر",
           commune: commune || "عين كرشة",
-          academicYear: academicYear || "2025/2026"
+          academicYear: academicYear || "2026/2027"
         }}
       />
     </>

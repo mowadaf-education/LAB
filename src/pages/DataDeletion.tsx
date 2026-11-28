@@ -39,7 +39,7 @@ export default function DataDeletion() {
                 <span className="font-bold">من خلال التطبيق:</span> قم بتسجيل الدخول إلى حسابك، واذهب إلى صفحة الإعدادات، ثم اختر "حذف الحساب". سيؤدي ذلك إلى حذف جميع بياناتك الشخصية وتاريخ نشاطك بشكل دائم.
               </li>
               <li className="flex items-start gap-3">
-                <span className="font-bold">عبر البريد الإلكتروني:</span> أرسل طلباً إلى <span className="text-primary font-bold">faycalassoul@gmail.com</span> مع ذكر عنوان البريد الإلكتروني المرتبط بحسابك. سنقوم بمعالجة طلبك في غضون 7 أيام عمل.
+                <span className="font-bold">عبر البريد الإلكتروني:</span> أرسل طلباً إلى <span className="text-primary font-bold">lab.education.dz@gmail.com</span> مع ذكر عنوان البريد الإلكتروني المرتبط بحسابك. سنقوم بمعالجة طلبك في غضون 7 أيام عمل.
               </li>
             </ul>
           </section>

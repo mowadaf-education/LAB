@@ -74,9 +74,9 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
 
   const [academicYear, setAcademicYearState] = useState(() => {
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('algeria_lab_academic_year') || '2025/2026';
+      return localStorage.getItem('algeria_lab_academic_year') || '2026/2027';
     }
-    return '2025/2026';
+    return '2026/2027';
   });
 
   const [schoolLogo, setSchoolLogoState] = useState(() => {
@@ -98,7 +98,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
     }
     const sName = data.schoolName || data.name || data.school || 'المؤسسة التعليمية';
     const dName = data.directorateName || data.directorate || 'مديرية التربية';
-    const aYear = data.academicYear || data.schoolYear || '2025/2026';
+    const aYear = data.academicYear || data.schoolYear || '2026/2027';
     const cName = data.communeName || data.commune || '';
     const logoUrl = data.schoolLogo || data.logoUrl || data.institutionLogo || '';
     const edLevel =
@@ -162,7 +162,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
       let targetSchoolId = userData?.schoolId;
       const userInstitution = userData?.institution || userData?.schoolName;
       const userWilaya = userData?.wilaya;
-      const isDirector = userData?.role === 'director' || user.email === 'faycalassoul@gmail.com';
+      const isDirector = userData?.role === 'director' || user.email === 'lab.education.dz@gmail.com';
 
       // 2. If schoolId is not set or equals user.uid, try automatic linking by name and wilaya
       if ((!targetSchoolId || targetSchoolId === user.uid) && userInstitution && userWilaya) {

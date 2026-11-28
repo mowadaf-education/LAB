@@ -334,7 +334,7 @@ export default function DirectorPortal() {
             <div>
               <h2 className="text-lg font-black text-primary">سجل تأشيرات ومصادقة المدير على التقارير اليومية</h2>
               <p className="text-xs text-secondary mt-0.5">
-                تأشيرة رئيس المؤسسة الرسمية بعد فحص ومراجعة تأشيرة الناظر وملاحظات مسؤول المخبر.
+                تأشيرة مدير المؤسسة الرسمية بعد فحص ومراجعة تأشيرة الناظر وملاحظات مسؤول المخبر.
               </p>
             </div>
             <Link
@@ -538,7 +538,7 @@ export default function DirectorPortal() {
             </div>
             <div>
               <span className="text-xs text-secondary block mb-1">السنة الدراسية:</span>
-              <p className="text-primary font-mono">2025/2026</p>
+              <p className="text-primary font-mono">2026/2027</p>
             </div>
           </div>
 

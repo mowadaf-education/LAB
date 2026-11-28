@@ -671,7 +671,7 @@ export default function GlasswareStore() {
     const cfg = getReportConfig();
     openPrintPreview({
       title: cfg.title,
-      subtitle: `${formatSchoolWithCommune(schoolName, commune)} · ${academicYear || '2025/2026'}`,
+      subtitle: `${formatSchoolWithCommune(schoolName, commune)} · ${academicYear || '2026/2027'}`,
       type: 'table',
       suggestedOrientation: 'landscape',
       headers: cfg.headers,

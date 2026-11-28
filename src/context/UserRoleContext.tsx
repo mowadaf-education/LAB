@@ -258,7 +258,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
         commune: input.commune,
         directorate: input.directorate,
         educationLevel: eduLevel,
-        academicYear: '2025/2026',
+        academicYear: '2026/2027',
         directorUid: uid,
         directorName: input.fullName,
         directorEmail: currentUser.email || '',

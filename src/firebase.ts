@@ -67,7 +67,7 @@ if (typeof window !== 'undefined') {
 
 export const storage = getStorage(app);
 
-export const PROJECT_OWNER_EMAIL = 'faycalassoul@gmail.com';
+export const PROJECT_OWNER_EMAIL = 'lab.education.dz@gmail.com';
 
 export function isProjectOwner(user: any): boolean {
   if (!user || !user.email) return false;

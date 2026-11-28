@@ -184,7 +184,7 @@ export async function saveOrUpdateRegisteredSchool(schoolData: {
     address: schoolData.address || '',
     phone: schoolData.phone || '',
     email: schoolData.directorEmail || '',
-    academicYear: schoolData.academicYear || '2025/2026',
+    academicYear: schoolData.academicYear || '2026/2027',
     directorUid: schoolData.directorUid,
     directorName: schoolData.directorName,
     directorEmail: schoolData.directorEmail,

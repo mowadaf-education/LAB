@@ -447,7 +447,7 @@ export class PurchaseOrderPrintService {
       </div>
 
       <div class="sig-box">
-        <div class="sig-title">السيد رئيس المؤسسة (المدير)</div>
+        <div class="sig-title">السيد مدير المؤسسة :</div>
         <div class="sig-space">موافقة للأمر بالصرف والختم</div>
         <div style="font-size: 7.5pt; color: #666;">في: .............................</div>
       </div>
@@ -803,7 +803,7 @@ export class PurchaseOrderPrintService {
                 <div style="font-size: 7.5pt; color: #666;">التأشيرة المالية: ..................</div>
               </td>
               <td>
-                <div class="sig-title">السيد رئيس المؤسسة (المدير)</div>
+                <div class="sig-title">السيد مدير المؤسسة :</div>
                 <div class="sig-space">موافقة للأمر بالصرف والختم</div>
                 <div style="font-size: 7.5pt; color: #666;">في: .............................</div>
               </td>
@@ -1069,7 +1069,7 @@ export class PurchaseOrderPrintService {
     const sigTitles = [
       { title: 'مسؤول المخبر (الملحق)', note: 'توقيع وخاتم المسؤول' },
       { title: 'المقتصد / المسير المالي', note: 'تأشيرة وموافقة المقتصدية' },
-      { title: 'السيد رئيس المؤسسة (المدير)', note: 'موافقة للأمر بالصرف والختم' }
+      { title: 'السيد مدير المؤسسة :', note: 'موافقة للأمر بالصرف والختم' }
     ];
 
     sigTitles.forEach((sig, i) => {

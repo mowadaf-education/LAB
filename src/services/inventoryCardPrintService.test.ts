@@ -12,7 +12,7 @@ const SAMPLE_ITEM: InventoryItemForPrint = {
   serialNumber: '2025/042',
   name: 'مجهر ضوئي ثنائي العينية — Microscope Optique Binoculaire',
   foundationalInventory: '2020/2021',
-  decennialReview: '2025/2026',
+  decennialReview: '2026/2027',
   totalQuantity: 4,
   supplier: 'الديوان الوطني للمطبوعات المدرسية',
   price: '45000',
@@ -30,7 +30,7 @@ const SCHOOL_INFO = {
   directorate: 'مديرية التربية لولاية أم البواقي',
   schoolName: 'متوسطة قطاف الطاهر',
   commune: 'عين كرشة',
-  academicYear: '2025/2026',
+  academicYear: '2026/2027',
 };
 
 test('generateInventoryCardsHtml renders bilingual_didactic Recto and Verso with all required Arabic/French sections', () => {
@@ -53,7 +53,7 @@ test('generateInventoryCardsHtml renders bilingual_didactic Recto and Verso with
   assert.ok(html.includes('الجرد التأسيسي لسنة / Inventaire Constitutif de :'));
   assert.ok(html.includes('المراجعة العشرية لسنة / Réception Décennale :'));
   assert.ok(html.includes('2020/2021'));
-  assert.ok(html.includes('2025/2026'));
+  assert.ok(html.includes('2026/2027'));
 
   assert.ok(html.includes('الفهرس<span class="fr">Fichier</span>'));
   assert.ok(html.includes('الفرع<span class="fr">Section</span>'));

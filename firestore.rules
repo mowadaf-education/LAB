@@ -11,11 +11,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Verified Project Owner ONLY (Faycalassoul@gmail.com)
+    // Verified Project Owner ONLY (lab.education.dz@gmail.com)
     function isProjectOwner() {
       return isSignedIn() &&
         request.auth.token.email_verified == true &&
-        request.auth.token.email.lower() == 'faycalassoul@gmail.com';
+        request.auth.token.email.lower() == 'lab.education.dz@gmail.com';
     }
 
     // Delegated public legislation admin OR project owner

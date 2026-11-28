@@ -348,7 +348,7 @@ export default function ActivityRequest() {
       school: schoolName || 'المؤسسة التعليمية',
       commune: commune || 'عين كرشة',
       laboratory: lab || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
-      academicYear: academicYear || '2025/2026',
+      academicYear: academicYear || '2026/2027',
       date: requestDate
     };
 
@@ -585,7 +585,7 @@ export default function ActivityRequest() {
               {/* Left Column: Academic Year & Laboratory */}
               <div className="text-left text-xs font-bold space-y-1.5 text-primary order-3" dir="rtl">
                 <p className="font-black text-sm">
-                  السنة الدراسية: <span className="border-b-2 border-primary px-3 inline-block font-black">{academicYear || '2025/2026'}</span>
+                  السنة الدراسية: <span className="border-b-2 border-primary px-3 inline-block font-black">{academicYear || '2026/2027'}</span>
                 </p>
                 <p className="font-black text-sm">
                   المخبر: <span className="border-b-2 border-primary px-3 inline-block font-black">{lab}</span>

@@ -339,7 +339,7 @@ export default function Signup() {
           commune: communeName,
           directorate: dirName,
           educationLevel: eduLevel,
-          academicYear: '2025/2026',
+          academicYear: '2026/2027',
           directorUid: uid,
           directorName: fullName.trim(),
           directorEmail: email.trim(),

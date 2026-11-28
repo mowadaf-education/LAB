@@ -374,7 +374,7 @@ export default function EquipmentScrapping() {
         notes: 'بناءً على التقرير التقني المعد من طرف اللجنة المشتركة، نقترح الموافقة على إجراءات الإسقاط.',
         schoolInfo,
         labManagerTitle: 'مقدم الاقتراح (مسؤول المخبر)',
-        principalTitle: 'موافقة وتأشيرة رئيس المؤسسة'
+        principalTitle: 'موافقة وتأشيرة مدير المؤسسة'
       };
     }
   };
@@ -504,7 +504,7 @@ export default function EquipmentScrapping() {
                   <p className="text-sm">وزارة التربية الوطنية</p>
                 </div>
                 <div className="md:text-left text-primary font-black">
-                  <p className="text-sm">السنة الدراسية: <span className="border-b-2 border-primary/20 px-4">{academicYear || '2025/2026'}</span></p>
+                  <p className="text-sm">السنة الدراسية: <span className="border-b-2 border-primary/20 px-4">{academicYear || '2026/2027'}</span></p>
                 </div>
              </div>
              
