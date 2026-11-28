@@ -1,16 +1,16 @@
 import express from 'express';
 import { db } from '../db/index.ts';
-import { 
-  chemicals, 
-  equipment, 
-  teachers, 
-  studentClasses, 
-  labSessions, 
-  labSchedule, 
-  glasswareInventory, 
-  equipmentScrapping, 
-  maintenanceLogs, 
-  labUsageLogs 
+import {
+  chemicals,
+  equipment,
+  teachers,
+  studentClasses,
+  labSessions,
+  labSchedule,
+  glasswareInventory,
+  equipmentScrapping,
+  maintenanceLogs,
+  labUsageLogs,
 } from '../db/schema.ts';
 import { requireAuth, AuthRequest } from '../middleware/auth.ts';
 import { eq, and, desc, inArray } from 'drizzle-orm';
@@ -39,64 +39,58 @@ function pickAllowed<T extends Record<string, any>>(obj: any, allowedKeys: strin
   return result as Partial<T>;
 }
 
-// Allowlists per table to prevent arbitrary column injection and protect tenant scoping
+// Allowlists strictly aligned with Drizzle schema columns in src/db/schema.ts
 const chemicalAllowedFields = [
-  'name', 'casNumber', 'formula', 'purity', 'quantity', 'unit', 
-  'hazardClasses', 'storageLocation', 'expiryDate', 'supplier', 
-  'notes', 'minimumThreshold', 'physicalState', 'safetyNotes'
+  'nameEn', 'nameAr', 'formula', 'casNumber', 'storageTemp', 'unit',
+  'quantity', 'state', 'hazardClass', 'ghs', 'shelf', 'expiryDate', 'notes',
 ];
 
 const equipmentAllowedFields = [
-  'name', 'type', 'serialNumber', 'status', 'totalQuantity', 
-  'availableQuantity', 'brokenQuantity', 'lastCalibration', 
-  'nextCalibration', 'supplier', 'location', 'notes', 'source', 
-  'price', 'registrationDate', 'exitDate', 'foundationalInventory', 
-  'decennialReview', 'smartNameAr', 'smartDescriptionAr', 
-  'imageKeyword', 'lastSmartUpdate'
+  'name', 'type', 'serialNumber', 'status', 'totalQuantity',
+  'availableQuantity', 'brokenQuantity', 'lastCalibration',
+  'nextCalibration', 'supplier', 'location', 'notes', 'source',
+  'price', 'registrationDate', 'exitDate', 'foundationalInventory',
+  'decennialReview', 'smartNameAr', 'smartDescriptionAr',
+  'imageKeyword', 'lastSmartUpdate',
 ];
 
 const teacherAllowedFields = [
   'functionalCode', 'firstName', 'lastName', 'name', 'birthDate',
-  'rank', 'subject', 'grade', 'effectiveDate', 'email', 'levels'
+  'rank', 'subject', 'grade', 'effectiveDate', 'email', 'levels',
 ];
 
 const studentClassAllowedFields = [
-  'name', 'grade', 'specialty', 'studentCount', 'academicYear'
+  'name', 'level', 'academicYear', 'groups',
 ];
 
 const labSessionAllowedFields = [
-  'sessionName', 'teacherId', 'classId', 'labNumber', 'date', 
-  'startTime', 'endTime', 'experimentTitle', 'experimentDescription', 
-  'chemicalsUsed', 'equipmentUsed', 'status', 'notes', 'observations'
+  'classId', 'className', 'groupName', 'teacherName', 'roomName',
+  'benches', 'status', 'date', 'incidents',
 ];
 
 const labScheduleAllowedFields = [
-  'labNumber', 'dayOfWeek', 'period', 'startTime', 'endTime', 
-  'teacherId', 'classId', 'subject', 'academicYear', 'semester'
+  'labName', 'day', 'time', 'teacher', 'subject', 'group', 'status',
 ];
 
 const glasswareAllowedFields = [
   'designationFr', 'nameAr', 'type', 'unit', 'quantity',
-  'status', 'location', 'notes'
+  'status', 'location', 'notes',
 ];
 
 const equipmentScrappingAllowedFields = [
-  'equipmentId', 'equipmentName', 'serialNumber', 'quantity', 
-  'reason', 'decisionNumber', 'decisionDate', 'committeeMembers', 
-  'status', 'notes', 'scrappedAt'
+  'pvNumber', 'date', 'location', 'committeeMembers', 'scrapItems', 'proposalData', 'status',
 ];
 
 const maintenanceLogsAllowedFields = [
-  'equipmentId', 'equipmentName', 'issueDescription', 'maintenanceType', 
-  'cost', 'performedBy', 'status', 'reportDate', 'completedDate', 'notes'
+  'equipmentId', 'equipmentName', 'issue', 'technician', 'status',
+  'priority', 'cost', 'startDate', 'completionDate', 'notes',
 ];
 
 const labUsageLogsAllowedFields = [
-  'date', 'teacherName', 'subject', 'className', 'topic', 
-  'usedMaterials', 'observations', 'period'
+  'date', 'teacherName', 'className', 'groupName', 'experimentTitle',
+  'consumedItems', 'notes', 'signed',
 ];
 
-// Helper to get verified schoolId
 function getSchoolId(req: AuthRequest, res: express.Response): string | null {
   const schoolId = req.schoolId || req.user?.uid;
   if (!schoolId) {
@@ -104,6 +98,29 @@ function getSchoolId(req: AuthRequest, res: express.Response): string | null {
     return null;
   }
   return schoolId;
+}
+
+function normalizeChemicalPayload(raw: any) {
+  const cleaned = pickAllowed(raw, chemicalAllowedFields) as Record<string, any>;
+  if (cleaned.quantity !== undefined) {
+    cleaned.quantity = Math.max(0, Math.round(Number(cleaned.quantity) || 0));
+  }
+  return cleaned;
+}
+
+function prepareChemicalInsert(raw: any, schoolId: string) {
+  const cleaned = normalizeChemicalPayload(raw);
+  const fallbackName = String(raw?.name || cleaned.nameAr || cleaned.nameEn || 'مادة كيميائية').trim();
+  return {
+    ...cleaned,
+    id: raw?.id || generateId(),
+    schoolId,
+    nameEn: String(cleaned.nameEn || fallbackName),
+    nameAr: String(cleaned.nameAr || fallbackName),
+    unit: String(cleaned.unit || 'g'),
+    quantity: cleaned.quantity !== undefined ? cleaned.quantity : 0,
+    ghs: Array.isArray(cleaned.ghs) ? cleaned.ghs : [],
+  };
 }
 
 // --- Chemicals ---
@@ -123,11 +140,12 @@ router.put('/chemicals/:id', async (req: AuthRequest, res) => {
     const schoolId = getSchoolId(req, res);
     if (!schoolId) return;
     const { id } = req.params;
-    const cleaned = pickAllowed(req.body, chemicalAllowedFields);
+    const cleaned = normalizeChemicalPayload(req.body);
     const [updated] = await db.update(chemicals)
-      .set(cleaned)
+      .set({ ...cleaned, updatedAt: new Date() })
       .where(and(eq(chemicals.id, id), eq(chemicals.schoolId, schoolId)))
       .returning();
+    if (!updated) return res.status(404).json({ error: 'Chemical not found' });
     res.json(updated);
   } catch (error) {
     res.status(500).json({ error: 'Failed to update chemical' });
@@ -150,9 +168,7 @@ router.post('/chemicals', async (req: AuthRequest, res) => {
   try {
     const schoolId = getSchoolId(req, res);
     if (!schoolId) return;
-    const id = req.body.id || generateId();
-    const cleaned = pickAllowed(req.body, chemicalAllowedFields);
-    const newChemical = { ...cleaned, id, schoolId };
+    const newChemical = prepareChemicalInsert(req.body, schoolId);
     const [inserted] = await db.insert(chemicals).values(newChemical as any).returning();
     res.json(inserted);
   } catch (error) {
@@ -169,11 +185,7 @@ router.post('/chemicals/bulk', async (req: AuthRequest, res) => {
     if (items.length > MAX_BULK_ITEMS) {
       return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
     }
-    const formatted = items.map(item => ({
-      ...pickAllowed(item, chemicalAllowedFields),
-      id: item.id || generateId(),
-      schoolId,
-    }));
+    const formatted = items.map((item: any) => prepareChemicalInsert(item, schoolId));
     const inserted = await db.insert(chemicals).values(formatted as any).returning();
     res.json(inserted);
   } catch (error) {
@@ -221,11 +233,15 @@ router.put('/equipment/:id', async (req: AuthRequest, res) => {
     const schoolId = getSchoolId(req, res);
     if (!schoolId) return;
     const { id } = req.params;
-    const cleaned = pickAllowed(req.body, equipmentAllowedFields);
+    const cleaned = pickAllowed(req.body, equipmentAllowedFields) as Record<string, any>;
+    if (cleaned.totalQuantity !== undefined) cleaned.totalQuantity = Math.max(0, Math.round(Number(cleaned.totalQuantity) || 0));
+    if (cleaned.availableQuantity !== undefined) cleaned.availableQuantity = Math.max(0, Math.round(Number(cleaned.availableQuantity) || 0));
+    if (cleaned.brokenQuantity !== undefined) cleaned.brokenQuantity = Math.max(0, Math.round(Number(cleaned.brokenQuantity) || 0));
     const [updated] = await db.update(equipment)
-      .set(cleaned)
+      .set({ ...cleaned, updatedAt: new Date() })
       .where(and(eq(equipment.id, id), eq(equipment.schoolId, schoolId)))
       .returning();
+    if (!updated) return res.status(404).json({ error: 'Equipment not found' });
     res.json(updated);
   } catch (error) {
     res.status(500).json({ error: 'Failed to update equipment' });
@@ -249,14 +265,17 @@ router.post('/equipment', async (req: AuthRequest, res) => {
     const schoolId = getSchoolId(req, res);
     if (!schoolId) return;
     const id = req.body.id || generateId();
-    const cleaned = pickAllowed(req.body, equipmentAllowedFields);
+    const cleaned = pickAllowed(req.body, equipmentAllowedFields) as Record<string, any>;
     const newEquipment = {
       name: 'صنف بدون اسم',
       type: 'other',
       status: 'functional',
       ...cleaned,
+      totalQuantity: Math.max(0, Math.round(Number(cleaned.totalQuantity) || 0)),
+      availableQuantity: Math.max(0, Math.round(Number(cleaned.availableQuantity) || 0)),
+      brokenQuantity: Math.max(0, Math.round(Number(cleaned.brokenQuantity) || 0)),
       id,
-      schoolId
+      schoolId,
     };
     const [inserted] = await db.insert(equipment).values(newEquipment as any).returning();
     res.json(inserted);
@@ -274,18 +293,47 @@ router.post('/equipment/bulk', async (req: AuthRequest, res) => {
     if (items.length > MAX_BULK_ITEMS) {
       return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
     }
-    const formatted = items.map(item => ({
-      name: 'صنف بدون اسم',
-      type: 'other',
-      status: 'functional',
-      ...pickAllowed(item, equipmentAllowedFields),
-      id: item.id || generateId(),
-      schoolId,
-    }));
+    const formatted = items.map((item: any) => {
+      const cleaned = pickAllowed(item, equipmentAllowedFields) as Record<string, any>;
+      return {
+        name: 'صنف بدون اسم',
+        type: 'other',
+        status: 'functional',
+        ...cleaned,
+        totalQuantity: Math.max(0, Math.round(Number(cleaned.totalQuantity) || 0)),
+        availableQuantity: Math.max(0, Math.round(Number(cleaned.availableQuantity) || 0)),
+        brokenQuantity: Math.max(0, Math.round(Number(cleaned.brokenQuantity) || 0)),
+        id: item.id || generateId(),
+        schoolId,
+      };
+    });
     const inserted = await db.insert(equipment).values(formatted as any).returning();
     res.json(inserted);
   } catch (error) {
     res.status(500).json({ error: 'Failed to bulk insert equipment' });
+  }
+});
+
+router.post('/equipment/bulk-delete', async (req: AuthRequest, res) => {
+  try {
+    const schoolId = getSchoolId(req, res);
+    if (!schoolId) return;
+    const ids = Array.isArray(req.body?.ids)
+      ? req.body.ids.filter((id: any) => typeof id === 'string' && id.trim().length > 0)
+      : [];
+    if (ids.length === 0) {
+      return res.status(400).json({ error: 'No equipment IDs provided' });
+    }
+    if (ids.length > MAX_BULK_ITEMS) {
+      return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
+    }
+    await db
+      .delete(equipment)
+      .where(and(inArray(equipment.id, ids), eq(equipment.schoolId, schoolId)));
+    res.json({ success: true, deletedCount: ids.length });
+  } catch (error) {
+    console.error('Failed to bulk delete equipment:', error);
+    res.status(500).json({ error: 'Failed to bulk delete equipment' });
   }
 });
 
@@ -308,9 +356,10 @@ router.put('/teachers/:id', async (req: AuthRequest, res) => {
     const { id } = req.params;
     const cleaned = pickAllowed(req.body, teacherAllowedFields);
     const [updated] = await db.update(teachers)
-      .set(cleaned)
+      .set({ ...cleaned, updatedAt: new Date() })
       .where(and(eq(teachers.id, id), eq(teachers.schoolId, schoolId)))
       .returning();
+    if (!updated) return res.status(404).json({ error: 'Teacher not found' });
     res.json(updated);
   } catch (error) {
     res.status(500).json({ error: 'Failed to update teacher' });
@@ -345,7 +394,7 @@ router.post('/teachers', async (req: AuthRequest, res) => {
       firstName,
       lastName,
       name: fullName,
-      levels: Array.isArray(cleaned.levels) ? cleaned.levels : []
+      levels: Array.isArray(cleaned.levels) ? cleaned.levels : [],
     };
     const [inserted] = await db.insert(teachers).values(newTeacher as any).returning();
     res.json(inserted);
@@ -364,7 +413,7 @@ router.post('/teachers/bulk', async (req: AuthRequest, res) => {
     if (items.length > MAX_BULK_ITEMS) {
       return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
     }
-    const formatted = items.map(item => {
+    const formatted = items.map((item: any) => {
       const cleaned = pickAllowed(item, teacherAllowedFields) as Record<string, any>;
       const firstName = String(cleaned.firstName || '');
       const lastName = String(cleaned.lastName || '');
@@ -376,7 +425,7 @@ router.post('/teachers/bulk', async (req: AuthRequest, res) => {
         firstName,
         lastName,
         name: fullName,
-        levels: Array.isArray(cleaned.levels) ? cleaned.levels : []
+        levels: Array.isArray(cleaned.levels) ? cleaned.levels : [],
       };
     });
     const inserted = await db.insert(teachers).values(formatted as any).returning();
@@ -393,6 +442,9 @@ router.post('/teachers/bulk-delete', async (req: AuthRequest, res) => {
     if (!schoolId) return;
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id: any) => typeof id === 'string' && id.trim()) : [];
     if (ids.length === 0) return res.status(400).json({ error: 'No teacher IDs provided' });
+    if (ids.length > MAX_BULK_ITEMS) {
+      return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
+    }
     await db.delete(teachers).where(and(inArray(teachers.id, ids), eq(teachers.schoolId, schoolId)));
     res.json({ success: true, deletedCount: ids.length });
   } catch (error) {
@@ -418,8 +470,15 @@ router.post('/student-classes', async (req: AuthRequest, res) => {
     const schoolId = getSchoolId(req, res);
     if (!schoolId) return;
     const id = req.body.id || generateId();
-    const cleaned = pickAllowed(req.body, studentClassAllowedFields);
-    const [inserted] = await db.insert(studentClasses).values({ ...cleaned, id, schoolId } as any).returning();
+    const cleaned = pickAllowed(req.body, studentClassAllowedFields) as Record<string, any>;
+    const [inserted] = await db.insert(studentClasses).values({
+      ...cleaned,
+      id,
+      schoolId,
+      name: String(cleaned.name || 'قسم'),
+      level: String(cleaned.level || '1'),
+      groups: Array.isArray(cleaned.groups) ? cleaned.groups : [],
+    } as any).returning();
     res.json(inserted);
   } catch (error) {
     res.status(500).json({ error: 'Failed to create student class' });
@@ -433,9 +492,10 @@ router.put('/student-classes/:id', async (req: AuthRequest, res) => {
     const { id } = req.params;
     const cleaned = pickAllowed(req.body, studentClassAllowedFields);
     const [updated] = await db.update(studentClasses)
-      .set(cleaned)
+      .set({ ...cleaned, updatedAt: new Date() })
       .where(and(eq(studentClasses.id, id), eq(studentClasses.schoolId, schoolId)))
       .returning();
+    if (!updated) return res.status(404).json({ error: 'Student class not found' });
     res.json(updated);
   } catch (error) {
     res.status(500).json({ error: 'Failed to update student class' });
@@ -471,8 +531,19 @@ router.post('/lab-sessions', async (req: AuthRequest, res) => {
     const schoolId = getSchoolId(req, res);
     if (!schoolId) return;
     const id = req.body.id || generateId();
-    const cleaned = pickAllowed(req.body, labSessionAllowedFields);
-    const [inserted] = await db.insert(labSessions).values({ ...cleaned, id, schoolId } as any).returning();
+    const cleaned = pickAllowed(req.body, labSessionAllowedFields) as Record<string, any>;
+    const [inserted] = await db.insert(labSessions).values({
+      ...cleaned,
+      id,
+      schoolId,
+      className: String(cleaned.className || 'قسم'),
+      groupName: String(cleaned.groupName || 'الفوج 1'),
+      teacherName: String(cleaned.teacherName || ''),
+      roomName: String(cleaned.roomName || 'المخبر 1'),
+      benches: Math.max(1, Math.round(Number(cleaned.benches) || 12)),
+      status: String(cleaned.status || 'active'),
+      incidents: Array.isArray(cleaned.incidents) ? cleaned.incidents : [],
+    } as any).returning();
     res.json(inserted);
   } catch (error) {
     res.status(500).json({ error: 'Failed to create lab session' });
@@ -486,9 +557,10 @@ router.put('/lab-sessions/:id', async (req: AuthRequest, res) => {
     const { id } = req.params;
     const cleaned = pickAllowed(req.body, labSessionAllowedFields);
     const [updated] = await db.update(labSessions)
-      .set(cleaned)
+      .set({ ...cleaned, updatedAt: new Date() })
       .where(and(eq(labSessions.id, id), eq(labSessions.schoolId, schoolId)))
       .returning();
+    if (!updated) return res.status(404).json({ error: 'Lab session not found' });
     res.json(updated);
   } catch (error) {
     res.status(500).json({ error: 'Failed to update lab session' });
@@ -524,8 +596,19 @@ router.post('/lab-schedule', async (req: AuthRequest, res) => {
     const schoolId = getSchoolId(req, res);
     if (!schoolId) return;
     const id = req.body.id || generateId();
-    const cleaned = pickAllowed(req.body, labScheduleAllowedFields);
-    const [inserted] = await db.insert(labSchedule).values({ ...cleaned, id, schoolId } as any).returning();
+    const cleaned = pickAllowed(req.body, labScheduleAllowedFields) as Record<string, any>;
+    const [inserted] = await db.insert(labSchedule).values({
+      ...cleaned,
+      id,
+      schoolId,
+      labName: String(cleaned.labName || 'مخبر العلوم 1'),
+      day: String(cleaned.day || 'الأحد'),
+      time: String(cleaned.time || '08:00 - 09:00'),
+      teacher: String(cleaned.teacher || ''),
+      subject: String(cleaned.subject || 'فيزياء'),
+      group: String(cleaned.group || ''),
+      status: String(cleaned.status || 'confirmed'),
+    } as any).returning();
     res.json(inserted);
   } catch (error) {
     res.status(500).json({ error: 'Failed to create lab reservation' });
@@ -539,9 +622,10 @@ router.put('/lab-schedule/:id', async (req: AuthRequest, res) => {
     const { id } = req.params;
     const cleaned = pickAllowed(req.body, labScheduleAllowedFields);
     const [updated] = await db.update(labSchedule)
-      .set(cleaned)
+      .set({ ...cleaned, updatedAt: new Date() })
       .where(and(eq(labSchedule.id, id), eq(labSchedule.schoolId, schoolId)))
       .returning();
+    if (!updated) return res.status(404).json({ error: 'Lab reservation not found' });
     res.json(updated);
   } catch (error) {
     res.status(500).json({ error: 'Failed to update lab reservation' });
@@ -585,7 +669,7 @@ router.post('/glassware', async (req: AuthRequest, res) => {
       nameAr: cleaned.nameAr || req.body.name || 'زجاجية مخبرية',
       type: cleaned.type || 'أخرى',
       unit: cleaned.unit || 'قطعة',
-      quantity: Number(cleaned.quantity) || 0,
+      quantity: Math.max(0, Math.round(Number(cleaned.quantity) || 0)),
       status: cleaned.status || 'جيدة',
     } as any).returning();
     res.json(inserted);
@@ -603,7 +687,7 @@ router.post('/glassware/bulk', async (req: AuthRequest, res) => {
     if (items.length > MAX_BULK_ITEMS) {
       return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
     }
-    const formatted = items.map(item => {
+    const formatted = items.map((item: any) => {
       const cleaned = pickAllowed(item, glasswareAllowedFields);
       return {
         ...cleaned,
@@ -612,7 +696,7 @@ router.post('/glassware/bulk', async (req: AuthRequest, res) => {
         nameAr: cleaned.nameAr || item.name || 'زجاجية مخبرية',
         type: cleaned.type || 'أخرى',
         unit: cleaned.unit || 'قطعة',
-        quantity: Number(cleaned.quantity) || 0,
+        quantity: Math.max(0, Math.round(Number(cleaned.quantity) || 0)),
         status: cleaned.status || 'جيدة',
       };
     });
@@ -651,11 +735,13 @@ router.put('/glassware/:id', async (req: AuthRequest, res) => {
     const schoolId = getSchoolId(req, res);
     if (!schoolId) return;
     const { id } = req.params;
-    const cleaned = pickAllowed(req.body, glasswareAllowedFields);
+    const cleaned = pickAllowed(req.body, glasswareAllowedFields) as Record<string, any>;
+    if (cleaned.quantity !== undefined) cleaned.quantity = Math.max(0, Math.round(Number(cleaned.quantity) || 0));
     const [updated] = await db.update(glasswareInventory)
-      .set(cleaned)
+      .set({ ...cleaned, updatedAt: new Date() })
       .where(and(eq(glasswareInventory.id, id), eq(glasswareInventory.schoolId, schoolId)))
       .returning();
+    if (!updated) return res.status(404).json({ error: 'Glassware item not found' });
     res.json(updated);
   } catch (error) {
     res.status(500).json({ error: 'Failed to update glassware' });
@@ -691,8 +777,15 @@ router.post('/equipment-scrapping', async (req: AuthRequest, res) => {
     const schoolId = getSchoolId(req, res);
     if (!schoolId) return;
     const id = req.body.id || generateId();
-    const cleaned = pickAllowed(req.body, equipmentScrappingAllowedFields);
-    const [inserted] = await db.insert(equipmentScrapping).values({ ...cleaned, id, schoolId } as any).returning();
+    const cleaned = pickAllowed(req.body, equipmentScrappingAllowedFields) as Record<string, any>;
+    const [inserted] = await db.insert(equipmentScrapping).values({
+      ...cleaned,
+      id,
+      schoolId,
+      committeeMembers: Array.isArray(cleaned.committeeMembers) ? cleaned.committeeMembers : [],
+      scrapItems: Array.isArray(cleaned.scrapItems) ? cleaned.scrapItems : [],
+      status: String(cleaned.status || 'submitted'),
+    } as any).returning();
     res.json(inserted);
   } catch (error) {
     res.status(500).json({ error: 'Failed to create scrapping record' });
@@ -706,9 +799,10 @@ router.put('/equipment-scrapping/:id', async (req: AuthRequest, res) => {
     const { id } = req.params;
     const cleaned = pickAllowed(req.body, equipmentScrappingAllowedFields);
     const [updated] = await db.update(equipmentScrapping)
-      .set(cleaned)
+      .set({ ...cleaned, updatedAt: new Date() })
       .where(and(eq(equipmentScrapping.id, id), eq(equipmentScrapping.schoolId, schoolId)))
       .returning();
+    if (!updated) return res.status(404).json({ error: 'Scrapping record not found' });
     res.json(updated);
   } catch (error) {
     res.status(500).json({ error: 'Failed to update scrapping record' });
@@ -744,8 +838,16 @@ router.post('/maintenance', async (req: AuthRequest, res) => {
     const schoolId = getSchoolId(req, res);
     if (!schoolId) return;
     const id = req.body.id || generateId();
-    const cleaned = pickAllowed(req.body, maintenanceLogsAllowedFields);
-    const [inserted] = await db.insert(maintenanceLogs).values({ ...cleaned, id, schoolId } as any).returning();
+    const cleaned = pickAllowed(req.body, maintenanceLogsAllowedFields) as Record<string, any>;
+    const [inserted] = await db.insert(maintenanceLogs).values({
+      ...cleaned,
+      id,
+      schoolId,
+      equipmentName: String(cleaned.equipmentName || 'جهاز مخبري'),
+      issue: String(cleaned.issue || 'صيانة دورية'),
+      status: String(cleaned.status || 'pending'),
+      priority: String(cleaned.priority || 'medium'),
+    } as any).returning();
     res.json(inserted);
   } catch (error) {
     res.status(500).json({ error: 'Failed to create maintenance log' });
@@ -759,9 +861,10 @@ router.put('/maintenance/:id', async (req: AuthRequest, res) => {
     const { id } = req.params;
     const cleaned = pickAllowed(req.body, maintenanceLogsAllowedFields);
     const [updated] = await db.update(maintenanceLogs)
-      .set(cleaned)
+      .set({ ...cleaned, updatedAt: new Date() })
       .where(and(eq(maintenanceLogs.id, id), eq(maintenanceLogs.schoolId, schoolId)))
       .returning();
+    if (!updated) return res.status(404).json({ error: 'Maintenance log not found' });
     res.json(updated);
   } catch (error) {
     res.status(500).json({ error: 'Failed to update maintenance log' });
@@ -797,11 +900,38 @@ router.post('/lab-usage-logs', async (req: AuthRequest, res) => {
     const schoolId = getSchoolId(req, res);
     if (!schoolId) return;
     const id = req.body.id || generateId();
-    const cleaned = pickAllowed(req.body, labUsageLogsAllowedFields);
-    const [inserted] = await db.insert(labUsageLogs).values({ ...cleaned, id, schoolId } as any).returning();
+    const cleaned = pickAllowed(req.body, labUsageLogsAllowedFields) as Record<string, any>;
+    const [inserted] = await db.insert(labUsageLogs).values({
+      ...cleaned,
+      id,
+      schoolId,
+      date: String(cleaned.date || new Date().toISOString().split('T')[0]),
+      teacherName: String(cleaned.teacherName || ''),
+      className: String(cleaned.className || ''),
+      experimentTitle: String(cleaned.experimentTitle || ''),
+      consumedItems: Array.isArray(cleaned.consumedItems) ? cleaned.consumedItems : [],
+      signed: String(cleaned.signed || 'نعم'),
+    } as any).returning();
     res.json(inserted);
   } catch (error) {
     res.status(500).json({ error: 'Failed to create lab usage log' });
+  }
+});
+
+router.put('/lab-usage-logs/:id', async (req: AuthRequest, res) => {
+  try {
+    const schoolId = getSchoolId(req, res);
+    if (!schoolId) return;
+    const { id } = req.params;
+    const cleaned = pickAllowed(req.body, labUsageLogsAllowedFields);
+    const [updated] = await db.update(labUsageLogs)
+      .set({ ...cleaned, updatedAt: new Date() })
+      .where(and(eq(labUsageLogs.id, id), eq(labUsageLogs.schoolId, schoolId)))
+      .returning();
+    if (!updated) return res.status(404).json({ error: 'Lab usage log not found' });
+    res.json(updated);
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to update lab usage log' });
   }
 });
 

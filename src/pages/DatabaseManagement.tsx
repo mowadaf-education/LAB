@@ -28,6 +28,7 @@ import {
   limit
 } from 'firebase/firestore';
 import { cn } from '../lib/utils';
+import { useFeedback } from '../context/FeedbackContext';
 
 interface CollectionStats {
   name: string;
@@ -38,6 +39,7 @@ interface CollectionStats {
 
 export default function DatabaseManagement() {
   const { schoolId } = useSchool();
+  const { notify } = useFeedback();
   const [stats, setStats] = useState<CollectionStats[]>([
     { name: 'chemicals', count: 0, label: 'المواد الكيميائية', icon: Database },
     { name: 'equipment', count: 0, label: 'الأجهزة والوسائل', icon: Activity },
@@ -107,7 +109,7 @@ export default function DatabaseManagement() {
       URL.revokeObjectURL(url);
     } catch (error) {
       console.error('Error exporting data:', error);
-      alert('حدث خطأ أثناء تصدير البيانات.');
+      notify('حدث خطأ أثناء تصدير البيانات.', 'error');
     }
   };
 
@@ -116,7 +118,7 @@ export default function DatabaseManagement() {
     if (!file) return;
 
     if (file.type !== 'application/json' && !file.name.endsWith('.json')) {
-      alert('يرجى اختيار ملف JSON صحيح.');
+      notify('يرجى اختيار ملف JSON صحيح.', 'warning');
       return;
     }
 
@@ -151,11 +153,11 @@ export default function DatabaseManagement() {
         await batch.commit();
       }
 
-      alert('تم استيراد البيانات بنجاح!');
+      notify('تم استيراد البيانات بنجاح!', 'success');
       fetchStats();
     } catch (error) {
       console.error('Error importing data:', error);
-      alert('حدث خطأ أثناء قراءة أو استيراد الملف. تأكد من صحة التنسيق.');
+      notify('حدث خطأ أثناء قراءة أو استيراد الملف. تأكد من صحة التنسيق.', 'error');
     } finally {
       setIsImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';

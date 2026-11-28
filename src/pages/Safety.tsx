@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { onSnapshot, query, addDoc, serverTimestamp, orderBy, limit, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
+import { useFeedback } from '../context/FeedbackContext';
 import { useNavigate } from 'react-router-dom';
 import { 
   ShieldAlert, 
@@ -38,6 +39,7 @@ const iconMap = {
 
 export default function Safety() {
   const { schoolId, schoolName, directorate } = useSchool();
+  const { notify, confirm } = useFeedback();
   const navigate = useNavigate();
   const [safetyItems, setSafetyItems] = useState<SafetyItem[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
@@ -64,83 +66,106 @@ export default function Safety() {
     description: ''
   });
 
+  const parseIncidentTimestamp = (val: any): Date | null => {
+    if (!val) return null;
+    if (typeof val?.toDate === 'function') return val.toDate();
+    if (val instanceof Date) return val;
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? null : d;
+  };
+
   useEffect(() => {
-    // Fetch Safety Equipment
-    const qEquip = query(getUserCollection(schoolId, 'equipment'));
+    setLoading(true);
+    // Fetch Safety Equipment from dedicated safety_equipment collection
+    const qEquip = query(getUserCollection(schoolId, 'safety_equipment'));
     const unsubEquip = onSnapshot(qEquip, (snapshot) => {
-      const items = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as SafetyItem));
+      const items = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as SafetyItem));
       setSafetyItems(items);
     }, (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'safety_equipment');
+      console.error('Failed to load safety equipment:', error);
     });
 
-    // Fetch Incidents
+    // Fetch Incidents from dedicated safety_incidents collection
     const qIncidents = query(getUserCollection(schoolId, 'safety_incidents'), orderBy('date', 'desc'), limit(50));
     const unsubIncidents = onSnapshot(qIncidents, (snapshot) => {
-      const items = snapshot.docs.map(doc => {
-        const data = doc.data();
-        return { 
-          id: doc.id, 
+      const items = snapshot.docs.map(d => {
+        const data = d.data();
+        const parsedDate = parseIncidentTimestamp(data.date);
+        return {
+          id: d.id,
           ...data,
-          displayDate: data.date?.toDate()?.toLocaleDateString('ar-DZ') || 'غير محدد'
+          displayDate: parsedDate ? parsedDate.toLocaleDateString('ar-DZ') : 'غير محدد'
         } as Incident & { displayDate: string };
       });
       setIncidents(items as any);
       setLoading(false);
     }, (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'incident_logs');
+      console.error('Failed to load safety incidents:', error);
+      setLoading(false);
     });
 
     return () => {
       unsubEquip();
       unsubIncidents();
     };
-  }, []);
+  }, [schoolId]);
 
   const handleAddEquip = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       if (editingEquip) {
-        await updateDoc(doc(getUserCollection(schoolId, 'equipment'), editingEquip.id), {
+        await updateDoc(doc(getUserCollection(schoolId, 'safety_equipment'), editingEquip.id), {
           ...newEquip,
           updatedAt: serverTimestamp()
         });
+        notify('تم تحديث بيانات معدات السلامة بنجاح.', 'success');
       } else {
-        await addDoc(getUserCollection(schoolId, 'equipment'), {
+        await addDoc(getUserCollection(schoolId, 'safety_equipment'), {
           ...newEquip,
           lastCheck: new Date().toISOString().split('T')[0],
           createdAt: serverTimestamp()
         });
+        notify('تمت إضافة معدات السلامة بنجاح.', 'success');
       }
       setIsAddEquipModalOpen(false);
       setEditingEquip(null);
       setNewEquip({ name: '', status: 'صالح', type: 'fire', serialNumber: '' });
     } catch (error) {
-      handleFirestoreError(error, editingEquip ? OperationType.UPDATE : OperationType.CREATE, 'safety_equipment');
+      console.error('Failed saving safety equipment:', error);
+      notify('تعذر حفظ بيانات معدات السلامة.', 'error');
     }
   };
 
   const handleDeleteEquip = async (id: string) => {
-    if (!confirm('هل أنت متأكد من حذف هذه المعدات؟')) return;
+    const ok = await confirm({
+      title: 'حذف معدات السلامة',
+      message: 'هل أنت متأكد من حذف هذه المعدات من سجل السلامة؟',
+      confirmLabel: 'حذف',
+    });
+    if (!ok) return;
     try {
-      await deleteDoc(doc(getUserCollection(schoolId, 'safety_incidents'), id));
+      await deleteDoc(doc(getUserCollection(schoolId, 'safety_equipment'), id));
+      notify('تم حذف المعدات بنجاح.', 'success');
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `safety_equipment/${id}`);
+      console.error('Failed deleting safety equipment:', error);
+      notify('فشل حذف معدات السلامة.', 'error');
     }
   };
 
   const handleLogIncident = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await addDoc(getUserCollection(schoolId, 'equipment'), {
+      await addDoc(getUserCollection(schoolId, 'safety_incidents'), {
         ...newIncident,
         date: serverTimestamp(),
         createdAt: serverTimestamp()
       });
       setIsLogIncidentModalOpen(false);
       setNewIncident({ type: '', status: 'جديد', reporter: '', severity: 'medium', description: '', location: '', injured: '', witnesses: '', firstAid: '' });
+      notify('تم تسجيل التبليغ عن الحادث بنجاح.', 'success');
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, 'incident_logs');
+      console.error('Failed logging safety incident:', error);
+      notify('فشل تسجيل التبليغ عن الحادث.', 'error');
     }
   };
 
@@ -158,13 +183,14 @@ export default function Safety() {
           status: 'قيد المتابعة',
           updatedAt: serverTimestamp()
         });
-        // Update local state if selected
         if (selectedIncident?.id === incident.id) {
           setSelectedIncident({ ...incident, analysis, status: 'قيد المتابعة' });
         }
+        notify('تم إتمام التحقيق الذكي للحادث بنجاح.', 'success');
       }
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `incident_logs/${incident.id}`);
+      console.error('Failed investigating incident:', error);
+      notify('تعذر إكمال التحقيق الذكي.', 'error');
     }
   };
 
@@ -172,7 +198,7 @@ export default function Safety() {
     await PDFService.generateIncidentPDF(incident, {
       school: schoolName,
       directorate: directorate,
-      laboratory: 'مخبر العلوم والتكنولوجيا'
+      laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
     });
   };
 
@@ -180,27 +206,36 @@ export default function Safety() {
     PDFService.generateIncidentWord(incident, {
       school: schoolName,
       directorate: directorate,
-      laboratory: 'مخبر العلوم والتكنولوجيا'
+      laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
     });
   };
 
   const handleDeleteIncident = async (id: string) => {
-    if (!confirm('هل أنت متأكد من حذف هذا السجل؟')) return;
+    const ok = await confirm({
+      title: 'حذف سجل الحادث',
+      message: 'هل أنت متأكد من حذف هذا السجل نهائياً؟',
+      confirmLabel: 'حذف السجل',
+    });
+    if (!ok) return;
     try {
       await deleteDoc(doc(getUserCollection(schoolId, 'safety_incidents'), id));
+      notify('تم حذف سجل الحادث.', 'success');
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `incident_logs/${id}`);
+      console.error('Failed deleting incident:', error);
+      notify('فشل حذف سجل الحادث.', 'error');
     }
   };
 
   const handleUpdateIncidentStatus = async (id: string, status: Incident['status']) => {
     try {
-      await updateDoc(doc(getUserCollection(schoolId, 'equipment'), id), {
+      await updateDoc(doc(getUserCollection(schoolId, 'safety_incidents'), id), {
         status,
         updatedAt: serverTimestamp()
       });
+      notify('تم تحديث حالة معالجة الحادث.', 'success');
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `incident_logs/${id}`);
+      console.error('Failed updating incident status:', error);
+      notify('فشل تحديث حالة الحادث.', 'error');
     }
   };
 
@@ -209,6 +244,33 @@ export default function Safety() {
     const matchesStatus = filterStatus === 'all' || incident.status === filterStatus;
     return matchesSeverity && matchesStatus;
   });
+
+  const daysSinceLastIncident = React.useMemo(() => {
+    if (incidents.length === 0) return null;
+    const dates = incidents
+      .map((inc: any) => parseIncidentTimestamp(inc.date))
+      .filter((d): d is Date => d !== null);
+    if (dates.length === 0) return null;
+    const latest = Math.max(...dates.map((d) => d.getTime()));
+    return Math.max(0, Math.floor((Date.now() - latest) / (1000 * 60 * 60 * 24)));
+  }, [incidents]);
+
+  const auditSchedule = React.useMemo(() => {
+    const checkDates = safetyItems
+      .map((item) => (item.lastCheck ? new Date(item.lastCheck) : null))
+      .filter((d): d is Date => d !== null && !Number.isNaN(d.getTime()));
+    const baseDate = checkDates.length > 0 ? new Date(Math.min(...checkDates.map((d) => d.getTime()))) : new Date();
+    const nextDate = new Date(baseDate.getTime() + 90 * 24 * 60 * 60 * 1000);
+    const daysLeft = Math.ceil((nextDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+    return {
+      nextDateIso: nextDate.toISOString().split('T')[0],
+      daysLeft,
+    };
+  }, [safetyItems]);
+
+  const validEquipRatio = safetyItems.length > 0
+    ? Math.round((safetyItems.filter((item) => item.status === 'صالح').length / safetyItems.length) * 100)
+    : 0;
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto px-4 pb-24 rtl" dir="rtl">
@@ -245,7 +307,9 @@ export default function Safety() {
         <div className="bg-primary text-on-primary p-8 rounded-[28px_28px_28px_8px] flex flex-col justify-between overflow-hidden relative group min-h-[180px]">
           <div className="relative z-10">
             <p className="text-primary-fixed-dim/80 text-sm font-bold uppercase tracking-widest mb-2">الأيام بدون حوادث</p>
-            <h3 className="text-6xl font-black">124</h3>
+            <h3 className="text-5xl font-black">
+              {daysSinceLastIncident === null ? 'سجل نظيف' : daysSinceLastIncident}
+            </h3>
           </div>
           <ShieldAlert className="absolute -bottom-6 -left-6 text-white/10 w-40 h-40 rotate-12 group-hover:rotate-0 transition-transform duration-700" />
         </div>
@@ -253,21 +317,28 @@ export default function Safety() {
         <div className="bg-primary-fixed text-primary p-8 rounded-[28px_28px_28px_8px] flex flex-col justify-between border border-primary/10 min-h-[180px]">
           <div>
             <p className="text-primary/60 text-sm font-bold uppercase tracking-widest mb-2">تاريخ التدقيق القادم</p>
-            <h3 className="text-3xl font-black">2024-06-15</h3>
+            <h3 className="text-3xl font-black">{auditSchedule.nextDateIso}</h3>
           </div>
           <div className="flex items-center gap-3 mt-4 text-sm bg-primary/5 w-fit px-4 py-2 rounded-full border border-primary/10">
             <Clock size={16} className="text-primary" />
-            <span className="font-bold">متبقي 28 يوم</span>
+            <span className="font-bold">
+              {auditSchedule.daysLeft >= 0
+                ? `متبقي ${auditSchedule.daysLeft} يوم`
+                : `متأخر بـ ${Math.abs(auditSchedule.daysLeft)} يوم`}
+            </span>
           </div>
         </div>
 
         <div className="bg-surface-container-low text-on-surface p-8 rounded-[28px_28px_28px_8px] flex flex-col justify-between border border-outline/10 min-h-[180px]">
-          <div>
-            <p className="text-secondary/60 text-sm font-bold uppercase tracking-widest mb-2">عدد معدات السلامة</p>
-            <h3 className="text-4xl font-black text-primary">{safetyItems.length}</h3>
+          <div className="flex items-end justify-between">
+            <div>
+              <p className="text-secondary/60 text-sm font-bold uppercase tracking-widest mb-2">عدد معدات السلامة</p>
+              <h3 className="text-4xl font-black text-primary">{safetyItems.length}</h3>
+            </div>
+            <span className="text-xs font-black text-primary/70">{validEquipRatio}% صالحة</span>
           </div>
           <div className="w-full bg-surface-container-high h-2.5 rounded-full mt-6 overflow-hidden border border-outline/5">
-            <div className="bg-primary h-full w-4/5 rounded-full"></div>
+            <div className="bg-primary h-full rounded-full transition-all duration-500" style={{ width: `${validEquipRatio}%` }}></div>
           </div>
         </div>
       </div>

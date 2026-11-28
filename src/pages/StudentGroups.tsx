@@ -12,9 +12,11 @@ import {
 import { createGlassware } from '../lib/api/glassware';
 import { Users, Grid, Plus, Trash2, Calendar, User, MessageSquare, CheckCircle2, ShieldAlert, Play, Square, Beaker, Save, X, WifiOff } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { useFeedback } from '../context/FeedbackContext';
 
 export default function StudentGroups() {
   const { schoolId } = useSchool();
+  const { notify, confirm } = useFeedback();
   const [activeTab, setActiveTab] = useState<'classes' | 'sessions'>('sessions');
 
   const { data: classesData, loading: classesLoading, invalidate: invalidateClasses, isOffline } = 
@@ -46,8 +48,10 @@ export default function StudentGroups() {
     const currentActive = sessions.find(s => s.status === 'active');
     if (currentActive) {
       setActiveSession(currentActive);
-    } else if (activeSession && !sessions.find(s => s.id === activeSession.id && s.status === 'active')) {
-      setActiveSession(null);
+    } else {
+      setActiveSession(prev =>
+        prev && !sessions.find(s => s.id === prev.id && s.status === 'active') ? null : prev
+      );
     }
   }, [sessions]);
 
@@ -68,8 +72,15 @@ export default function StudentGroups() {
   };
 
   const handleDeleteClass = async (id: string) => {
-    if (confirm('هل أنت متأكد من حذف هذا القسم؟')) {
+    const ok = await confirm({
+      title: 'حذف القسم التربوي',
+      message: 'هل أنت متأكد من حذف هذا القسم والأفواج المرتبطة به؟',
+      confirmLabel: 'حذف القسم',
+    });
+    if (ok) {
       await deleteStudentClass(id);
+      await invalidateClasses();
+      notify('تم حذف القسم بنجاح.', 'success');
     }
   };
 
@@ -91,21 +102,33 @@ export default function StudentGroups() {
       });
       setActiveSession(created);
       setShowSessionModal(false);
+      await invalidateSessions();
+      notify('تم بدء الحصة التطبيقية بنجاح.', 'success');
     } catch (error) {
       console.error("Error starting session", error);
+      notify('تعذر بدء الحصة التطبيقية.', 'error');
     }
   };
 
   const handleEndSession = async () => {
     if (!activeSession) return;
-    if (confirm('إنهاء وحفظ جلسة العمل التطبيقي؟')) {
+    const ok = await confirm({
+      title: 'إنهاء الحصة التطبيقية',
+      message: 'هل تريد إنهاء وحفظ جلسة العمل التطبيقي الحالية؟',
+      confirmLabel: 'إنهاء وحفظ',
+      tone: 'primary',
+    });
+    if (ok) {
       try {
         await updateLabSession(activeSession.id, {
           status: 'completed'
         });
         setActiveSession(null);
+        await invalidateSessions();
+        notify('تم إنهاء الحصة التطبيقية وحفظها في السجل.', 'success');
       } catch (error) {
         console.error("Error ending", error);
+        notify('تعذر إنهاء الحصة التطبيقية.', 'error');
       }
     }
   };
@@ -126,9 +149,10 @@ export default function StudentGroups() {
       });
       setIncidentModal({ isOpen: false, benchNum: null });
       setIncidentNote('');
-      alert('تم تسجيل الحادثة بنجاح وحفظها في قاعدة البيانات السحابية PostgreSQL.');
+      notify('تم تسجيل حادثة الكسر بنجاح وإضافتها إلى سجل الزجاجيات.', 'success');
     } catch (error) {
       console.error("Error reporting incident", error);
+      notify('تعذر تسجيل حادثة الكسر.', 'error');
     }
   };
 

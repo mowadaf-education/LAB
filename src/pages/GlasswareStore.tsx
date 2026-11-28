@@ -30,6 +30,7 @@ import {
 import * as XLSX from 'xlsx';
 import { Link } from 'react-router-dom';
 import { useSchool } from '../context/SchoolContext';
+import { useUserRole } from '../context/UserRoleContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { useSqlCollection } from '../hooks/useSqlCollection';
@@ -56,7 +57,10 @@ import {
   findGlasswareCatalogMatch,
   resolveGlasswareImage,
 } from '../data/glasswareCatalog';
-import { buildGlasswareStockCardsHtml } from '../services/glasswareStockCardPrintService';
+import {
+  createGlasswarePrintPreviewData,
+  resolveGlasswareCardSchoolInfo,
+} from '../services/glasswareStockCardPrintService';
 
 type ActiveTab = 'stock' | 'catalog';
 
@@ -104,7 +108,8 @@ function GlasswareThumb({
 }
 
 export default function GlasswareStore() {
-  const { schoolName, directorate, commune, academicYear } = useSchool();
+  const { schoolName, directorate, commune, academicYear, jobTitle, educationLevel, schoolLogo } = useSchool();
+  const { userProfile } = useUserRole();
   const { openPrintPreview } = usePrintSettings();
   const { openPdfPreview } = usePdfPreview();
 
@@ -592,24 +597,28 @@ export default function GlasswareStore() {
     }
   };
 
-  const handlePrintStockCards = (targetItems: Partial<GlasswareItem>[], title?: string) => {
+  const handlePrintStockCards = async (targetItems: Partial<GlasswareItem>[], title?: string) => {
     if (targetItems.length === 0) {
       showToast('info', 'لا توجد عناصر لطباعة بطاقات المخزون الخاصة بها.');
       return;
     }
-    const html = buildGlasswareStockCardsHtml(targetItems, {
+    const cardSchoolInfo = await resolveGlasswareCardSchoolInfo({
       schoolName,
       directorate,
       commune,
       academicYear,
+      jobTitle,
+      userGrade: userProfile?.grade,
+      educationLevel: userProfile?.educationLevel || educationLevel,
+      schoolLogo,
     });
-    openPrintPreview({
-      title: title || `بطاقات مخزون الزجاجيات (${targetItems.length} صنف)`,
-      type: 'custom',
-      customHtml: html,
-      suggestedPaperSize: 'a5',
-      suggestedOrientation: 'portrait',
-    });
+    openPrintPreview(
+      createGlasswarePrintPreviewData({
+        items: targetItems,
+        schoolInfo: cardSchoolInfo,
+        title: title || `بطاقات مخزون الزجاجيات (${targetItems.length} صنف)`,
+      })
+    );
   };
 
   const getReportConfig = () => {
@@ -637,7 +646,7 @@ export default function GlasswareStore() {
     ]);
     return {
       title: 'سجل مخزن الزجاجيات وبطاقات المخزون',
-      subtitle: 'وزارة التربية الوطنية — مخبر العلوم والوسائل التعليمية (الزجاجيات لا تُرقّم في الجرد الدائم)',
+      subtitle: 'وزارة التربية الوطنية — مخبر العلوم الفيزيائية والعلوم الطبيعية التعليمية (الزجاجيات لا تُرقّم في الجرد الدائم)',
       schoolInfo: {
         school: schoolName,
         directorate,

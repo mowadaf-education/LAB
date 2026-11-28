@@ -29,9 +29,13 @@ import { motion, AnimatePresence } from 'motion/react';
 import { cn, formatSchoolWithCommune, formatOfficialRankTitle } from '../lib/utils';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import { usePdfPreview } from '../context/PdfPreviewContext';
+import { useFeedback } from '../context/FeedbackContext';
 import { PDFService } from '../services/pdfService';
 import { PrintService } from '../services/printService';
 import ActivityRequestPrintModal from '../components/ActivityRequestPrintModal';
+import { evaluateActivityReadiness } from '../utils/labReadiness';
+import { updateChemical } from '../lib/api/chemicals';
+import { CheckCircle2, ShoppingCart, PackageCheck, ShieldAlert } from 'lucide-react';
 
 interface EquipItem {
   id: string;
@@ -70,6 +74,7 @@ interface ChemicalCatalogItem {
   formula?: string;
   quantity?: number;
   unit?: string;
+  expiryDate?: string;
   hazardClass?: string;
   shelf?: string;
 }
@@ -102,10 +107,13 @@ export default function ActivityRequest() {
 
   const officialLabOfficerTitle = formatOfficialRankTitle(resolvedLabOfficerRank);
   const { openPdfPreview } = usePdfPreview();
+  const { notify, confirm } = useFeedback();
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [equipmentList, setEquipmentList] = useState<EquipmentCatalogItem[]>([]);
   const [chemicalsList, setChemicalsList] = useState<ChemicalCatalogItem[]>([]);
   const [isSaving, setIsSaving] = useState(false);
+  const [isDispensing, setIsDispensing] = useState(false);
+  const [isDraftingOrder, setIsDraftingOrder] = useState(false);
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   // Print Modal State
@@ -122,7 +130,7 @@ export default function ActivityRequest() {
   const [timing, setTiming] = useState('08:00 - 10:00');
   const [className, setClassName] = useState('');
   const [activityType, setActivityType] = useState('عملي');
-  const [lab, setLab] = useState('مخبر العلوم الطبيعية والفيزيائية');
+  const [lab, setLab] = useState('مخبر العلوم الفيزيائية والعلوم الطبيعية');
   const [activityTitle, setActivityTitle] = useState('');
   
   const [equipItems, setEquipItems] = useState<EquipItem[]>([
@@ -165,6 +173,7 @@ export default function ActivityRequest() {
           formula: d.formula || '',
           quantity: d.quantity || 0,
           unit: d.unit || 'غم',
+          expiryDate: d.expiryDate || '',
           hazardClass: d.hazardClass || '',
           shelf: d.shelf || ''
         };
@@ -207,8 +216,87 @@ export default function ActivityRequest() {
     }));
   };
 
-  const handleReset = () => {
-    if (window.confirm('هل أنت متأكد من مسح البيانات والبدء بنموذج طلب جديد؟')) {
+  const readinessReport = React.useMemo(
+    () => evaluateActivityReadiness(equipItems, chemItems, equipmentList, chemicalsList),
+    [equipItems, chemItems, equipmentList, chemicalsList]
+  );
+
+  const handleDispenseStock = async () => {
+    if (readinessReport.stockDeductions.length === 0) {
+      notify('لا توجد كميات قابلة للصرف الآلي من المخزون الكيميائي.', 'info');
+      return;
+    }
+    const ok = await confirm({
+      title: 'اعتماد وصرف المواد من المخزون',
+      message: `سيتم خصم الكميات المحسوبة لـ ${readinessReport.stockDeductions.length} مادة كيميائية من الرصيد الفعلي للمخبر. هل تريد المتابعة؟`,
+      confirmLabel: 'اعتماد الصرف',
+      tone: 'primary',
+    });
+    if (!ok) return;
+
+    setIsDispensing(true);
+    try {
+      await Promise.all(
+        readinessReport.stockDeductions.map((item) =>
+          updateChemical(item.chemicalId, { quantity: item.nextQty })
+        )
+      );
+      await logActivity(
+        schoolId,
+        LogAction.UPDATE,
+        LogModule.CHEMICALS,
+        `صرف كواشف لنشاط (${activityTitle || orderNum}): ${readinessReport.stockDeductions.map(d => `${d.name} -> ${d.nextQty} ${d.unit}`).join('، ')}`
+      );
+      notify(`تم صرف ${readinessReport.stockDeductions.length} كاشف وتحديث أرصدة المخزن بنجاح.`, 'success');
+    } catch (error) {
+      console.error('Failed dispensing reagents:', error);
+      notify('حدث خطأ أثناء صرف المواد من المخزون.', 'error');
+    } finally {
+      setIsDispensing(false);
+    }
+  };
+
+  const handleCreateShortageOrder = async () => {
+    if (readinessReport.shortages.length === 0) return;
+    setIsDraftingOrder(true);
+    try {
+      const orderNumber = `PO-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`;
+      const items = readinessReport.shortages.map((s, idx) => ({
+        id: `${Date.now()}_${idx}`,
+        name: s.name,
+        unit: s.unit || 'وحدة',
+        quantity: Math.max(1, Math.ceil(s.quantity)),
+        unitPrice: 0,
+        description: s.reason,
+      }));
+      await addDoc(getUserCollection(schoolId, 'purchase_orders'), {
+        orderNumber,
+        supplierId: '',
+        supplierName: 'مسودة نواقص النشاط المخبري',
+        date: serverTimestamp(),
+        status: 'draft',
+        items,
+        subtotal: 0,
+        total: 0,
+        notes: `نواقص محضرة انطلاقاً من طلب تحضير النشاط: ${activityTitle || orderNum}`,
+      });
+      notify(`تم إنشاء مسودة طلب شراء (${orderNumber}) للنواقص في قسم الميزانية والمشتريات.`, 'success');
+    } catch (error) {
+      console.error('Failed creating shortage purchase order:', error);
+      notify('تعذر إنشاء مسودة طلب الشراء.', 'error');
+    } finally {
+      setIsDraftingOrder(false);
+    }
+  };
+
+  const handleReset = async () => {
+    const ok = await confirm({
+      title: 'نموذج طلب جديد',
+      message: 'هل أنت متأكد من مسح البيانات الحالية والبدء بنموذج طلب جديد؟',
+      confirmLabel: 'مسح والبدء من جديد',
+      tone: 'warning',
+    });
+    if (ok) {
       setOrderNum(`${new Date().getFullYear()}/01`);
       setTeacherName('');
       setExecutionDate('');
@@ -245,7 +333,7 @@ export default function ActivityRequest() {
       await logActivity(schoolId, LogAction.CREATE, LogModule.REPORTS, `طلب تحضير نشاط: ${activityTitle} للأستاذ ${teacherName}`, docRef.id);
       setNotification({ message: 'تم حفظ طلب التحضير بنجاح!', type: 'success' });
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, 'activity_requests');
+      console.error('Failed saving activity request:', error);
       setNotification({ message: 'حدث خطأ أثناء الحفظ.', type: 'error' });
     } finally {
       setIsSaving(false);
@@ -259,7 +347,7 @@ export default function ActivityRequest() {
       directorate: directorate || 'مديرية التربية لولاية أم البواقي',
       school: schoolName || 'المؤسسة التعليمية',
       commune: commune || 'عين كرشة',
-      laboratory: lab || 'مخبر العلوم الطبيعية والفيزيائية',
+      laboratory: lab || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
       academicYear: academicYear || '2025/2026',
       date: requestDate
     };
@@ -630,7 +718,7 @@ export default function ActivityRequest() {
                   onChange={e => setLab(e.target.value)} 
                   className="w-full bg-surface-container-low rounded-2xl px-5 py-3.5 font-bold border-2 border-transparent focus:border-primary transition-all shadow-inner appearance-none text-sm cursor-pointer"
                 >
-                  <option value="مخبر العلوم الطبيعية والفيزيائية">مخبر العلوم الطبيعية والفيزيائية</option>
+                  <option value="مخبر العلوم الفيزيائية والعلوم الطبيعية">مخبر العلوم الفيزيائية والعلوم الطبيعية</option>
                   <option value="مخبر العلوم الفيزيائية والكيميائية">مخبر العلوم الفيزيائية والكيميائية</option>
                   <option value="مخبر علوم الطبيعة والحياة">مخبر علوم الطبيعة والحياة</option>
                   <option value="مخبر الوسائل التعليمية والتكنولوجيا">مخبر الوسائل التعليمية والتكنولوجيا</option>
@@ -825,6 +913,78 @@ export default function ActivityRequest() {
                 </datalist>
               </div>
             </div>
+
+            {/* Pre-Flight Lab Readiness & Stock Action Panel */}
+            {readinessReport.checks.length > 0 && (
+              <div className="p-6 rounded-3xl border border-outline/15 bg-surface-container-low/50 space-y-4 no-print">
+                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className={cn(
+                      "w-11 h-11 rounded-2xl flex items-center justify-center shrink-0",
+                      readinessReport.status === 'ready' ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" :
+                      readinessReport.status === 'warning' ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" :
+                      "bg-error/15 text-error"
+                    )}>
+                      {readinessReport.status === 'ready' ? <CheckCircle2 size={22} /> : <ShieldAlert size={22} />}
+                    </div>
+                    <div>
+                      <h4 className="font-black text-primary text-base">
+                        الجاهزية المخبرية قبل التجربة ({readinessReport.readinessPercent}%)
+                      </h4>
+                      <p className="text-xs font-bold text-on-surface/60">
+                        فحص آلي لتوفر الوسائل، صلاحية الكواشف، وملاءمة الوحدات المخزنية
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {readinessReport.stockDeductions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleDispenseStock}
+                        disabled={isDispensing}
+                        className="px-4 py-2.5 bg-primary text-on-primary rounded-xl font-black text-xs flex items-center gap-2 hover:bg-primary-container transition-all disabled:opacity-50"
+                      >
+                        <PackageCheck size={16} />
+                        {isDispensing ? 'جاري الصرف...' : `اعتماد وصرف المواد (${readinessReport.stockDeductions.length})`}
+                      </button>
+                    )}
+                    {readinessReport.shortages.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleCreateShortageOrder}
+                        disabled={isDraftingOrder}
+                        className="px-4 py-2.5 bg-amber-600 text-white rounded-xl font-black text-xs flex items-center gap-2 hover:bg-amber-700 transition-all disabled:opacity-50"
+                      >
+                        <ShoppingCart size={16} />
+                        {isDraftingOrder ? 'جاري الإنشاء...' : `إرسال النواقص لطلب شراء (${readinessReport.shortages.length})`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {readinessReport.checks.map((chk, i) => (
+                    <div
+                      key={`${chk.kind}_${chk.name}_${i}`}
+                      className={cn(
+                        "p-3.5 rounded-2xl border text-xs flex items-center justify-between gap-3",
+                        chk.status === 'ok' ? "bg-emerald-500/5 border-emerald-500/20" :
+                        chk.status === 'warning' ? "bg-amber-500/5 border-amber-500/20" :
+                        "bg-error/5 border-error/20"
+                      )}
+                    >
+                      <div>
+                        <p className="font-black text-primary">{chk.name}</p>
+                        <p className="text-on-surface/70 font-bold mt-0.5">{chk.message}</p>
+                      </div>
+                      <span className="font-mono font-bold text-[11px] shrink-0 text-on-surface/60">
+                        {chk.requestedLabel} / {chk.availableLabel}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Bottom Signatures Area */}
             <div className="pt-10 border-t border-outline/10 flex flex-col md:flex-row justify-between items-start md:items-end gap-8">

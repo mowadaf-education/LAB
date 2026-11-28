@@ -1,5 +1,5 @@
 import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
-import { storage, db } from '../firebase';
+import { storage, db, auth } from '../firebase';
 import { collection, doc, setDoc, getDoc, getDocs, query, orderBy, serverTimestamp, deleteDoc } from 'firebase/firestore';
 import { PDFService } from '../services/pdfService';
 
@@ -167,11 +167,14 @@ export async function saveFileChunksToFirestore(fileId: string, file: File): Pro
     const totalChunks = Math.ceil(dataUrl.length / CHUNK_SIZE);
 
     const parentRef = doc(collection(db, 'stored_blobs'), fileId);
+    const activeSchoolId = typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_school_id') : null;
     await setDoc(parentRef, {
       name: file.name,
       type: file.type || 'application/pdf',
       size: file.size,
       totalChunks,
+      ownerId: auth.currentUser?.uid || null,
+      schoolId: activeSchoolId && activeSchoolId !== 'school_001' ? activeSchoolId : (auth.currentUser?.uid || null),
       createdAt: serverTimestamp()
     });
 

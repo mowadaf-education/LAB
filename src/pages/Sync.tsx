@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '../lib/utils';
 import { ROUTES } from '../config/routes';
+import { useFeedback } from '../context/FeedbackContext';
 
 interface SyncItem {
   id: string;
@@ -19,6 +20,7 @@ const INITIAL_DATA: SyncItem[] = [];
 
 export default function Sync() {
   const navigate = useNavigate();
+  const { notify } = useFeedback();
   const [items, setItems] = useState<SyncItem[]>(INITIAL_DATA);
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -26,7 +28,7 @@ export default function Sync() {
     setIsSyncing(true);
     setTimeout(() => {
       setIsSyncing(false);
-      alert('تمت مزامنة الحصص بنجاح');
+      notify('تمت مزامنة الحصص بنجاح', 'success');
     }, 2000);
   };
 

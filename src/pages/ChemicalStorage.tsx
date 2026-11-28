@@ -1,9 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { db, getUserCollection } from '../firebase';
+import { getUserCollection } from '../firebase';
 import { getDocs, query } from 'firebase/firestore';
 import { analyzeChemicalStorage, StorageAnalysisResult } from '../services/geminiService';
-import { ShieldCheck, ShieldAlert, Sparkles, Printer, AlertTriangle, Info, MapPin } from 'lucide-react';
+import { analyzeChemicalCompatibilityOffline } from '../utils/chemicalCompatibility';
+import { updateChemical } from '../lib/api/chemicals';
+import { useFeedback } from '../context/FeedbackContext';
+import { ShieldCheck, ShieldAlert, Sparkles, Printer, Info, MapPin, ArrowLeftRight, CheckCircle2 } from 'lucide-react';
 
 import StorageMap from '../components/StorageMap';
 import { usePrintSettings } from '../context/PrintSettingsContext';
@@ -11,14 +14,16 @@ import { usePrintSettings } from '../context/PrintSettingsContext';
 export default function ChemicalStorageMatrix() {
   const { schoolId, schoolName } = useSchool();
   const { openPrintPreview } = usePrintSettings();
+  const { notify } = useFeedback();
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
+  const [movingId, setMovingId] = useState<string | null>(null);
   const [chemicals, setChemicals] = useState<any[]>([]);
-  const [analysisResult, setAnalysisResult] = useState<StorageAnalysisResult | null>(null);
+  const [aiResult, setAiResult] = useState<StorageAnalysisResult | null>(null);
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [schoolId]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -33,22 +38,44 @@ export default function ChemicalStorageMatrix() {
     }
   };
 
+  const offlineAudit = useMemo(() => {
+    if (chemicals.length === 0) return null;
+    return analyzeChemicalCompatibilityOffline(chemicals);
+  }, [chemicals]);
+
+  const analysisResult: StorageAnalysisResult | null = aiResult || offlineAudit;
+
   const handleRunAnalysis = async () => {
     if (chemicals.length === 0) return;
     setAnalyzing(true);
     try {
-      // In a real application, you might cache this in Firestore. 
-      // For this implementation, we run it live to show Gemini capabilities.
       const result = await analyzeChemicalStorage(chemicals);
       if (result) {
-        setAnalysisResult(result);
+        setAiResult(result);
+        notify('تم تحديث التحليل الذكي لمصفوفة التخزين بنجاح.', 'success');
       } else {
-        alert("فشل التحليل الذكي. يرجى التحقق من مفتاح Gemini API والمحاولة مرة أخرى.");
+        notify('تعذر الاتصال بالتحليل السحابي؛ يعرض النظام حالياً التدقيق الفوري المدمج.', 'info');
       }
     } catch (error) {
-       console.error(error);
+      console.error(error);
+      notify('تعذر تشغيل التحليل الذكي حالياً.', 'error');
     } finally {
       setAnalyzing(false);
+    }
+  };
+
+  const handleMoveToSafeShelf = async (chemicalId: string, recommendedShelf: string, chemicalName: string) => {
+    setMovingId(chemicalId);
+    try {
+      await updateChemical(chemicalId, { shelf: recommendedShelf });
+      setChemicals(prev => prev.map(c => (c.id === chemicalId ? { ...c, shelf: recommendedShelf } : c)));
+      setAiResult(null);
+      notify(`تم نقل "${chemicalName}" إلى ${recommendedShelf} بنجاح.`, 'success');
+    } catch (error) {
+      console.error('Failed to relocate chemical:', error);
+      notify('تعذر تحديث موقع التخزين.', 'error');
+    } finally {
+      setMovingId(null);
     }
   };
 
@@ -159,13 +186,52 @@ export default function ChemicalStorageMatrix() {
             {/* Safety Score Card */}
             <div className="bg-surface rounded-[32px] p-8 border border-outline-variant shadow-lg flex flex-col md:flex-row gap-8 items-center justify-between">
               <div>
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-black mb-2">
+                  {aiResult ? 'تحليل ذكي معمق (Gemini)' : 'مصفوفة الفصل الكيميائي الفورية'}
+                </div>
                 <h2 className="text-2xl font-bold text-primary mb-2">نتيجة تدقيق التخزين</h2>
-                <p className="text-secondary">تم تحليل {chemicals.length} مادة وتدقيق أماكن تواجدها.</p>
+                <p className="text-secondary">
+                  تم فحص {chemicals.length} مادة وتدقيق تفاعلات الرفوف{offlineAudit ? ` · درجة السلامة: ${offlineAudit.score}/100` : ''}.
+                </p>
               </div>
               <div className={`flex items-center justify-center w-32 h-32 rounded-full border-8 ${gradeColors[analysisResult.overallSafetyGrade] || gradeColors['C']}`}>
                 <span className="text-6xl font-black">{analysisResult.overallSafetyGrade || 'C'}</span>
               </div>
             </div>
+
+            {/* 1-Click Safe Relocation Recommendations */}
+            {offlineAudit && offlineAudit.moves.length > 0 && (
+              <div className="bg-amber-500/5 border-2 border-amber-500/20 rounded-3xl p-8">
+                <h3 className="text-amber-800 dark:text-amber-300 font-black text-2xl flex items-center gap-3 mb-4">
+                  <ArrowLeftRight size={24} /> توصيات نقل فوري للرفوف الآمنة ({offlineAudit.moves.length})
+                </h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {offlineAudit.moves.map((move) => (
+                    <div key={move.chemicalId} className="bg-surface rounded-2xl p-5 border border-outline/10 shadow-sm flex flex-col justify-between gap-4">
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="font-black text-primary">{move.chemicalName}</span>
+                          <span className="text-xs font-bold text-on-surface/50">الحالي: {move.currentShelf}</span>
+                        </div>
+                        <p className="text-xs text-secondary mb-2">{move.reason}</p>
+                        <div className="text-xs font-black text-emerald-700 dark:text-emerald-300">
+                          الموقع المقترح: {move.recommendedShelf}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={movingId === move.chemicalId}
+                        onClick={() => handleMoveToSafeShelf(move.chemicalId, move.recommendedShelf, move.chemicalName)}
+                        className="w-full py-2.5 px-4 bg-primary text-on-primary rounded-xl font-black text-xs flex items-center justify-center gap-2 hover:bg-primary-container transition-all disabled:opacity-50"
+                      >
+                        <CheckCircle2 size={15} />
+                        {movingId === move.chemicalId ? 'جاري النقل...' : 'نقل للرف الآمن المقترح'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Hazards Section */}
             {analysisResult.hazards && analysisResult.hazards.length > 0 && (

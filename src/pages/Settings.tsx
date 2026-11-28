@@ -536,22 +536,25 @@ export default function SettingsPage() {
           if (item['المادة'] || item['Subject']) collectionName = 'teachers';
           else if (item['النوع'] || item['Type'] || item['تعيين الجهاز'] || item['اسم الجهاز'] || item['رقم الجرد']) collectionName = 'equipment';
 
-          const docRef = doc(getUserCollection(schoolId, 'equipment'));
+          const docRef = doc(getUserCollection(schoolId, collectionName));
           
           if (collectionName === 'chemicals') {
-            const name = item['الاسم'] || item['Name'] || 'مادة غير مسمى';
+            const nameAr = String(item['الاسم بالعربية'] || item['الاسم'] || '').trim();
+            const nameEn = String(item['الاسم بالإنجليزية'] || item['Name'] || '').trim();
+            const displayName = nameAr || nameEn || 'مادة غير مسماة';
             const quantity = Number(item['الكمية'] || item['Quantity']);
             batch.set(docRef, {
-              name: String(name).trim() || 'مادة غير مسمى',
+              nameAr: nameAr || displayName,
+              nameEn: nameEn || displayName,
               formula: item['الصيغة'] || item['Formula'] || '',
-              cas: item['CAS'] || '',
+              casNumber: item['CAS'] || '',
               purity: item['النقاء'] || item['Purity'] || '',
               storageTemp: item['درجة التخزين'] || item['Storage'] || '',
               expiryDate: item['تاريخ الانتهاء'] || item['Expiry'] || '',
               quantity: isNaN(quantity) ? 0 : quantity,
               unit: item['الوحدة'] || item['Unit'] || 'ml',
-              hazardClass: (item['الخطورة'] || item['Hazard'] || 'safe').toLowerCase() === 'danger' ? 'danger' : 'safe',
-              location: item['الموقع'] || item['Location'] || '',
+              hazardClass: String(item['الخطورة'] || item['Hazard'] || 'safe').toLowerCase() === 'danger' ? 'danger' : 'safe',
+              shelf: item['الرف'] || item['الموقع'] || item['Location'] || '',
               createdAt: serverTimestamp()
             });
           } else if (collectionName === 'teachers') {
@@ -1612,7 +1615,7 @@ export default function SettingsPage() {
                             <div className="text-right leading-relaxed font-bold">
                               <div>مديرية التربية لولاية: {currentDirData?.name || selectedDirectorate || 'الولاية'}</div>
                               <div className="text-primary">{customSchoolName || (schoolsList.find((s: any) => s.code === selectedSchool)?.name) || 'اسم المؤسسة التعليمية'}</div>
-                              <div className="text-neutral-500">مخبر العلوم والتكنولوجيا</div>
+                              <div className="text-neutral-500">مخبر العلوم الفيزيائية والعلوم الطبيعية</div>
                             </div>
 
                             <div className="w-16 h-16 md:w-20 md:h-20 p-1 flex items-center justify-center">

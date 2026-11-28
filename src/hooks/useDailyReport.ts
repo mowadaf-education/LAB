@@ -38,7 +38,7 @@ export function useDailyReport() {
 
   // Routing ladder and administrative metadata
   const [docRouting, setDocRouting] = useState<RoutingType>('hierarchical_nazir');
-  const [docDepartment, setDocDepartment] = useState('مخبر العلوم الفيزيائية والطبيعية');
+  const [docDepartment, setDocDepartment] = useState('مخبر العلوم الفيزيائية والعلوم الطبيعية');
   const [docAcademicYear, setDocAcademicYear] = useState(() => academicYear || '2025/2026');
 
   useEffect(() => {
@@ -784,7 +784,7 @@ export function useDailyReport() {
 
     const activeDate = sourceReport?.date || date;
     const activeRows = isBlank ? [] : (sourceReport?.rows || (isNoAct ? [] : rows));
-    const activeDept = sourceReport?.department || docDepartment || 'مخبر العلوم الفيزيائية والطبيعية';
+    const activeDept = sourceReport?.department || docDepartment || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
     const activeYear = sourceReport?.academicYear || docAcademicYear || '2026 / 2027';
     const activeLocation = sourceReport?.location || docLocation || institution?.commune || 'عين كرشة';
     const activeNum = sourceReport?.reportNumber || reportNumber || '01';

@@ -13,6 +13,7 @@ import { usePdfPreview } from '../context/PdfPreviewContext';
 import { PDFService } from '../services/pdfService';
 import { saveFileWithResilientFallback, openOrDownloadFile, deleteStoredFile } from '../lib/fileStorage';
 import BatchLegislationUploadModal from '../components/BatchLegislationUploadModal';
+import { useFeedback } from '../context/FeedbackContext';
 
 export interface LegislationDoc {
   id: string;
@@ -43,6 +44,7 @@ const CATEGORIES = [
 export default function SchoolLegislation() {
   const { schoolId } = useSchool();
   const { openPdfPreview } = usePdfPreview();
+  const { notify, confirm } = useFeedback();
   const [documents, setDocuments] = useState<LegislationDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -180,7 +182,7 @@ export default function SchoolLegislation() {
   const handleAddDocument = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDoc.title || !newDoc.category) {
-      alert("الرجاء ملء الحقول الإلزامية");
+      notify("الرجاء ملء الحقول الإلزامية", 'warning');
       return;
     }
 
@@ -253,7 +255,7 @@ export default function SchoolLegislation() {
       fetchDocuments();
     } catch (error: any) {
       console.error("Error adding document:", error);
-      alert(error.message || "حدث خطأ أثناء حفظ الوثيقة.");
+      notify(error.message || "حدث خطأ أثناء حفظ الوثيقة.", 'error');
     } finally {
       setIsUploading(false);
     }
@@ -261,11 +263,17 @@ export default function SchoolLegislation() {
 
   const handleDelete = async (docItem: LegislationDoc) => {
     if (docItem.isPublic && !isAdmin) {
-      alert("النصوص الرسمية العامة محمية ويمكن إدارتها فقط بواسطة مدير النظام (Admin).");
+      notify("النصوص الرسمية العامة محمية ويمكن إدارتها فقط بواسطة مدير النظام (Admin).", 'warning');
       return;
     }
 
-    if (!confirm(`هل أنت متأكد من حذف ${docItem.isPublic ? 'هذا النص الرسمي العام' : 'هذه الوثيقة التشريعية'}؟ لا يمكن التراجع عن هذه العملية.`)) return;
+    const confirmed = await confirm({
+      title: 'حذف الوثيقة التشريعية',
+      message: `هل أنت متأكد من حذف ${docItem.isPublic ? 'هذا النص الرسمي العام' : 'هذه الوثيقة التشريعية'}؟ لا يمكن التراجع عن هذه العملية.`,
+      confirmLabel: 'تأكيد الحذف',
+      tone: 'danger'
+    });
+    if (!confirmed) return;
     
     try {
       if (docItem.isPublic || docItem.sourceCollection === 'public') {
@@ -287,7 +295,7 @@ export default function SchoolLegislation() {
       showNotification('تم حذف الوثيقة التشريعية بنجاح.', 'info');
     } catch (error) {
       console.error("Error deleting document:", error);
-      alert("حدث خطأ أثناء الحذف.");
+      notify("حدث خطأ أثناء الحذف.", 'error');
     }
   };
 

@@ -22,10 +22,13 @@ import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import { cn } from '../lib/utils';
 import { useSqlCollection } from '../hooks/useSqlCollection';
-import { 
-  LabReservation, 
-  createLabReservation, 
-  deleteLabReservation 
+import { useFeedback } from '../context/FeedbackContext';
+import { detectScheduleConflict } from '../utils/labReadiness';
+import {
+  LabReservation,
+  createLabReservation,
+  updateLabReservation,
+  deleteLabReservation
 } from '../lib/api/labSchedule';
 
 const LABS = ['مخبر العلوم 1', 'مخبر العلوم 2', 'مخبر الفيزياء 1', 'مخبر الفيزياء 2', 'مخبر الكيمياء'];
@@ -34,6 +37,7 @@ const TIME_SLOTS = ['08:00 - 09:00', '09:00 - 10:00', '10:00 - 11:00', '11:00 - 
 
 export default function LabSchedule() {
   const { schoolId } = useSchool();
+  const { notify, confirm } = useFeedback();
   const navigate = useNavigate();
 
   const { data: reservations, loading, invalidate } = 
@@ -42,9 +46,10 @@ export default function LabSchedule() {
   const [filterLab, setFilterLab] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingReservation, setEditingReservation] = useState<LabReservation | null>(null);
   const [conflictError, setConflictError] = useState<string | null>(null);
 
-  const [newRes, setNewRes] = useState<Partial<LabReservation>>({
+  const emptyReservation: Partial<LabReservation> = {
     labName: LABS[0],
     day: DAYS[0],
     time: TIME_SLOTS[0],
@@ -52,37 +57,86 @@ export default function LabSchedule() {
     subject: 'فيزياء',
     group: '',
     status: 'confirmed'
-  });
-
-  const checkConflict = (day: string, time: string, lab: string) => {
-    return reservations.find(r => r.day === day && r.time === time && r.labName === lab && r.status !== 'cancelled');
   };
 
-  const handleAddReservation = async (e: React.FormEvent) => {
+  const [newRes, setNewRes] = useState<Partial<LabReservation>>(emptyReservation);
+
+  const openCreateModal = () => {
+    setEditingReservation(null);
+    setConflictError(null);
+    setNewRes(emptyReservation);
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (res: LabReservation) => {
+    setEditingReservation(res);
+    setConflictError(null);
+    setNewRes({
+      labName: res.labName,
+      day: res.day,
+      time: res.time,
+      teacher: res.teacher,
+      subject: res.subject,
+      group: res.group,
+      status: res.status || 'confirmed'
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleSaveReservation = async (e: React.FormEvent) => {
     e.preventDefault();
     setConflictError(null);
 
-    const conflict = checkConflict(newRes.day!, newRes.time!, newRes.labName!);
-    if (conflict) {
-      setConflictError(`هذا المختبر محجوز مسبقاً في هذا الوقت من قبل ${conflict.teacher}.`);
-      return;
+    if (newRes.status !== 'cancelled') {
+      const conflict = detectScheduleConflict(
+        {
+          day: newRes.day || DAYS[0],
+          time: newRes.time || TIME_SLOTS[0],
+          labName: newRes.labName || LABS[0],
+          teacher: newRes.teacher || '',
+        },
+        reservations,
+        editingReservation?.id
+      );
+
+      if (conflict) {
+        setConflictError(conflict.message);
+        return;
+      }
     }
 
     try {
-      await createLabReservation(newRes);
+      if (editingReservation) {
+        await updateLabReservation(editingReservation.id, newRes);
+        notify('تم تحديث حجز الحصة المخبرية بنجاح.', 'success');
+      } else {
+        await createLabReservation(newRes);
+        notify('تم تأكيد حجز الحصة المخبرية بنجاح.', 'success');
+      }
+      await invalidate();
       setIsModalOpen(false);
-      setNewRes({ labName: LABS[0], day: DAYS[0], time: TIME_SLOTS[0], teacher: '', subject: 'فيزياء', group: '', status: 'confirmed' });
+      setEditingReservation(null);
+      setNewRes(emptyReservation);
     } catch (err: any) {
-      alert('فشل في حفظ الحجز في قاعدة البيانات السحابية');
+      console.error('Failed to save lab reservation:', err);
+      notify('فشل في حفظ الحجز.', 'error');
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('هل أنت متأكد من حذف هذا الحجز؟')) return;
+  const handleDelete = async (res: LabReservation) => {
+    const ok = await confirm({
+      title: 'حذف حجز المخبر',
+      message: `هل أنت متأكد من حذف حجز "${res.labName}" ليوم ${res.day} (${res.time})؟`,
+      confirmLabel: 'حذف الحجز',
+    });
+    if (!ok) return;
     try {
-      await deleteLabReservation(id);
+      await deleteLabReservation(res.id);
+      await invalidate();
+      notify('تم حذف الحجز بنجاح.', 'success');
     } catch (err: any) {
-      alert('فشل في حذف الحجز');
+      console.error('Failed to delete lab reservation:', err);
+      notify('فشل في حذف الحجز.', 'error');
     }
   };
 
@@ -117,7 +171,7 @@ export default function LabSchedule() {
             العودة للفضاء البيداغوجي
           </button>
           <button 
-            onClick={() => setIsModalOpen(true)}
+            onClick={openCreateModal}
             className="bg-primary text-on-primary px-10 py-4 rounded-full font-black flex items-center gap-3 shadow-2xl shadow-primary/30 hover:bg-primary-container transition-all active:scale-95"
           >
             <Plus size={24} />
@@ -236,11 +290,23 @@ export default function LabSchedule() {
                     </div>
                   </td>
                   <td className="p-6">
-                    <div className="flex justify-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button className="p-2 hover:bg-primary/10 text-primary rounded-lg transition-all">
+                    <div className="flex justify-center gap-2 opacity-80 group-hover:opacity-100 transition-opacity">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(res)}
+                        className="p-2 hover:bg-primary/10 text-primary rounded-lg transition-all"
+                        aria-label={`تعديل حجز ${res.labName}`}
+                        title="تعديل الحجز"
+                      >
                         <Edit2 size={18} />
                       </button>
-                      <button className="p-2 hover:bg-error/10 text-error rounded-lg transition-all">
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(res)}
+                        className="p-2 hover:bg-error/10 text-error rounded-lg transition-all"
+                        aria-label={`حذف حجز ${res.labName}`}
+                        title="حذف الحجز"
+                      >
                         <Trash2 size={18} />
                       </button>
                     </div>
@@ -264,11 +330,13 @@ export default function LabSchedule() {
               className="relative bg-surface w-full max-w-xl rounded-[40px] shadow-2xl overflow-hidden border border-outline/10"
             >
               <div className="p-8 border-b border-outline/5 flex justify-between items-center bg-surface-container-low/30">
-                <h3 className="text-2xl font-black text-primary">حجز جديد</h3>
-                <button onClick={() => setIsModalOpen(false)} className="p-2.5 hover:bg-surface-container-high rounded-full transition-all active:scale-90"><X size={24} /></button>
+                <h3 className="text-2xl font-black text-primary">
+                  {editingReservation ? 'تعديل حجز الحصة المخبرية' : 'حجز جديد'}
+                </h3>
+                <button type="button" onClick={() => setIsModalOpen(false)} className="p-2.5 hover:bg-surface-container-high rounded-full transition-all active:scale-90" aria-label="إغلاق"><X size={24} /></button>
               </div>
               
-              <form onSubmit={handleAddReservation} className="p-10 space-y-6">
+              <form onSubmit={handleSaveReservation} className="p-10 space-y-6">
                 {conflictError && (
                   <div className="bg-error/5 text-error p-4 rounded-2xl border border-error/10 flex items-center gap-3 text-sm font-bold">
                     <AlertCircle size={20} />
@@ -318,9 +386,20 @@ export default function LabSchedule() {
                   </div>
                 </div>
 
+                {editingReservation && (
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black text-secondary/60 uppercase mr-2">حالة الحجز</label>
+                    <select className="w-full bg-surface-container-low border border-outline/10 rounded-2xl px-5 py-3.5 focus:ring-2 focus:ring-primary/20 outline-none font-bold" value={newRes.status} onChange={e => setNewRes({...newRes, status: e.target.value as any})}>
+                      <option value="confirmed">مؤكد</option>
+                      <option value="pending">قيد الانتظار</option>
+                      <option value="cancelled">ملغى</option>
+                    </select>
+                  </div>
+                )}
+
                 <button type="submit" className="w-full bg-primary text-on-primary py-6 rounded-full font-black shadow-2xl shadow-primary/20 hover:bg-primary-container transition-all flex items-center justify-center gap-3 mt-4">
                   <CheckCircle2 size={24} />
-                  إتمام الحجز وتأكيده
+                  {editingReservation ? 'حفظ التعديلات' : 'إتمام الحجز وتأكيده'}
                 </button>
               </form>
             </motion.div>

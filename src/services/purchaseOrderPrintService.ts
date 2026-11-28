@@ -58,7 +58,7 @@ export class PurchaseOrderPrintService {
     const formattedSchool = formatSchoolWithCommune(school.schoolName, school.commune) || 'المؤسسة التعليمية';
     const directorate = school.directorate || 'مديرية التربية لولاية';
     const academicYear = school.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || '2025 / 2026';
-    const labName = school.laboratoryName || 'مخبر العلوم الفيزيائية والطبيعية';
+    const labName = school.laboratoryName || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
     
     const formattedDate = order.date 
       ? (typeof order.date === 'string' ? order.date : new Date(order.date).toLocaleDateString('ar-DZ', { year: 'numeric', month: 'long', day: 'numeric' }))
@@ -479,7 +479,7 @@ export class PurchaseOrderPrintService {
     const formattedSchool = formatSchoolWithCommune(school.schoolName, school.commune) || 'المؤسسة التعليمية';
     const directorate = school.directorate || 'مديرية التربية لولاية';
     const academicYear = school.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || '2025 / 2026';
-    const labName = school.laboratoryName || 'مخبر العلوم الفيزيائية والطبيعية';
+    const labName = school.laboratoryName || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
     
     const formattedDate = order.date 
       ? (typeof order.date === 'string' ? order.date : new Date(order.date).toLocaleDateString('ar-DZ', { year: 'numeric', month: 'long', day: 'numeric' }))
@@ -866,7 +866,7 @@ export class PurchaseOrderPrintService {
     const formattedSchool = formatSchoolWithCommune(school.schoolName, school.commune) || 'المؤسسة التعليمية';
     const directorate = school.directorate || 'مديرية التربية لولاية';
     const academicYear = school.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || '2025 / 2026';
-    const labName = school.laboratoryName || 'مخبر العلوم الفيزيائية والطبيعية';
+    const labName = school.laboratoryName || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
     const formattedDate = order.date 
       ? (typeof order.date === 'string' ? order.date : new Date(order.date).toLocaleDateString('ar-DZ', { year: 'numeric', month: 'long', day: 'numeric' }))
       : new Date().toLocaleDateString('ar-DZ', { year: 'numeric', month: 'long', day: 'numeric' });

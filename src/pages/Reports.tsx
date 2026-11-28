@@ -19,10 +19,12 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { cn, formatSchoolWithCommune } from '../lib/utils';
+import { useFeedback } from '../context/FeedbackContext';
 
 export default function Reports() {
   const { schoolId, schoolName, directorate, commune } = useSchool();
   const navigate = useNavigate();
+  const { notify } = useFeedback();
   const [stats, setStats] = useState({
     chemicals: 0,
     equipment: 0,
@@ -46,14 +48,16 @@ export default function Reports() {
           teachers: teacherSnap.size,
           incidents: incidentSnap.size
         });
-        setLoading(false);
       } catch (error) {
-        handleFirestoreError(error, OperationType.LIST, 'stats');
+        console.error('Error fetching report stats:', error);
+        notify('تعذر تحميل إحصائيات التقارير.', 'error');
+      } finally {
+        setLoading(false);
       }
     };
 
     fetchData();
-  }, [schoolId]);
+  }, [schoolId, notify]);
 
   const handleGenerateReport = async () => {
     setIsGenerating(true);
@@ -65,9 +69,10 @@ export default function Reports() {
         generatedAt: serverTimestamp(),
         title: `تقرير شهر ${new Date().toLocaleString('ar-DZ', { month: 'long' })} ${new Date().getFullYear()}`
       });
-      alert('تم حفظ التقرير في الأرشيف بنجاح');
+      notify('تم حفظ التقرير في الأرشيف بنجاح', 'success');
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, 'reports');
+      console.error('Error generating report:', error);
+      notify('تعذر حفظ التقرير في الأرشيف.', 'error');
     } finally {
       setIsGenerating(false);
     }

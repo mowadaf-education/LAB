@@ -99,7 +99,7 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
     directorate: 'مديرية التربية لولاية الجزائر',
     school: 'مؤسسة التعليم الثانوي والتقني',
     commune: '',
-    laboratory: 'مخبر العلوم الفيزيائية والطبيعية',
+    laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
     academicYear: '2025/2026',
     headerStyle: 'official',
     showRepublicHeader: true,
@@ -164,6 +164,46 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   defaultOutput: 'dialog'
 };
 
+export type StockCardSides = 'both' | 'front' | 'back';
+export type StockCardSignersMode = 'both' | 'officer_only' | 'director_only' | 'none';
+export type StockCardAccentTheme = 'chemical_blue' | 'ministry_green' | 'slate_dark';
+
+export interface StockCardPrintOptions {
+  sides: StockCardSides;
+  showHeader: boolean;
+  showLogo: boolean;
+  showQrCode: boolean;
+  showStampBox: boolean;
+  showGhs: boolean;
+  showCatalogImage: boolean;
+  showSafetyStrip: boolean;
+  showSafetyRules: boolean;
+  showFiscalClose: boolean;
+  showInitialStockRow: boolean;
+  signersMode: StockCardSignersMode;
+  accentTheme: StockCardAccentTheme;
+  officerTitleOverride?: string;
+  directorTitleOverride?: string;
+}
+
+export const DEFAULT_STOCK_CARD_PRINT_OPTIONS: StockCardPrintOptions = {
+  sides: 'both',
+  showHeader: true,
+  showLogo: true,
+  showQrCode: true,
+  showStampBox: true,
+  showGhs: true,
+  showCatalogImage: true,
+  showSafetyStrip: true,
+  showSafetyRules: true,
+  showFiscalClose: true,
+  showInitialStockRow: true,
+  signersMode: 'both',
+  accentTheme: 'chemical_blue',
+  officerTitleOverride: '',
+  directorTitleOverride: ''
+};
+
 export interface PrintPreviewData {
   title: string;
   subtitle?: string;
@@ -190,4 +230,8 @@ export interface PrintPreviewData {
   customHtml?: string;
   suggestedOrientation?: PrintOrientation;
   suggestedPaperSize?: PrintPaperSize;
+  stockCardKind?: 'chemical' | 'glassware';
+  defaultStockCardOptions?: Partial<StockCardPrintOptions>;
+  renderCustomHtml?: (settings: PrintSettings, stockCardOptions: StockCardPrintOptions) => string;
 }
+

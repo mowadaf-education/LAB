@@ -18,6 +18,7 @@ import {
 } from '../services/geminiService';
 import type { BulkSmartUpdateOptions } from '../components/ChemicalBulkConfirmModal';
 import { findDuplicateChemicalIds } from '../utils/chemistryCalc';
+import { notifyGlobal } from '../context/FeedbackContext';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
@@ -32,7 +33,7 @@ export type ChemicalStatusFilter = 'all' | 'danger' | 'expiring' | 'low' | 'inco
 export type ChemicalStateFilter = 'all' | 'solid' | 'liquid' | 'gas';
 
 export function useChemicalsLogic(isNested = false) {
-  const { schoolId, schoolName, directorate: stateName, commune, academicYear: contextAcademicYear, jobTitle, educationLevel } = useSchool();
+  const { schoolId, schoolName, directorate: stateName, commune, academicYear: contextAcademicYear, jobTitle, educationLevel, schoolLogo } = useSchool();
   const { userProfile } = useUserRole();
   const { openPrintPreview } = usePrintSettings();
   const academicYear = contextAcademicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || '2025/2026';
@@ -177,7 +178,10 @@ export function useChemicalsLogic(isNested = false) {
         notes: ''
       });
     } catch (error) {
-      handleFirestoreError(error, editingChemical ? OperationType.UPDATE : OperationType.CREATE, 'chemicals');
+      console.error('Failed saving chemical:', error);
+      const msg = editingChemical ? 'تعذر تحديث بيانات المادة الكيميائية.' : 'تعذر إضافة المادة الكيميائية.';
+      showToast('error', msg);
+      notifyGlobal(msg, 'error');
     }
   };
 
@@ -277,7 +281,9 @@ export function useChemicalsLogic(isNested = false) {
       setSuggestedUpdate(null);
       showToast('success', 'تم تحديث معلومات المادة بنجاح!');
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `chemicals/${selectedChemical.id}`);
+      console.error('Failed approving chemical smart update:', error);
+      showToast('error', 'حدث خطأ أثناء اعتماد تحديث المادة الكيميائية.');
+      notifyGlobal('حدث خطأ أثناء اعتماد تحديث المادة الكيميائية.', 'error');
     }
   };
 
@@ -988,6 +994,7 @@ export function useChemicalsLogic(isNested = false) {
     let settingsJobTitle: string | undefined;
     let settingsCycle: string | undefined;
     let settingsSchoolName: string | undefined;
+    let settingsSchoolLogo: string | undefined;
     let userDocGrade: string | undefined;
     let userDocLevel: string | undefined;
 
@@ -1001,6 +1008,7 @@ export function useChemicalsLogic(isNested = false) {
         settingsJobTitle = sData?.jobTitle;
         settingsCycle = sData?.cycle || sData?.educationLevel;
         settingsSchoolName = sData?.schoolName || sData?.school;
+        settingsSchoolLogo = sData?.schoolLogo || sData?.logoUrl || sData?.printSettings?.institution?.customLogoUrl;
       }
       if (userRes.status === 'fulfilled' && userRes.value.exists()) {
         const uData = userRes.value.data();
@@ -1036,7 +1044,7 @@ export function useChemicalsLogic(isNested = false) {
       lsCycle ||
       educationLevel;
 
-    const html = buildChemicalStockCardsHtml(items, {
+    const cardSchoolInfo = {
       schoolName: settingsSchoolName || schoolName,
       directorate: stateName,
       commune,
@@ -1044,13 +1052,34 @@ export function useChemicalsLogic(isNested = false) {
       officerRank: resolvedRank,
       officerRankCandidates: rankCandidates,
       educationLevel: resolvedEducationLevel,
-    });
+      schoolLogo: schoolLogo || settingsSchoolLogo,
+    };
+
+    const html = buildChemicalStockCardsHtml(items, cardSchoolInfo);
     openPrintPreview({
       title: `بطاقات مخزون المواد الكيميائية (${items.length} مادة)`,
-      type: 'custom',
+      subtitle: `نموذج بطاقة المخزون الرسمية (Fiche de Stock) — ${cardSchoolInfo.schoolName || 'المؤسسة'}`,
+      type: 'cards',
+      stockCardKind: 'chemical',
       customHtml: html,
+      renderCustomHtml: (effectiveSettings, cardOptions) =>
+        buildChemicalStockCardsHtml(items, cardSchoolInfo, {
+          settings: effectiveSettings,
+          cardOptions,
+        }),
+      headers: ['#', 'التسمية بالعربية', 'الاسم العلمي', 'الصيغة', 'رقم CAS', 'الكمية', 'الرف', 'الصلاحية'],
+      rows: items.map((c, idx) => [
+        idx + 1,
+        c.nameAr || '—',
+        c.nameEn || '—',
+        c.formula || '—',
+        c.casNumber || '—',
+        `${c.quantity} ${c.unit || 'g'}`,
+        c.shelf || '—',
+        c.expiryDate || 'غير محدد',
+      ]),
       suggestedPaperSize: 'a5',
-      suggestedOrientation: 'portrait'
+      suggestedOrientation: 'portrait',
     });
   };
 

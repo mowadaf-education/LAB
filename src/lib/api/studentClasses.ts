@@ -1,5 +1,4 @@
-import { fetchWithAuth } from './client';
-import { queryClient } from '../queryClient';
+import { createHybridCollectionClient } from './hybridCollection';
 
 export interface StudentClass {
   id: string;
@@ -26,68 +25,35 @@ export interface LabSession {
   updatedAt?: any;
 }
 
-export const getStudentClasses = (): Promise<StudentClass[]> =>
-  fetchWithAuth('/api/db/student-classes');
+const classClient = createHybridCollectionClient<StudentClass>({
+  collectionKey: 'student_classes',
+  endpoint: '/api/db/student-classes',
+  buildDefaultPayload: (data) => ({
+    name: data.name || 'قسم',
+    level: data.level || '1',
+    groups: Array.isArray(data.groups) ? data.groups : [],
+  }),
+});
 
-export const createStudentClass = async (data: Partial<StudentClass>): Promise<StudentClass> => {
-  const payload = {
-    ...data,
-    id: data.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 11))
-  };
-  const result = await fetchWithAuth('/api/db/student-classes', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  });
-  queryClient.invalidateQueries({ queryKey: ['student_classes'] });
-  return result;
-};
+const sessionClient = createHybridCollectionClient<LabSession>({
+  collectionKey: 'lab_sessions',
+  endpoint: '/api/db/lab-sessions',
+  buildDefaultPayload: (data) => ({
+    className: data.className || 'قسم',
+    groupName: data.groupName || 'الفوج 1',
+    teacherName: data.teacherName || '',
+    roomName: data.roomName || 'المخبر 1',
+    benches: Number(data.benches) || 12,
+    status: data.status || 'active',
+  }),
+});
 
-export const updateStudentClass = async (id: string, data: Partial<StudentClass>): Promise<StudentClass> => {
-  const result = await fetchWithAuth(`/api/db/student-classes/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(data)
-  });
-  queryClient.invalidateQueries({ queryKey: ['student_classes'] });
-  return result;
-};
+export const getStudentClasses = classClient.list;
+export const createStudentClass = classClient.create;
+export const updateStudentClass = classClient.update;
+export const deleteStudentClass = classClient.remove;
 
-export const deleteStudentClass = async (id: string): Promise<void> => {
-  const result = await fetchWithAuth(`/api/db/student-classes/${id}`, {
-    method: 'DELETE'
-  });
-  queryClient.invalidateQueries({ queryKey: ['student_classes'] });
-  return result;
-};
-
-export const getLabSessions = (): Promise<LabSession[]> =>
-  fetchWithAuth('/api/db/lab-sessions');
-
-export const createLabSession = async (data: Partial<LabSession>): Promise<LabSession> => {
-  const payload = {
-    ...data,
-    id: data.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 11))
-  };
-  const result = await fetchWithAuth('/api/db/lab-sessions', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  });
-  queryClient.invalidateQueries({ queryKey: ['lab_sessions'] });
-  return result;
-};
-
-export const updateLabSession = async (id: string, data: Partial<LabSession>): Promise<LabSession> => {
-  const result = await fetchWithAuth(`/api/db/lab-sessions/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(data)
-  });
-  queryClient.invalidateQueries({ queryKey: ['lab_sessions'] });
-  return result;
-};
-
-export const deleteLabSession = async (id: string): Promise<void> => {
-  const result = await fetchWithAuth(`/api/db/lab-sessions/${id}`, {
-    method: 'DELETE'
-  });
-  queryClient.invalidateQueries({ queryKey: ['lab_sessions'] });
-  return result;
-};
+export const getLabSessions = sessionClient.list;
+export const createLabSession = sessionClient.create;
+export const updateLabSession = sessionClient.update;
+export const deleteLabSession = sessionClient.remove;

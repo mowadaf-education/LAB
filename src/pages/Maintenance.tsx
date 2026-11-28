@@ -31,6 +31,7 @@ import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMont
 import { ar } from 'date-fns/locale';
 import { cn } from '../lib/utils';
 import { useSqlCollection } from '../hooks/useSqlCollection';
+import { useFeedback } from '../context/FeedbackContext';
 import { 
   MaintenanceLog, 
   createMaintenanceLog, 
@@ -46,6 +47,7 @@ import { PDFService } from '../services/pdfService';
 
 export default function Maintenance() {
   const { schoolId, schoolName, directorate } = useSchool();
+  const { notify, confirm } = useFeedback();
   const { data: logs, loading: logsLoading, invalidate: invalidateLogs } = 
     useSqlCollection<MaintenanceLog>('maintenance', '/api/db/maintenance');
   const { data: equipment } = 
@@ -90,14 +92,16 @@ export default function Maintenance() {
         equipmentName: selectedEquip?.name || 'غير معروف',
         cost: newLog.cost ? String(newLog.cost) : undefined,
       });
+      await invalidateLogs();
       setIsAddingLog(false);
       setNewLog({
         status: 'pending',
         priority: 'medium',
         startDate: new Date().toISOString().split('T')[0]
       });
+      notify('تمت إضافة سجل الصيانة بنجاح.', 'success');
     } catch (error) {
-      alert('فشل إضافة سجل الصيانة إلى قاعدة البيانات');
+      notify('فشل إضافة سجل الصيانة.', 'error');
     }
   };
 
@@ -107,17 +111,26 @@ export default function Maintenance() {
         status,
         completionDate: status === 'completed' ? new Date().toISOString().split('T')[0] : undefined
       });
+      await invalidateLogs();
+      notify('تم تحديث حالة الصيانة بنجاح.', 'success');
     } catch (error) {
-      alert('فشل تحديث حالة الصيانة');
+      notify('فشل تحديث حالة الصيانة.', 'error');
     }
   };
 
   const deleteLog = async (id: string) => {
-    if (!confirm('هل أنت متأكد من حذف هذا السجل؟')) return;
+    const ok = await confirm({
+      title: 'حذف سجل الصيانة',
+      message: 'هل أنت متأكد من حذف سجل الصيانة هذا؟',
+      confirmLabel: 'حذف السجل',
+    });
+    if (!ok) return;
     try {
       await deleteMaintenanceLog(id);
+      await invalidateLogs();
+      notify('تم حذف سجل الصيانة.', 'success');
     } catch (error) {
-      alert('فشل حذف سجل الصيانة');
+      notify('فشل حذف سجل الصيانة.', 'error');
     }
   };
 
@@ -178,7 +191,7 @@ export default function Maintenance() {
         schoolInfo: {
           school: schoolName,
           directorate: directorate,
-          laboratory: 'مخبر العلوم والتكنولوجيا'
+          laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
         },
         summaryCards: [
           { label: 'إجمالي البلاغات', value: filteredLogs.length },

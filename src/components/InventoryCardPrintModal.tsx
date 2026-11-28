@@ -38,11 +38,17 @@ import {
   PrintSides, 
   PrintScope,
   PrintColorMode,
+  InventoryCardTemplate,
+  FinancialTableHeight,
+  DuplexOrder,
+  QrPayloadMode,
+  PrintFontScale,
+  calculatePrintMetrics,
+  getItemCategoryBilingual,
   printInventoryCards,
-  generateInventoryCardsHtml
+  downloadInventoryCardsHtml,
 } from '../services/inventoryCardPrintService';
 import { formatSchoolWithCommune } from '../lib/utils';
-import logo from '/ministry-logo.png';
 
 interface InventoryCardPrintModalProps {
   isOpen: boolean;
@@ -56,9 +62,22 @@ interface InventoryCardPrintModalProps {
   initialColorMode?: PrintColorMode;
   initialIncludeHeader?: boolean;
   initialIncludeQr?: boolean;
-  initialIncludeStamp?: boolean;
   initialIncludeSupervisorStamp?: boolean;
   initialCopies?: number;
+  initialLineStyle?: 'dotted' | 'solid';
+  initialFinancialTableHeight?: FinancialTableHeight;
+  initialDuplexOrder?: DuplexOrder;
+  initialQrPayloadMode?: QrPayloadMode;
+  initialIncludePageFooter?: boolean;
+  initialPrintFontScale?: PrintFontScale;
+  initialDidacticOverrides?: {
+    fichier?: string;
+    section?: string;
+    characteristics?: string;
+    accessories?: string;
+    entryDate?: string;
+    affectation?: string;
+  };
   schoolInfo: {
     directorate: string;
     schoolName: string;
@@ -79,17 +98,41 @@ export default function InventoryCardPrintModal({
   initialColorMode = 'color',
   initialIncludeHeader = true,
   initialIncludeQr = true,
-  initialIncludeStamp = true,
   initialIncludeSupervisorStamp = true,
   initialCopies = 1,
+  initialLineStyle = 'dotted',
+  initialFinancialTableHeight = 'compact',
+  initialDuplexOrder = 'interleaved',
+  initialQrPayloadMode = 'short',
+  initialIncludePageFooter = false,
+  initialPrintFontScale = 'normal',
+  initialDidacticOverrides,
   schoolInfo
 }: InventoryCardPrintModalProps) {
   // Modal display modes
   const [mode, setMode] = useState<'filled' | 'blank'>(initialMode);
+  const cardTemplate: InventoryCardTemplate = 'bilingual_didactic';
   const [printScope, setPrintScope] = useState<PrintScope>(initialScope);
   const [paperFormat, setPaperFormat] = useState<PaperFormat>(initialPaperFormat);
   const [printSides, setPrintSides] = useState<PrintSides>(initialPrintSides);
   const [activeSide, setActiveSide] = useState<'front' | 'back'>('front');
+
+  // Optional custom bilingual card fields
+  const [didacticOverrides, setDidacticOverrides] = useState<{
+    fichier: string;
+    section: string;
+    characteristics: string;
+    accessories: string;
+    entryDate: string;
+    affectation: string;
+  }>({
+    fichier: '',
+    section: '',
+    characteristics: '',
+    accessories: '',
+    entryDate: '',
+    affectation: '',
+  });
 
   // Selected item index for single card preview / navigation
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
@@ -107,10 +150,13 @@ export default function InventoryCardPrintModal({
   const [isEconomical, setIsEconomical] = useState<boolean>(initialColorMode === 'grayscale');
   const [includeOfficialHeader, setIncludeOfficialHeader] = useState<boolean>(initialIncludeHeader);
   const [includeQrCode, setIncludeQrCode] = useState<boolean>(initialIncludeQr);
-  const [includeStampBox, setIncludeStampBox] = useState<boolean>(initialIncludeStamp);
   const [includeSupervisorStamp, setIncludeSupervisorStamp] = useState<boolean>(initialIncludeSupervisorStamp);
-  const [lineStyle, setLineStyle] = useState<'dotted' | 'solid'>('dotted');
-  const [blankRowsCount, setBlankRowsCount] = useState<number>(6);
+  const [lineStyle, setLineStyle] = useState<'dotted' | 'solid'>(initialLineStyle);
+  const [financialTableHeight, setFinancialTableHeight] = useState<FinancialTableHeight>(initialFinancialTableHeight);
+  const [duplexOrder, setDuplexOrder] = useState<DuplexOrder>(initialDuplexOrder);
+  const [qrPayloadMode, setQrPayloadMode] = useState<QrPayloadMode>(initialQrPayloadMode);
+  const [includePageFooter, setIncludePageFooter] = useState<boolean>(initialIncludePageFooter);
+  const [printFontScale, setPrintFontScale] = useState<PrintFontScale>(initialPrintFontScale);
 
   // Status
   const [isPrinting, setIsPrinting] = useState<boolean>(false);
@@ -127,9 +173,22 @@ export default function InventoryCardPrintModal({
       setIsEconomical(initialColorMode === 'grayscale');
       setIncludeOfficialHeader(initialIncludeHeader);
       setIncludeQrCode(initialIncludeQr);
-      setIncludeStampBox(initialIncludeStamp);
       setIncludeSupervisorStamp(initialIncludeSupervisorStamp);
       setCopies(initialCopies);
+      setLineStyle(initialLineStyle);
+      setFinancialTableHeight(initialFinancialTableHeight);
+      setDuplexOrder(initialDuplexOrder);
+      setQrPayloadMode(initialQrPayloadMode);
+      setIncludePageFooter(initialIncludePageFooter);
+      setPrintFontScale(initialPrintFontScale);
+      setDidacticOverrides({
+        fichier: initialDidacticOverrides?.fichier || '',
+        section: initialDidacticOverrides?.section || '',
+        characteristics: initialDidacticOverrides?.characteristics || '',
+        accessories: initialDidacticOverrides?.accessories || '',
+        entryDate: initialDidacticOverrides?.entryDate || '',
+        affectation: initialDidacticOverrides?.affectation || '',
+      });
       if (initialItem && items.length > 0) {
         const found = items.findIndex(i => i.id === initialItem.id || i.serialNumber === initialItem.serialNumber);
         setSelectedIndex(found >= 0 ? found : 0);
@@ -141,15 +200,21 @@ export default function InventoryCardPrintModal({
     isOpen, 
     initialItem, 
     initialScope, 
-    initialMode, 
+    initialMode,
     initialPaperFormat, 
     initialPrintSides, 
     initialColorMode, 
     initialIncludeHeader, 
     initialIncludeQr, 
-    initialIncludeStamp, 
     initialIncludeSupervisorStamp, 
-    initialCopies, 
+    initialCopies,
+    initialLineStyle,
+    initialFinancialTableHeight,
+    initialDuplexOrder,
+    initialQrPayloadMode,
+    initialIncludePageFooter,
+    initialPrintFontScale,
+    initialDidacticOverrides,
     items.length
   ]);
 
@@ -165,7 +230,7 @@ export default function InventoryCardPrintModal({
         totalQuantity: 4,
         supplier: 'الديوان الوطني للمطبوعات المدرسية',
         price: '45000.00 دج',
-        location: 'مخبر العلوم الطبيعية - خزانة 02',
+        location: 'مخبر العلوم الفيزيائية والعلوم الطبيعية - خزانة 02',
         status: 'جيدة',
         notes: 'معدات بصرية كاملة الملحقات'
       };
@@ -186,70 +251,149 @@ export default function InventoryCardPrintModal({
 
   const isBlank = mode === 'blank';
 
+  const printMetrics = useMemo(() => calculatePrintMetrics({
+    itemCount: items.length,
+    paperFormat,
+    printSides,
+    printScope,
+    copies,
+    isBlank,
+  }), [items.length, paperFormat, printSides, printScope, copies, isBlank]);
+
+  const applySmartPreset = (preset: 'official_a5' | 'eco_dual' | 'front_audit' | 'blank_batch') => {
+    if (preset === 'official_a5') {
+      setMode('filled');
+      setPaperFormat('A5');
+      setPrintSides('both');
+      setColorMode('color');
+      setIsEconomical(false);
+      setIncludeOfficialHeader(true);
+      setIncludeQrCode(true);
+      setFinancialTableHeight('compact');
+      setCopies(1);
+    } else if (preset === 'eco_dual') {
+      setMode('filled');
+      setPaperFormat('A4_DUAL');
+      setPrintSides('both');
+      setColorMode('grayscale');
+      setIsEconomical(true);
+      setFinancialTableHeight('compact');
+      setDuplexOrder('front_then_back');
+    } else if (preset === 'front_audit') {
+      setMode('filled');
+      setPaperFormat('A4');
+      setPrintSides('front');
+      setColorMode('color');
+      setIsEconomical(false);
+      setIncludeQrCode(true);
+      setQrPayloadMode('full');
+      setIncludePageFooter(true);
+    } else if (preset === 'blank_batch') {
+      setMode('blank');
+      setPrintScope('single');
+      setPaperFormat('A5');
+      setPrintSides('both');
+      setLineStyle('dotted');
+      setFinancialTableHeight('compact');
+      setCopies(10);
+    }
+  };
+
+  // Build print payload honoring template & didactic overrides
+  const buildPrintPayload = useCallback(() => {
+    const mergeDidactic = (it: InventoryItemForPrint): InventoryItemForPrint => ({
+      ...it,
+      fichier: didacticOverrides.fichier.trim() || it.fichier,
+      section: didacticOverrides.section.trim() || it.section,
+      characteristics: didacticOverrides.characteristics.trim() || it.characteristics,
+      accessories: didacticOverrides.accessories.trim() || it.accessories,
+      entryDate: didacticOverrides.entryDate.trim() || it.entryDate,
+      affectation: didacticOverrides.affectation.trim() || it.affectation,
+    });
+
+    let targetItems: InventoryItemForPrint[] = [];
+    if (isBlank) {
+      targetItems = [{
+        id: 'blank',
+        serialNumber: '',
+        name: '',
+        foundationalInventory: '',
+        decennialReview: '',
+        totalQuantity: 0,
+        supplier: '',
+        price: '',
+        location: '',
+        status: '',
+        notes: '',
+        ...didacticOverrides,
+      }];
+    } else if (printScope === 'table' || printScope === 'all') {
+      targetItems = items.map(mergeDidactic);
+    } else {
+      targetItems = [mergeDidactic(currentItem)];
+    }
+
+    return {
+      items: targetItems,
+      paperFormat,
+      printSides,
+      printScope: isBlank ? ('single' as PrintScope) : printScope,
+      cardTemplate,
+      directorate: schoolInfo.directorate,
+      schoolName: schoolInfo.schoolName,
+      commune: schoolInfo.commune,
+      academicYear: schoolInfo.academicYear || '2025/2026',
+      includeOfficialHeader,
+      includeQrCode,
+      includeSupervisorStamp,
+      colorMode,
+      isEconomical: colorMode === 'grayscale' || isEconomical,
+      copies,
+      lineStyle,
+      financialTableHeight,
+      duplexOrder,
+      qrPayloadMode,
+      includePageFooter,
+      printFontScale,
+    };
+  }, [
+    isBlank,
+    printScope,
+    items,
+    currentItem,
+    paperFormat,
+    printSides,
+    schoolInfo,
+    includeOfficialHeader,
+    includeQrCode,
+    includeSupervisorStamp,
+    colorMode,
+    isEconomical,
+    copies,
+    lineStyle,
+    financialTableHeight,
+    duplexOrder,
+    qrPayloadMode,
+    includePageFooter,
+    printFontScale,
+    didacticOverrides,
+  ]);
+
   // Print Trigger Handler
   const handlePrint = useCallback(async () => {
     setIsPrinting(true);
     try {
-      let targetItems: InventoryItemForPrint[] = [];
-      if (isBlank) {
-        // Create blank template item
-        targetItems = [{
-          id: 'blank',
-          serialNumber: '',
-          name: '',
-          foundationalInventory: '',
-          decennialReview: '',
-          totalQuantity: 0,
-          supplier: '',
-          price: '',
-          location: '',
-          status: '',
-          notes: ''
-        }];
-      } else if (printScope === 'table' || printScope === 'all') {
-        targetItems = items;
-      } else {
-        targetItems = [currentItem];
-      }
-
-      await printInventoryCards({
-        items: targetItems,
-        paperFormat,
-        printSides,
-        printScope: isBlank ? 'single' : printScope,
-        directorate: schoolInfo.directorate,
-        schoolName: schoolInfo.schoolName,
-        commune: schoolInfo.commune,
-        academicYear: schoolInfo.academicYear || '2025/2026',
-        includeOfficialHeader,
-        includeQrCode,
-        includeStampBox,
-        includeSupervisorStamp,
-        colorMode,
-        isEconomical: colorMode === 'grayscale' || isEconomical,
-        copies
-      });
+      await printInventoryCards(buildPrintPayload());
     } catch (e) {
       console.error('Print cards error:', e);
     } finally {
       setIsPrinting(false);
     }
-  }, [
-    isBlank, 
-    printScope, 
-    items, 
-    currentItem, 
-    paperFormat, 
-    printSides, 
-    schoolInfo, 
-    includeOfficialHeader, 
-    includeQrCode, 
-    includeStampBox,
-    includeSupervisorStamp,
-    colorMode,
-    isEconomical,
-    copies
-  ]);
+  }, [buildPrintPayload]);
+
+  const handleDownloadHtml = useCallback(() => {
+    downloadInventoryCardsHtml(buildPrintPayload());
+  }, [buildPrintPayload]);
 
   // Global Ctrl+P keyboard shortcut
   useEffect(() => {
@@ -345,14 +489,11 @@ export default function InventoryCardPrintModal({
                 <Printer size={20} />
               </div>
               <div>
-                <h3 className="text-sm sm:text-base font-black text-primary leading-tight flex items-center gap-2">
-                  <span>معاينة وإعدادات طباعة بطاقات الجرد الرسمية</span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                    النموذج الوزاري المعتمد
-                  </span>
+                <h3 className="text-sm sm:text-base font-black text-primary leading-tight">
+                  معاينة وإعدادات طباعة بطاقات الجرد الرسمية
                 </h3>
-                <p className="text-[11px] text-on-surface/60 font-medium">
-                  {formattedSchool} • {schoolInfo.directorate} • {items.length} تجهيز مسجل
+                <p className="text-[11px] text-on-surface/60 font-medium tabular-nums">
+                  {formattedSchool} · {schoolInfo.directorate} · {items.length} تجهيز · {printMetrics.pagesCount} صفحة ({printMetrics.sheetsNeeded} ورقة)
                 </p>
               </div>
             </div>
@@ -438,12 +579,23 @@ export default function InventoryCardPrintModal({
                 <span className="hidden md:inline">تصدير Excel</span>
               </button>
 
+              {/* HTML Standalone Printable Download */}
+              <button
+                type="button"
+                onClick={handleDownloadHtml}
+                className="px-3 py-2 rounded-xl text-xs font-black bg-surface text-primary border border-primary/25 hover:bg-primary/5 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                title="تنزيل ملف HTML جاهز للطباعة (A4 / A5)"
+              >
+                <FileText size={14} />
+                <span className="hidden md:inline">تصدير HTML</span>
+              </button>
+
               {/* PDF Download / Save Button */}
               <button
                 type="button"
                 onClick={handlePrint}
                 disabled={isPrinting}
-                className="px-3 py-2 rounded-xl text-xs font-black bg-surface text-rose-700 dark:text-rose-400 border border-rose-300/40 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                className="px-3 py-2 rounded-xl text-xs font-black bg-surface text-rose-700 dark:text-rose-400 border border-rose-300/40 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                 title="حفظ أو تحميل كملف PDF (عبر نافذة الطباعة الرسمية)"
               >
                 <Download size={14} />
@@ -508,6 +660,119 @@ export default function InventoryCardPrintModal({
                   className="bg-surface-container-low border-e border-outline/10 flex flex-col shrink-0 overflow-y-auto no-scrollbar z-10"
                 >
                   <div className="p-4 space-y-5 text-right">
+
+                    {/* Smart Print Presets */}
+                    <div className="p-3 bg-surface rounded-2xl border border-outline/15 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-black text-primary flex items-center gap-1.5">
+                          <Sparkles size={13} />
+                          <span>أوضاع طباعة ذكية سريعة</span>
+                        </span>
+                        <span className="text-[10px] font-mono font-bold text-on-surface/60 tabular-nums">
+                          {printMetrics.pagesCount} ص / {printMetrics.sheetsNeeded} ورقة
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => applySmartPreset('official_a5')}
+                          className="py-1.5 px-2 rounded-lg text-[10.5px] font-black bg-surface-container-low hover:bg-primary/10 hover:text-primary border border-outline/10 transition-colors cursor-pointer text-start whitespace-nowrap truncate"
+                        >
+                          A5 رسمي (الوجهان)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applySmartPreset('eco_dual')}
+                          className="py-1.5 px-2 rounded-lg text-[10.5px] font-black bg-surface-container-low hover:bg-primary/10 hover:text-primary border border-outline/10 transition-colors cursor-pointer text-start whitespace-nowrap truncate"
+                        >
+                          A4 مزدوج اقتصادي
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applySmartPreset('front_audit')}
+                          className="py-1.5 px-2 rounded-lg text-[10.5px] font-black bg-surface-container-low hover:bg-primary/10 hover:text-primary border border-outline/10 transition-colors cursor-pointer text-start whitespace-nowrap truncate"
+                        >
+                          مراجعة أمامية + QR شامل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applySmartPreset('blank_batch')}
+                          className="py-1.5 px-2 rounded-lg text-[10.5px] font-black bg-surface-container-low hover:bg-amber-500/15 hover:text-amber-800 border border-outline/10 transition-colors cursor-pointer text-start whitespace-nowrap truncate"
+                        >
+                          10 استمارات فارغة
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Optional Quick Fields for Bilingual Didactic Card */}
+                    {printScope !== 'table' && (
+                      <div className="p-3 bg-surface rounded-2xl border border-primary/15 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-black text-primary">
+                            تخصيص حقول البطاقة (اختياري)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const suggested = getItemCategoryBilingual(currentItem.name) || 'وسائل تعليمية / Matériel didactique';
+                              setDidacticOverrides(prev => ({
+                                ...prev,
+                                fichier: prev.fichier || suggested,
+                                section: prev.section || 'مخبر العلوم / Labo Sciences',
+                                affectation: prev.affectation || currentItem.location || 'مخبر الوسائل التعليمية',
+                              }));
+                            }}
+                            className="text-[10px] font-black text-primary hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            اقتراح تلقائي
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            placeholder="الفهرس / Fichier"
+                            value={didacticOverrides.fichier}
+                            onChange={(e) => setDidacticOverrides(prev => ({ ...prev, fichier: e.target.value }))}
+                            className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface-container-low text-[11px] font-bold outline-none focus:border-primary"
+                          />
+                          <input
+                            type="text"
+                            placeholder="الفرع / Section"
+                            value={didacticOverrides.section}
+                            onChange={(e) => setDidacticOverrides(prev => ({ ...prev, section: e.target.value }))}
+                            className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface-container-low text-[11px] font-bold outline-none focus:border-primary"
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="تاريخ الدخول / Date d'entrée"
+                          value={didacticOverrides.entryDate}
+                          onChange={(e) => setDidacticOverrides(prev => ({ ...prev, entryDate: e.target.value }))}
+                          className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface-container-low text-[11px] font-bold outline-none focus:border-primary"
+                        />
+                        <input
+                          type="text"
+                          placeholder="الخصائص / Caractéristiques"
+                          value={didacticOverrides.characteristics}
+                          onChange={(e) => setDidacticOverrides(prev => ({ ...prev, characteristics: e.target.value }))}
+                          className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface-container-low text-[11px] font-bold outline-none focus:border-primary"
+                        />
+                        <input
+                          type="text"
+                          placeholder="اللواحق / Accessoires Éventuels"
+                          value={didacticOverrides.accessories}
+                          onChange={(e) => setDidacticOverrides(prev => ({ ...prev, accessories: e.target.value }))}
+                          className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface-container-low text-[11px] font-bold outline-none focus:border-primary"
+                        />
+                        <input
+                          type="text"
+                          placeholder="التخصيص / Affectation"
+                          value={didacticOverrides.affectation}
+                          onChange={(e) => setDidacticOverrides(prev => ({ ...prev, affectation: e.target.value }))}
+                          className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface-container-low text-[11px] font-bold outline-none focus:border-primary"
+                        />
+                      </div>
+                    )}
                     
                     {/* Item Navigation Selector (if single card) */}
                     {printScope === 'single' && !isBlank && (
@@ -664,44 +929,37 @@ export default function InventoryCardPrintModal({
                         4. خيارات المظهر والتوثيق الرسمي:
                       </span>
 
-                      {/* Header Toggle */}
-                      <label className="flex items-center justify-between p-2.5 rounded-xl bg-surface border border-outline/10 cursor-pointer text-xs font-bold text-on-surface/80 hover:bg-surface-container-low transition-colors">
-                        <span>إدراج الترويسة الرسمية للجمهورية</span>
-                        <input
-                          type="checkbox"
-                          checked={includeOfficialHeader}
-                          onChange={(e) => setIncludeOfficialHeader(e.target.checked)}
-                          className="rounded text-primary focus:ring-primary h-4 w-4"
-                        />
-                      </label>
+                      {/* Header Toggle (Card templates only) */}
+                      {printScope !== 'table' && (
+                        <label className="flex items-center justify-between p-2.5 rounded-xl bg-surface border border-outline/10 cursor-pointer text-xs font-bold text-on-surface/80 hover:bg-surface-container-low transition-colors">
+                          <span>إدراج الترويسة الرسمية للجمهورية</span>
+                          <input
+                            type="checkbox"
+                            checked={includeOfficialHeader}
+                            onChange={(e) => setIncludeOfficialHeader(e.target.checked)}
+                            className="rounded text-primary focus:ring-primary h-4 w-4"
+                          />
+                        </label>
+                      )}
 
-                      {/* QR Code Toggle */}
-                      <label className="flex items-center justify-between p-2.5 rounded-xl bg-surface border border-outline/10 cursor-pointer text-xs font-bold text-on-surface/80 hover:bg-surface-container-low transition-colors">
-                        <span className="flex items-center gap-1.5">
-                          <QrCode size={14} className="text-primary" />
-                          <span>رمز الاستجابة السريعة (QR Code)</span>
-                        </span>
-                        <input
-                          type="checkbox"
-                          checked={includeQrCode}
-                          onChange={(e) => setIncludeQrCode(e.target.checked)}
-                          className="rounded text-primary focus:ring-primary h-4 w-4"
-                        />
-                      </label>
+                      {/* QR Code Toggle (Card templates only) */}
+                      {printScope !== 'table' && (
+                        <label className="flex items-center justify-between p-2.5 rounded-xl bg-surface border border-outline/10 cursor-pointer text-xs font-bold text-on-surface/80 hover:bg-surface-container-low transition-colors">
+                          <span className="flex items-center gap-1.5">
+                            <QrCode size={14} className="text-primary" />
+                            <span>رمز QR في خانة ختم المؤسسة</span>
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={includeQrCode}
+                            onChange={(e) => setIncludeQrCode(e.target.checked)}
+                            className="rounded text-primary focus:ring-primary h-4 w-4"
+                          />
+                        </label>
+                      )}
 
-                      {/* Stamp box toggle */}
-                      <label className="flex items-center justify-between p-2.5 rounded-xl bg-surface border border-outline/10 cursor-pointer text-xs font-bold text-on-surface/80 hover:bg-surface-container-low transition-colors">
-                        <span>خانة تأشيرة المقتصد والمدير</span>
-                        <input
-                          type="checkbox"
-                          checked={includeStampBox}
-                          onChange={(e) => setIncludeStampBox(e.target.checked)}
-                          className="rounded text-primary focus:ring-primary h-4 w-4"
-                        />
-                      </label>
-
-                      {/* Nazir Stamp toggle */}
-                      {includeStampBox && (
+                      {/* Nazir Stamp toggle (Registry Table) */}
+                      {printScope === 'table' && (
                         <label className="flex items-center justify-between p-2.5 rounded-xl bg-surface border border-primary/20 cursor-pointer text-xs font-bold text-primary hover:bg-primary/5 transition-colors">
                           <span>تضمين خانة الناظر (التوقيع والختم)</span>
                           <input
@@ -711,6 +969,132 @@ export default function InventoryCardPrintModal({
                             className="rounded text-primary focus:ring-primary h-4 w-4"
                           />
                         </label>
+                      )}
+
+                      {/* Financial Table Height (Bilingual Didactic Card) */}
+                      {printScope !== 'table' && (
+                        <div className="p-2.5 rounded-xl bg-surface border border-outline/10 space-y-1.5">
+                          <span className="text-[11px] font-black text-on-surface/80 block">
+                            ارتفاع جدول القيد المالي (5 صفوف):
+                          </span>
+                          <div className="grid grid-cols-3 gap-1">
+                            {[
+                              { id: 'compact', label: 'منخفض' },
+                              { id: 'standard', label: 'قياسي' },
+                              { id: 'expanded', label: 'موسع' }
+                            ].map(h => (
+                              <button
+                                key={h.id}
+                                type="button"
+                                onClick={() => setFinancialTableHeight(h.id as FinancialTableHeight)}
+                                className={`py-1.5 px-1 rounded-lg text-[10.5px] font-black border transition-all cursor-pointer text-center ${
+                                  financialTableHeight === h.id
+                                    ? 'bg-primary text-white border-primary shadow-xs'
+                                    : 'bg-surface border-outline/15 text-on-surface/70 hover:bg-surface-container'
+                                }`}
+                              >
+                                {h.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Smart Duplex Ordering (for manual 2-sided printing) */}
+                      {printScope !== 'table' && printSides === 'both' && (
+                        <div className="p-2.5 rounded-xl bg-surface border border-outline/10 space-y-1.5">
+                          <span className="text-[11px] font-black text-on-surface/80 block">
+                            ترتيب الوجهين (للطابعات الآلية أو اليدوية):
+                          </span>
+                          <div className="grid grid-cols-2 gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setDuplexOrder('interleaved')}
+                              className={`py-1.5 px-1.5 rounded-lg text-[10px] font-black border transition-all cursor-pointer text-center ${
+                                duplexOrder === 'interleaved'
+                                  ? 'bg-primary text-white border-primary shadow-xs'
+                                  : 'bg-surface border-outline/15 text-on-surface/70 hover:bg-surface-container'
+                              }`}
+                            >
+                              متسلسل (أمام / خلف)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDuplexOrder('front_then_back')}
+                              className={`py-1.5 px-1.5 rounded-lg text-[10px] font-black border transition-all cursor-pointer text-center ${
+                                duplexOrder === 'front_then_back'
+                                  ? 'bg-primary text-white border-primary shadow-xs'
+                                  : 'bg-surface border-outline/15 text-on-surface/70 hover:bg-surface-container'
+                              }`}
+                              title="يطبع جميع الأوجه الأمامية أولاً ثم الخلفية لتسهيل قلب الورق يدوياً"
+                            >
+                              يدوي (الأمام ثم الخلف)
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* QR Detail Mode + Font Scale + Footer */}
+                      {printScope !== 'table' && (
+                        <div className="p-2.5 rounded-xl bg-surface border border-outline/10 space-y-2">
+                          {includeQrCode && (
+                            <div className="space-y-1">
+                              <span className="text-[11px] font-black text-on-surface/80 block">بيانات رمز QR:</span>
+                              <div className="grid grid-cols-2 gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setQrPayloadMode('short')}
+                                  className={`py-1 px-1.5 rounded-lg text-[10px] font-black border transition-all cursor-pointer ${
+                                    qrPayloadMode === 'short' ? 'bg-primary text-white border-primary' : 'bg-surface border-outline/15 text-on-surface/70'
+                                  }`}
+                                >
+                                  مختصر (الرقم + الاسم)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setQrPayloadMode('full')}
+                                  className={`py-1 px-1.5 rounded-lg text-[10px] font-black border transition-all cursor-pointer ${
+                                    qrPayloadMode === 'full' ? 'bg-primary text-white border-primary' : 'bg-surface border-outline/15 text-on-surface/70'
+                                  }`}
+                                >
+                                  بطاقة شاملة (الموقع + السعر)
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="space-y-1">
+                            <span className="text-[11px] font-black text-on-surface/80 block">حجم خط البطاقة:</span>
+                            <div className="grid grid-cols-3 gap-1">
+                              {[
+                                { id: 'compact', label: 'مضغوط' },
+                                { id: 'normal', label: 'قياسي' },
+                                { id: 'large', label: 'واضح +' }
+                              ].map(fs => (
+                                <button
+                                  key={fs.id}
+                                  type="button"
+                                  onClick={() => setPrintFontScale(fs.id as PrintFontScale)}
+                                  className={`py-1 px-1 rounded-lg text-[10px] font-black border transition-all cursor-pointer ${
+                                    printFontScale === fs.id ? 'bg-primary text-white border-primary' : 'bg-surface border-outline/15 text-on-surface/70'
+                                  }`}
+                                >
+                                  {fs.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <label className="flex items-center justify-between pt-1 border-t border-outline/10 cursor-pointer text-[11px] font-bold text-on-surface/80">
+                            <span>ترقيم الصفحات وتاريخ الطباعة أسفل الورقة</span>
+                            <input
+                              type="checkbox"
+                              checked={includePageFooter}
+                              onChange={(e) => setIncludePageFooter(e.target.checked)}
+                              className="rounded text-primary focus:ring-primary h-4 w-4"
+                            />
+                          </label>
+                        </div>
                       )}
 
                       {/* Color Mode Selector */}
@@ -849,18 +1233,15 @@ export default function InventoryCardPrintModal({
                   </div>
                 )}
 
-                {/* Card Scope Badge */}
-                <div className="text-xs font-bold text-on-surface/70 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>
-                    {printScope === 'table'
-                      ? 'معاينة السجل كجدول'
-                      : printScope === 'all'
-                        ? `معاينة البطاقة ${selectedIndex + 1} من ${items.length}`
-                        : isBlank
-                          ? 'استمارة بطاقة جرد فارغة'
-                          : `بطاقة رقم: ${currentItem.serialNumber}`}
-                  </span>
+                {/* Card Scope Label */}
+                <div className="text-xs font-bold text-on-surface/75 tabular-nums">
+                  {printScope === 'table'
+                    ? `معاينة السجل كجدول · ${printMetrics.pagesCount} صفحة`
+                    : printScope === 'all'
+                      ? `البطاقة ${selectedIndex + 1} من ${items.length} · ${printMetrics.sheetsNeeded} ورقة`
+                      : isBlank
+                        ? `استمارة فارغة · ${copies} نسخة`
+                        : `بطاقة رقم: ${currentItem.serialNumber}`}
                 </div>
 
                 {/* Zoom Controls */}
@@ -901,6 +1282,7 @@ export default function InventoryCardPrintModal({
                 style={{
                   transform: `scale(${zoom / 100})`,
                   width: simDim.w,
+                  height: printScope === 'table' ? 'auto' : simDim.h,
                   minHeight: simDim.h,
                   backgroundColor: '#ffffff',
                   color: '#000000',
@@ -913,13 +1295,14 @@ export default function InventoryCardPrintModal({
                 {printScope === 'table' ? (
                   <div className="p-6 text-right font-sans text-black" dir="rtl">
                     {/* Header */}
-                    <div className="border-b-2 border-black pb-3 mb-4 flex justify-between items-start">
-                      <div>
+                    <div className="border-b-2 border-black pb-3 mb-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4">
+                      <div className="text-right">
                         <div className="font-bold text-xs">{schoolInfo.directorate}</div>
                         <div className="font-bold text-xs">{formattedSchool}</div>
+                        <div className="font-bold text-[10px] text-gray-700">مخبر الوسائل التعليمية والعلوم</div>
                       </div>
                       <div className="text-center">
-                        <div className="font-black text-sm">الجمهورية الجزائرية الديمقراطية الشعبية</div>
+                        <div className="font-black text-sm whitespace-nowrap">الجمهورية الجزائرية الديمقراطية الشعبية</div>
                         <div className="font-bold text-xs">وزارة التربية الوطنية</div>
                         <h2 className="text-base font-black mt-2 underline">سجل بطاقات الجرد العام للوسائل والتجهيزات</h2>
                       </div>
@@ -967,215 +1350,336 @@ export default function InventoryCardPrintModal({
                     )}
                   </div>
                 ) : (
-                  /* ── Scope B: INDIVIDUAL / BATCH INVENTORY CARD ────────── */
-                  <div className="p-4 sm:p-5 flex flex-col justify-between h-full font-sans text-black" dir="rtl" style={{ minHeight: simDim.h }}>
-                    
+                  /* ── Scope B: BILINGUAL DIDACTIC INVENTORY CARD (عربي / فرنسي) ── */
+                  <div className="p-4 sm:p-5 flex flex-col h-full font-sans text-black" dir="rtl" style={{ height: simDim.h }}>
                     {activeSide === 'front' ? (
-                      /* ── CARD FRONT (الوجه الأمامي) ─────────────────────── */
-                      <div className="flex-1 flex flex-col justify-between">
-                        <div>
-                          {/* Official Republic Header */}
+                      <div className="flex-1 min-h-0 flex flex-col gap-1.5">
+                        <div className="flex-1 min-h-0 flex flex-col">
                           {includeOfficialHeader && (
-                            <div className="border-b border-black pb-2 mb-2 flex items-start justify-between">
-                              <div className="text-[7pt] leading-tight font-bold text-right">
-                                <div>{schoolInfo.directorate}</div>
-                                <div>{formattedSchool}</div>
-                              </div>
-                              <div className="text-center flex-1">
-                                <div className="text-[8pt] font-black tracking-tight">الجمهورية الجزائرية الديمقراطية الشعبية</div>
-                                <div className="text-[7pt] font-bold">وزارة التربية الوطنية</div>
-                              </div>
-                              <div className="text-[7pt] font-bold text-left">
-                                <div>السنة: {schoolInfo.academicYear || '2025/2026'}</div>
-                              </div>
+                            <div className="border-b-2 border-[#2b3d22] pb-1 mb-1.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-[6.6pt] font-bold shrink-0">
+                              <div className="text-right truncate">{schoolInfo.directorate} — {formattedSchool}</div>
+                              <div className="text-center font-black text-[#2b3d22] whitespace-nowrap">الجمهورية الجزائرية الديمقراطية الشعبية · وزارة التربية الوطنية</div>
+                              <div className="text-left truncate">مخبر الوسائل التعليمية والعلوم</div>
                             </div>
                           )}
 
-                          {/* Card Title Banner with QR Code */}
-                          <div className="border-2 border-black p-1.5 mb-2 flex items-center justify-between bg-gray-50">
-                            <div className="flex items-center gap-2">
-                              <div className="w-8 h-8 rounded border border-black flex items-center justify-center p-0.5 bg-white">
-                                <img src={logo} alt="Logo" className="max-w-full max-h-full object-contain" />
+                          <div className="border border-black bg-[#f4f6f2] px-2.5 py-1 mb-1.5 flex items-center justify-between shrink-0">
+                            <div className="text-[9.5pt] font-black">بطاقة جرد الوسائل التعليمية</div>
+                            <div className="text-[7.5pt] font-extrabold tracking-wide text-gray-800" dir="ltr">FICHE D'INVENTAIRE</div>
+                          </div>
+
+                          {/* أ. الترويسة العلوية — En-tête supérieur */}
+                          <div className={`border border-black px-2.5 mb-1.5 text-[7.5pt] font-bold bg-white shrink-0 ${paperFormat === 'A4' ? 'py-2.5 space-y-2' : 'py-2 space-y-1.5'}`}>
+                            <div className="flex items-baseline gap-2">
+                              <span className="whitespace-nowrap font-extrabold">الجرد التأسيسي لسنة / Inventaire Constitutif de :</span>
+                              <span className={`flex-1 border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-600 text-center font-mono font-black`}>
+                                {isBlank ? '' : (currentItem.foundationalInventory || '')}
+                              </span>
+                            </div>
+                            <div className="flex items-baseline gap-2">
+                              <span className="whitespace-nowrap font-extrabold">المراجعة العشرية لسنة / Réception Décennale :</span>
+                              <span className={`flex-1 border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-600 text-center font-mono font-black`}>
+                                {isBlank ? '' : (currentItem.decennialReview || '')}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* ب. شريط الترقيم والختم — Identification et Cachet */}
+                          <div className="grid grid-cols-4 border border-black text-center mb-1.5 divide-x divide-x-reverse divide-black shrink-0">
+                            <div>
+                              <div className="bg-[#eef1ec] border-b border-black py-1 px-1 text-[6.5pt] font-extrabold leading-tight">
+                                <div>الفهرس</div>
+                                <div className="text-[5.8pt] font-bold text-gray-700" dir="ltr">Fichier</div>
                               </div>
-                              <div>
-                                <h1 className="text-[10pt] font-black leading-none m-0">بطاقة جرد الوسائل التعليمية</h1>
-                                <span className="text-[6.5pt] font-bold text-gray-600 block mt-0.5">FICHE D'INVENTAIRE DU MATÉRIEL DIDACTIQUE</span>
+                              <div className={`${paperFormat === 'A4' ? 'min-h-[68px]' : 'min-h-[48px]'} flex items-center justify-center p-1.5 text-[7.5pt] font-black`}>
+                                {isBlank ? <span className="text-gray-400">............</span> : (didacticOverrides.fichier.trim() || currentItem.fichier || 'وسائل تعليمية / Matériel didactique')}
                               </div>
                             </div>
-
-                            <div className="flex items-center gap-3">
-                              <div className="border border-black px-2 py-0.5 bg-white text-center">
-                                <span className="text-[6.5pt] font-bold block text-gray-500">رقم الجرد العام:</span>
-                                <span className="text-[9pt] font-black font-mono">
-                                  {isBlank ? '....................' : currentItem.serialNumber}
-                                </span>
+                            <div>
+                              <div className="bg-[#eef1ec] border-b border-black py-1 px-1 text-[6.5pt] font-extrabold leading-tight">
+                                <div>الفرع</div>
+                                <div className="text-[5.8pt] font-bold text-gray-700" dir="ltr">Section</div>
                               </div>
-                              {includeQrCode && !isBlank && (
-                                <div className="border border-black p-0.5 bg-white">
-                                  <QRCodeSVG 
-                                    value={`INV:${currentItem.serialNumber}|${currentItem.name}|${schoolInfo.schoolName}`}
-                                    size={30}
+                              <div className={`${paperFormat === 'A4' ? 'min-h-[68px]' : 'min-h-[48px]'} flex items-center justify-center p-1.5 text-[7.5pt] font-black`}>
+                                {isBlank ? <span className="text-gray-400">............</span> : (didacticOverrides.section.trim() || currentItem.section || 'مخبر العلوم / Labo Sciences')}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="bg-[#eef1ec] border-b border-black py-1 px-1 text-[6.5pt] font-extrabold leading-tight">
+                                <div>رقم الجرد</div>
+                                <div className="text-[5.8pt] font-bold text-gray-700" dir="ltr">N° d'inventaire</div>
+                              </div>
+                              <div className={`${paperFormat === 'A4' ? 'min-h-[68px]' : 'min-h-[48px]'} flex items-center justify-center p-1.5 text-[9.5pt] font-black font-mono tabular-nums`}>
+                                {isBlank ? <span className="text-gray-400">............</span> : currentItem.serialNumber}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="bg-[#eef1ec] border-b border-black py-1 px-1 text-[6.5pt] font-extrabold leading-tight">
+                                <div>ختم المؤسسة</div>
+                                <div className="text-[5.8pt] font-bold text-gray-700" dir="ltr">Cachet de l'établissement</div>
+                              </div>
+                              <div className={`${paperFormat === 'A4' ? 'min-h-[68px]' : 'min-h-[48px]'} flex items-center justify-center p-1.5`}>
+                                {includeQrCode && !isBlank ? (
+                                  <QRCodeSVG
+                                    value={`DZ-EDU-DIDACTIC:${currentItem.serialNumber}:${currentItem.name}`}
+                                    size={paperFormat === 'A4' ? 42 : 34}
                                     level="M"
                                   />
+                                ) : (
+                                  <span className="text-[6pt] text-gray-400">الختم الرسمي / Cachet</span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* ج. التعيين — DÉSIGNATION */}
+                          <div className="border border-black mb-1.5 bg-white flex-[0.9] min-h-0 flex flex-col">
+                            <div className="bg-[#eef1ec] border-b border-black px-2 py-1 flex items-center justify-between text-[7pt] font-black shrink-0">
+                              <span>التعيين / DÉSIGNATION</span>
+                              <span className="text-[6pt] font-bold text-gray-700">(أحرف طباعية كبيرة / Lettres Capitales d'Imprimerie)</span>
+                            </div>
+                            <div className={`p-2.5 flex-1 ${paperFormat === 'A4' ? 'min-h-[80px]' : 'min-h-[54px]'} flex flex-col justify-center`}>
+                              {!isBlank ? (
+                                <div className="text-[9.5pt] font-black uppercase tracking-wide">{currentItem.name}</div>
+                              ) : (
+                                <div className="space-y-3 pt-1">
+                                  <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-3`} />
+                                  <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-3`} />
+                                  <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-3`} />
                                 </div>
                               )}
                             </div>
                           </div>
 
-                          {/* Designation & Item Info Grid */}
-                          <div className="border border-black mb-2 text-[7.5pt]">
-                            <div className="grid grid-cols-12 border-b border-black">
-                              <div className="col-span-3 bg-gray-100 p-1 font-black border-l border-black">تعيين الشيء (Désignation):</div>
-                              <div className="col-span-9 p-1 font-black text-[8.5pt]">
-                                {isBlank ? '....................................................................................................' : currentItem.name}
-                              </div>
+                          {/* د. الخصائص — CARACTÉRISTIQUES */}
+                          <div className="border border-black mb-1.5 bg-white flex-[1.3] min-h-0 flex flex-col">
+                            <div className="bg-[#eef1ec] border-b border-black px-2 py-1 flex items-center justify-between text-[7pt] font-black shrink-0">
+                              <span>الخصائص / CARACTÉRISTIQUES</span>
+                              <span className="text-[6pt] font-bold text-gray-700">Spécifications techniques</span>
                             </div>
-                            <div className="grid grid-cols-12 border-b border-black">
-                              <div className="col-span-3 bg-gray-100 p-1 font-bold border-l border-black">المصدر / الممون (Fournisseur):</div>
-                              <div className="col-span-4 p-1 font-bold border-l border-black">
-                                {isBlank ? '....................................' : currentItem.supplier || 'وزارة التربية الوطنية'}
-                              </div>
-                              <div className="col-span-2 bg-gray-100 p-1 font-bold border-l border-black text-center">الكمية الإجمالية:</div>
-                              <div className="col-span-3 p-1 font-black text-center font-mono">
-                                {isBlank ? '..........' : currentItem.totalQuantity}
-                              </div>
-                            </div>
-                            <div className="grid grid-cols-12">
-                              <div className="col-span-3 bg-gray-100 p-1 font-bold border-l border-black">الجرد التأسيسي:</div>
-                              <div className="col-span-3 p-1 font-bold border-l border-black">
-                                {isBlank ? '................' : currentItem.foundationalInventory || '---'}
-                              </div>
-                              <div className="col-span-3 bg-gray-100 p-1 font-bold border-l border-black">المراجعة العشرية:</div>
-                              <div className="col-span-3 p-1 font-bold">
-                                {isBlank ? '................' : currentItem.decennialReview || '---'}
-                              </div>
+                            <div className={`p-2.5 flex-1 ${paperFormat === 'A4' ? 'min-h-[104px]' : 'min-h-[68px]'} flex flex-col justify-center`}>
+                              {!isBlank && (didacticOverrides.characteristics.trim() || currentItem.characteristics || currentItem.notes) ? (
+                                <div className="text-[7.5pt] font-semibold leading-relaxed">
+                                  {didacticOverrides.characteristics.trim() || currentItem.characteristics || currentItem.notes}
+                                </div>
+                              ) : (
+                                <div className="space-y-3 pt-1">
+                                  <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-3`} />
+                                  <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-3`} />
+                                  <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-3`} />
+                                  {paperFormat === 'A4' && <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-3`} />}
+                                </div>
+                              )}
                             </div>
                           </div>
 
-                          {/* Movements & Flow Table */}
-                          <div>
-                            <div className="bg-gray-100 border border-black px-2 py-0.5 font-black text-[7.5pt] mb-1">
-                              جدول حركات وتداول الشيء في المخابر والحصص التطبيقية:
+                          {/* هـ. اللواحق وتاريخ الدخول — Accessoires Éventuels & Date d'entrée */}
+                          <div className="grid grid-cols-12 border border-black bg-white flex-[0.95] min-h-0">
+                            <div className="col-span-4 border-l border-black flex flex-col min-h-0">
+                              <div className="bg-[#eef1ec] border-b border-black py-1 px-1.5 text-center text-[6.5pt] font-extrabold leading-tight shrink-0">
+                                <div>تاريخ الدخول</div>
+                                <div className="text-[5.8pt] font-bold text-gray-700" dir="ltr">Date d'entrée</div>
+                              </div>
+                              <div className={`flex-1 flex items-center justify-center p-2.5 font-mono font-bold text-[7.5pt] ${paperFormat === 'A4' ? 'min-h-[78px]' : 'min-h-[54px]'}`}>
+                                {!isBlank && (didacticOverrides.entryDate.trim() || currentItem.entryDate || currentItem.foundationalInventory)
+                                  ? (didacticOverrides.entryDate.trim() || currentItem.entryDate || currentItem.foundationalInventory)
+                                  : <div className={`w-full border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-3`} />}
+                              </div>
                             </div>
-                            <table className="w-full border-collapse border border-black text-[7pt] text-center">
-                              <thead>
-                                <tr className="bg-gray-50 font-bold border-b border-black">
-                                  <th className="border border-black p-1 w-16" rowSpan={2}>التاريخ</th>
-                                  <th className="border border-black p-0.5" colSpan={2}>الكمية</th>
-                                  <th className="border border-black p-1 w-12" rowSpan={2}>الرصيد</th>
-                                  <th className="border border-black p-1" rowSpan={2}>الأستاذ / المستلم</th>
-                                  <th className="border border-black p-1 w-20" rowSpan={2}>التأشيرة</th>
-                                </tr>
-                                <tr className="bg-gray-50 font-bold border-b border-black">
-                                  <th className="border border-black p-0.5 w-10">دخول</th>
-                                  <th className="border border-black p-0.5 w-10">خروج</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {[...Array(paperFormat === 'A4' ? 8 : 5)].map((_, i) => (
-                                  <tr key={i} className="border-b border-black h-5">
-                                    <td className="border border-black"></td>
-                                    <td className="border border-black"></td>
-                                    <td className="border border-black"></td>
-                                    <td className="border border-black"></td>
-                                    <td className="border border-black"></td>
-                                    <td className="border border-black"></td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
+                            <div className="col-span-8 flex flex-col min-h-0">
+                              <div className="bg-[#eef1ec] border-b border-black py-1 px-1.5 text-center text-[6.5pt] font-extrabold leading-tight shrink-0">
+                                <div>اللواحق</div>
+                                <div className="text-[5.8pt] font-bold text-gray-700" dir="ltr">Accessoires Éventuels</div>
+                              </div>
+                              <div className={`p-2.5 flex-1 ${paperFormat === 'A4' ? 'min-h-[78px]' : 'min-h-[54px]'} flex flex-col justify-center`}>
+                                {!isBlank && (didacticOverrides.accessories.trim() || currentItem.accessories) ? (
+                                  <div className="text-[7.5pt] font-semibold leading-relaxed">
+                                    {didacticOverrides.accessories.trim() || currentItem.accessories}
+                                  </div>
+                                ) : (
+                                  <div className="space-y-3 pt-1">
+                                    <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-3`} />
+                                    <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-3`} />
+                                    <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-3`} />
+                                  </div>
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </div>
 
-                        {/* Front Stamps Area */}
-                        {includeStampBox && (
-                          <div className={`grid ${includeSupervisorStamp ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-center text-[6.5pt] font-bold border-t border-black pt-1.5 mt-2`}>
-                            <div className="border border-black/40 p-1 rounded-sm bg-gray-50/50">
-                              <span>تأشيرة وختم المقتصد:</span>
-                              <div className="h-6"></div>
-                            </div>
-                            {includeSupervisorStamp && (
-                              <div className="border border-black/40 p-1 rounded-sm bg-gray-50/50">
-                                <span>الناظر (التوقيع والختم):</span>
-                                <div className="h-6"></div>
-                              </div>
-                            )}
-                            <div className="border border-black/40 p-1 rounded-sm bg-gray-50/50">
-                              <span>تأشيرة وختم رئيس المؤسسة:</span>
-                              <div className="h-6"></div>
-                            </div>
+                        {/* و. جدول القيد المالي والتخصيص — Suivi Financier et Affectation (5 rows, compact height) */}
+                        <div className="shrink-0">
+                          <table className="w-full border-collapse border border-black text-[6.5pt] text-center table-fixed">
+                            <thead>
+                              <tr className="bg-[#eef1ec] font-extrabold border-b border-black">
+                                <th className="border border-black p-1 w-[15%]">
+                                  <div>تاريخ الدخول</div>
+                                  <div className="text-[5.5pt] font-bold text-gray-700" dir="ltr">Date d'entrée</div>
+                                </th>
+                                <th className="border border-black p-1 w-[9%]">
+                                  <div>الكمية</div>
+                                  <div className="text-[5.5pt] font-bold text-gray-700" dir="ltr">Qté</div>
+                                </th>
+                                <th className="border border-black p-1 w-[15%]">
+                                  <div>سعر الوحدة</div>
+                                  <div className="text-[5.5pt] font-bold text-gray-700" dir="ltr">Prix Unitaire (P.U.)</div>
+                                </th>
+                                <th className="border border-black p-1 w-[16%]">
+                                  <div>المبلغ</div>
+                                  <div className="text-[5.5pt] font-bold text-gray-700" dir="ltr">Montant</div>
+                                </th>
+                                <th className="border border-black p-1 w-[23%]">
+                                  <div>الممون</div>
+                                  <div className="text-[5.5pt] font-bold text-gray-700" dir="ltr">Fournisseur</div>
+                                </th>
+                                <th className="border border-black p-1 w-[22%]">
+                                  <div>التخصيص</div>
+                                  <div className="text-[5.5pt] font-bold text-gray-700" dir="ltr">Affectation</div>
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {(() => {
+                                const rowHeightClass =
+                                  financialTableHeight === 'expanded'
+                                    ? (paperFormat === 'A4' ? 'h-[52px]' : 'h-[38px]')
+                                    : financialTableHeight === 'standard'
+                                      ? (paperFormat === 'A4' ? 'h-[40px]' : 'h-[30px]')
+                                      : (paperFormat === 'A4' ? 'h-[30px]' : 'h-[23px]');
+                                return (
+                                  <>
+                                    {!isBlank && (
+                                      <tr className={`${rowHeightClass} border-b border-black font-bold tabular-nums leading-tight`}>
+                                        <td className="border border-black px-1 py-0.5 align-middle">{didacticOverrides.entryDate.trim() || currentItem.entryDate || currentItem.foundationalInventory || '—'}</td>
+                                        <td className="border border-black px-1 py-0.5 align-middle font-black">{currentItem.totalQuantity}</td>
+                                        <td className="border border-black px-1 py-0.5 align-middle">{currentItem.price ? `${currentItem.price} دج` : '—'}</td>
+                                        <td className="border border-black px-1 py-0.5 align-middle font-black">
+                                          {(() => {
+                                            const n = currentItem.price ? Number(String(currentItem.price).replace(/[^\d.]/g, '')) : NaN;
+                                            return !Number.isNaN(n) && n > 0 && currentItem.totalQuantity > 0
+                                              ? `${Math.round(n * currentItem.totalQuantity).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} دج`
+                                              : '—';
+                                          })()}
+                                        </td>
+                                        <td className="border border-black px-1 py-0.5 align-middle truncate">{currentItem.supplier || '—'}</td>
+                                        <td className="border border-black px-1 py-0.5 align-middle truncate">{didacticOverrides.affectation.trim() || currentItem.affectation || currentItem.location || 'مخبر الوسائل التعليمية'}</td>
+                                      </tr>
+                                    )}
+                                    {[...Array(isBlank ? 5 : 4)].map((_, idx) => (
+                                      <tr key={idx} className={`${rowHeightClass} border-b border-black`}>
+                                        <td className="border border-black px-1 py-0.5">&nbsp;</td>
+                                        <td className="border border-black px-1 py-0.5">&nbsp;</td>
+                                        <td className="border border-black px-1 py-0.5">&nbsp;</td>
+                                        <td className="border border-black px-1 py-0.5">&nbsp;</td>
+                                        <td className="border border-black px-1 py-0.5">&nbsp;</td>
+                                        <td className="border border-black px-1 py-0.5">&nbsp;</td>
+                                      </tr>
+                                    ))}
+                                  </>
+                                );
+                              })()}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {includePageFooter && (
+                          <div className="border-t border-dotted border-gray-400 pt-1 flex items-center justify-between text-[6pt] text-gray-600 tabular-nums shrink-0">
+                            <span>{schoolInfo.schoolName} · {schoolInfo.academicYear || '2025/2026'}</span>
+                            <span>الوجه الأمامي · صفحة 1 من {printMetrics.pagesCount}</span>
                           </div>
                         )}
-
-                        {/* Front Bottom Notice */}
-                        <div className="text-[6.5pt] text-gray-600 italic border-t border-black pt-1 mt-2 text-center">
-                          بطاقة جرد دائمة رسمية — يمنع إتلاف أو شطب أي بيان دون محضر رسمي معتمد من المصالح الاقتصادية.
-                        </div>
                       </div>
                     ) : (
-                      /* ── CARD BACK (الوجه الخلفي) ──────────────────────── */
-                      <div className="flex-1 flex flex-col justify-between">
-                        <div>
-                          {/* Back Title Header */}
-                          <div className="border border-black bg-gray-100 p-1 mb-2 text-center font-black text-[8pt]">
-                            الوجه الخلفي لبطاقة الجرد — المتابعة الدورية والإسقاط
+                      /* ── BILINGUAL CARD BACK ── */
+                      <div className="flex-1 min-h-0 flex flex-col gap-1.5">
+                        <div className="border border-black bg-[#f4f6f2] px-2.5 py-1 flex items-center justify-between shrink-0">
+                          <div className="text-[9.5pt] font-black">
+                            بطاقة جرد الوسائل التعليمية
+                            {!isBlank && <span className="font-mono text-[8pt] ms-1.5">({currentItem.serialNumber})</span>}
                           </div>
+                          <div className="text-[7.5pt] font-extrabold tracking-wide text-gray-800" dir="ltr">FICHE D'INVENTAIRE</div>
+                        </div>
 
-                          {/* Section: Inspection & Verification */}
-                          <div className="mb-3">
-                            <div className="font-bold text-[7.5pt] mb-1">
-                              1. المعاينة الدورية والحالة الفنية للتجهيز (Vérification et État):
+                        <div className="flex-1 min-h-0 flex flex-col gap-1.5">
+                          {/* أ. التكفل المستمر — Prise en charge continue */}
+                          <div className="flex-[1.15] min-h-0 flex flex-col">
+                            <div className="bg-[#2b3d22] text-white border border-black border-b-0 px-2 py-0.5 flex items-center justify-between text-[7pt] font-black shrink-0">
+                              <span>أ. التكفل المستمر</span>
+                              <span dir="ltr">Prise en charge continue</span>
                             </div>
-                            <table className="w-full border-collapse border border-black text-[7pt] text-center">
+                            <table className="w-full h-full flex-1 border-collapse border border-black text-[6.5pt] text-center table-fixed">
                               <thead>
-                                <tr className="bg-gray-50 font-bold border-b border-black">
-                                  <th className="border border-black p-1 w-20">تاريخ المعاينة</th>
-                                  <th className="border border-black p-1 w-16">الحالة الفنية</th>
-                                  <th className="border border-black p-1">ملاحظات مسؤول المخبر / الصيانة</th>
-                                  <th className="border border-black p-1 w-20">تأشيرة المخبري</th>
+                                <tr className="bg-[#eef1ec] font-extrabold border-b border-black h-6">
+                                  <th className="border border-black p-1 w-[22%]">التاريخ<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Date</span></th>
+                                  <th className="border border-black p-1 w-[50%]">اسم الموظف المسؤول<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Nom de l'agent responsable</span></th>
+                                  <th className="border border-black p-1 w-[28%]">الإمضاء<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Signature</span></th>
                                 </tr>
                               </thead>
                               <tbody>
-                                {[...Array(paperFormat === 'A4' ? 6 : 4)].map((_, i) => (
-                                  <tr key={i} className="border-b border-black h-5">
-                                    <td className="border border-black"></td>
-                                    <td className="border border-black">{i === 0 && !isBlank ? currentItem.status : ''}</td>
-                                    <td className="border border-black">{i === 0 && !isBlank ? currentItem.notes : ''}</td>
-                                    <td className="border border-black"></td>
+                                {[...Array(paperFormat === 'A4' ? 10 : 7)].map((_, idx) => (
+                                  <tr key={idx} className="border-b border-black">
+                                    <td className="border border-black" /><td className="border border-black" /><td className="border border-black" />
                                   </tr>
                                 ))}
                               </tbody>
                             </table>
                           </div>
 
-                          {/* Section: Décharge & Réforme */}
-                          <div>
-                            <div className="font-bold text-[7.5pt] mb-1">
-                              2. الإسقاط والإتلاف والتكهين (Réforme / Sortie / Décharge):
+                          {/* ب. تغيير التعيين — Changement d'affectation */}
+                          <div className="flex-1 min-h-0 flex flex-col">
+                            <div className="bg-[#2b3d22] text-white border border-black border-b-0 px-2 py-0.5 flex items-center justify-between text-[7pt] font-black shrink-0">
+                              <span>ب. تغيير التعيين</span>
+                              <span dir="ltr">Changement d'affectation</span>
                             </div>
-                            <table className="w-full border-collapse border border-black text-[7pt] text-center">
+                            <table className="w-full h-full flex-1 border-collapse border border-black text-[6.5pt] text-center table-fixed">
                               <thead>
-                                <tr className="bg-gray-50 font-bold border-b border-black">
-                                  <th className="border border-black p-1 w-20" rowSpan={2}>تاريخ السند</th>
-                                  <th className="border border-black p-1 w-12" rowSpan={2}>الكمية</th>
-                                  <th className="border border-black p-1" rowSpan={2}>سبب الخروج / الإسقاط</th>
-                                  <th className="border border-black p-1 w-24" rowSpan={2}>رقم محضر الإسقاط</th>
-                                  <th className="border border-black p-0.5" colSpan={2}>التأشيرة والختم</th>
+                                <tr className="bg-[#eef1ec] font-extrabold border-b border-black">
+                                  <th rowSpan={2} className="border border-black p-1 w-[15%]">تاريخ القرار<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Date de décision</span></th>
+                                  <th rowSpan={2} className="border border-black p-1 w-[8%]">الكمية<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Qté</span></th>
+                                  <th colSpan={2} className="border border-black p-0.5 w-[32%]">الإمضاء<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Signature</span></th>
+                                  <th rowSpan={2} className="border border-black p-1 w-[18%]">رقم الجرد<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">N° d'inventaire</span></th>
+                                  <th rowSpan={2} className="border border-black p-1 w-[27%]">التعيين الجديد<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Nouvelle affectation</span></th>
                                 </tr>
-                                <tr className="bg-gray-50 font-bold border-b border-black">
-                                  <th className="border border-black p-0.5 w-16">المقتصد</th>
-                                  <th className="border border-black p-0.5 w-16">المدير</th>
+                                <tr className="bg-[#eef1ec] font-extrabold border-b border-black">
+                                  <th className="border border-black p-0.5 w-[16%]">المقتصد<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Économe</span></th>
+                                  <th className="border border-black p-0.5 w-[16%]">العون المسؤول<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Agent responsable</span></th>
                                 </tr>
                               </thead>
                               <tbody>
-                                {[...Array(paperFormat === 'A4' ? 4 : 3)].map((_, i) => (
-                                  <tr key={i} className="border-b border-black h-5">
-                                    <td className="border border-black"></td>
-                                    <td className="border border-black"></td>
-                                    <td className="border border-black"></td>
-                                    <td className="border border-black"></td>
-                                    <td className="border border-black"></td>
-                                    <td className="border border-black"></td>
+                                {[...Array(paperFormat === 'A4' ? 8 : 6)].map((_, idx) => (
+                                  <tr key={idx} className="border-b border-black">
+                                    <td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" />
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+
+                          {/* ج. الإتلاف — Réforme / Mise au rebut */}
+                          <div className="flex-1 min-h-0 flex flex-col">
+                            <div className="bg-[#2b3d22] text-white border border-black border-b-0 px-2 py-0.5 flex items-center justify-between text-[7pt] font-black shrink-0">
+                              <span>ج. الإتلاف</span>
+                              <span dir="ltr">Réforme / Mise au rebut</span>
+                            </div>
+                            <table className="w-full h-full flex-1 border-collapse border border-black text-[6.5pt] text-center table-fixed">
+                              <thead>
+                                <tr className="bg-[#eef1ec] font-extrabold border-b border-black">
+                                  <th rowSpan={2} className="border border-black p-1 w-[15%]">تاريخ القرار<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Date de décision</span></th>
+                                  <th rowSpan={2} className="border border-black p-1 w-[8%]">الكمية<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Qté</span></th>
+                                  <th colSpan={2} className="border border-black p-0.5 w-[32%]">الإمضاء<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Signature</span></th>
+                                  <th rowSpan={2} className="border border-black p-1 w-[18%]">رقم الجرد<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">N° d'inventaire</span></th>
+                                  <th rowSpan={2} className="border border-black p-1 w-[27%]">ملاحظة (التعيين)<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Observation (Affectation)</span></th>
+                                </tr>
+                                <tr className="bg-[#eef1ec] font-extrabold border-b border-black">
+                                  <th className="border border-black p-0.5 w-[16%]">المقتصد<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Économe</span></th>
+                                  <th className="border border-black p-0.5 w-[16%]">العون المسؤول<span className="block text-[5.5pt] font-bold text-gray-700" dir="ltr">Agent responsable</span></th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {[...Array(paperFormat === 'A4' ? 8 : 6)].map((_, idx) => (
+                                  <tr key={idx} className="border-b border-black">
+                                    <td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" />
                                   </tr>
                                 ))}
                               </tbody>
@@ -1183,27 +1687,17 @@ export default function InventoryCardPrintModal({
                           </div>
                         </div>
 
-                        {/* Stamp boxes if enabled */}
-                        {includeStampBox && (
-                          <div className="grid grid-cols-2 gap-3 mt-3">
-                            <div className="border border-black p-2 bg-gray-50 text-[7pt] font-bold text-center h-16 flex flex-col justify-between">
-                              <div>تأشيرة وختم المقتصد:</div>
-                              <div className="text-gray-400 text-[6pt]">(الاسم والتوقيع والختم)</div>
-                            </div>
-                            <div className="border border-black p-2 bg-gray-50 text-[7pt] font-bold text-center h-16 flex flex-col justify-between">
-                              <div>تأشيرة ومصادقة رئيس المؤسسة:</div>
-                              <div className="text-gray-400 text-[6pt]">(الاسم والتوقيع والختم)</div>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Back Bottom Notice */}
-                        <div className="text-[6.5pt] text-gray-600 italic border-t border-black pt-1 mt-2 text-center">
-                          هذه البطاقة وثيقة محاسبية وإدارية رسمية تابعة للجرد الدائم للوسائل التعليمية، وتحفظ في ملف الجرد بمصلحة الاقتصاد والمخبر.
+                        <div className="text-[6pt] text-gray-600 border-t border-black pt-1 text-center shrink-0">
+                          بطاقة جرد فردية مزدوجة اللغة (عربي / فرنسي) — Fiche d'inventaire bilingue du matériel didactique
                         </div>
                       </div>
                     )}
-
+                    {includePageFooter && (
+                      <div className="border-t border-dotted border-gray-400 pt-1 mt-1 flex items-center justify-between text-[6pt] text-gray-600 tabular-nums shrink-0">
+                        <span>{schoolInfo.schoolName} · {schoolInfo.academicYear || '2025/2026'}</span>
+                        <span>{activeSide === 'front' ? 'الوجه الأمامي' : 'الوجه الخلفي'} · صفحة {activeSide === 'front' ? 1 : 2} من {printMetrics.pagesCount}</span>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

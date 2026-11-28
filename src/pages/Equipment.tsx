@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSchool } from '../context/SchoolContext';
+import { useUserRole } from '../context/UserRoleContext';
 import { onSnapshot, query, addDoc, serverTimestamp, deleteDoc, doc, updateDoc, orderBy, limit, getDocs, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
 import * as XLSX from 'xlsx';
@@ -52,7 +53,10 @@ import { getEquipmentIntelligence, ensureApiKey } from '../services/geminiServic
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import QRScanner from '../components/QRScanner';
 import EquipmentStickerModal from '../components/EquipmentStickerModal';
-import { buildGlasswareStockCardsHtml } from '../services/glasswareStockCardPrintService';
+import {
+  createGlasswarePrintPreviewData,
+  resolveGlasswareCardSchoolInfo,
+} from '../services/glasswareStockCardPrintService';
 import { findGlasswareCatalogMatch } from '../data/glasswareCatalog';
 
 import { Equipment as EquipmentType, MaintenanceLog, EQUIPMENT_STATUS_OPTIONS, getEquipmentStatusLabel } from '../types/equipment';
@@ -60,6 +64,7 @@ import type { Equipment } from '../types/equipment';
 import { useEquipmentLogic } from '../hooks/useEquipmentLogic';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { useTranslation } from 'react-i18next';
+import { notifyGlobal } from '../context/FeedbackContext';
 
 export default function Equipment({ isNested = false }: { isNested?: boolean }) {
   const { t, i18n } = useTranslation();
@@ -140,6 +145,8 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     totalEstimatedValue
   } = useEquipmentLogic(isNested);
 
+  const { academicYear, jobTitle, educationLevel } = useSchool();
+  const { userProfile } = useUserRole();
   const { openPrintPreview } = usePrintSettings();
   const [isInlineEditMode, setIsInlineEditMode] = useState<boolean>(true);
   const [saveIndicator, setSaveIndicator] = useState<{ [key: string]: boolean }>({});
@@ -996,38 +1003,43 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                             {/* Print Inventory Sticker (Non-glassware) OR Glassware Stock Card (Glassware) */}
                             {e.type === 'glassware' ? (
                               <button
-                                onClick={() => {
+                                onClick={async () => {
                                   const matched = findGlasswareCatalogMatch(e.smartNameAr || e.name, e.name);
-                                  const html = buildGlasswareStockCardsHtml(
-                                    [
-                                      {
-                                        id: e.id,
-                                        nameAr: e.smartNameAr || e.name,
-                                        designationFr: matched.designationFr,
-                                        type: matched.type,
-                                        unit: 'قطعة',
-                                        quantity: Number(e.totalQuantity) || 1,
-                                        status:
-                                          e.status === 'broken' || e.status === 'written_off'
-                                            ? 'مكسورة'
-                                            : e.status === 'missing'
-                                            ? 'مفقودة'
-                                            : e.status === 'maintenance' || e.status === 'needs_inspection'
-                                            ? 'تحتاج إصلاح'
-                                            : 'جيدة',
-                                        location: e.location || matched.defaultLocation,
-                                        notes: e.notes || matched.careAndSafety,
-                                      },
-                                    ],
-                                    { schoolName, directorate, commune }
-                                  );
-                                  openPrintPreview({
-                                    title: `بطاقة مخزون زجاجية — ${e.smartNameAr || e.name}`,
-                                    type: 'custom',
-                                    customHtml: html,
-                                    suggestedPaperSize: 'a5',
-                                    suggestedOrientation: 'portrait',
+                                  const cardSchoolInfo = await resolveGlasswareCardSchoolInfo({
+                                    schoolName,
+                                    directorate,
+                                    commune,
+                                    academicYear,
+                                    jobTitle,
+                                    userGrade: userProfile?.grade,
+                                    educationLevel: userProfile?.educationLevel || educationLevel,
                                   });
+                                  openPrintPreview(
+                                    createGlasswarePrintPreviewData({
+                                      items: [
+                                        {
+                                          id: e.id,
+                                          nameAr: e.smartNameAr || e.name,
+                                          designationFr: matched.designationFr,
+                                          type: matched.type,
+                                          unit: 'قطعة',
+                                          quantity: Number(e.totalQuantity) || 1,
+                                          status:
+                                            e.status === 'broken' || e.status === 'written_off'
+                                              ? 'مكسورة'
+                                              : e.status === 'missing'
+                                              ? 'مفقودة'
+                                              : e.status === 'maintenance' || e.status === 'needs_inspection'
+                                              ? 'تحتاج إصلاح'
+                                              : 'جيدة',
+                                          location: e.location || matched.defaultLocation,
+                                          notes: e.notes || matched.careAndSafety,
+                                        },
+                                      ],
+                                      schoolInfo: cardSchoolInfo,
+                                      title: `بطاقة مخزون زجاجية — ${e.smartNameAr || e.name}`,
+                                    })
+                                  );
                                 }}
                                 className="p-1 text-sky-600 hover:text-sky-700 hover:bg-sky-500/10 rounded-md transition-colors"
                                 title="الزجاجيات ليس لها بطاقة جرد — طباعة بطاقة مخزون الزجاجية"
@@ -1711,7 +1723,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                 });
                 setIsAddModalOpen(true);
               } else {
-                alert('عذراً، لم يتم العثور على الصنف بهذه الشيفرة.');
+                notifyGlobal('عذراً، لم يتم العثور على الصنف بهذه الشيفرة.', 'warning');
               }
             }}
           />

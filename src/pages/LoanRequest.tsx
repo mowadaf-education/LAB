@@ -27,6 +27,7 @@ import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { PDFService } from '../services/pdfService';
 import { PrintService } from '../services/printService';
+import { useFeedback } from '../context/FeedbackContext';
 
 interface LoanItem {
   id: string;
@@ -54,6 +55,7 @@ export default function LoanRequest() {
   const { schoolId, schoolName, directorate, commune, academicYear } = useSchool();
   const { openPdfPreview } = usePdfPreview();
   const { openPrintPreview } = usePrintSettings();
+  const { confirm } = useFeedback();
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [equipment, setEquipment] = useState<Equipment[]>([]);
   const [isSaving, setIsSaving] = useState(false);
@@ -87,7 +89,7 @@ export default function LoanRequest() {
       unsubTeachers();
       unsubEquip();
     };
-  }, []);
+  }, [schoolId]);
 
   const handleAddRow = () => {
     const newId = (items.length + 1).toString();
@@ -119,8 +121,14 @@ export default function LoanRequest() {
     }));
   };
 
-  const handleReset = () => {
-    if (window.confirm('هل أنت متأكد من مسح كافة البيانات والبدء بنموذج جديد؟')) {
+  const handleReset = async () => {
+    const confirmed = await confirm({
+      title: 'مسح النموذج الحالي',
+      message: 'هل أنت متأكد من مسح كافة البيانات والبدء بنموذج جديد؟',
+      confirmLabel: 'مسح البيانات',
+      tone: 'danger'
+    });
+    if (confirmed) {
       setLoanNum(`${new Date().getFullYear()}/...`);
       setRequestDate(new Date().toISOString().split('T')[0]);
       setReturnDate('');

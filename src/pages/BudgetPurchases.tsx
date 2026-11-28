@@ -23,6 +23,7 @@ import {
   PrintablePurchaseOrder 
 } from '../services/purchaseOrderPrintService';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { useFeedback } from '../context/FeedbackContext';
 import { formatSchoolWithCommune } from '../lib/utils';
 
 interface Supplier {
@@ -67,6 +68,7 @@ export default function BudgetPurchases() {
   const { schoolId, schoolName, directorate, commune, schoolLogo } = useSchool();
   const { openPdfPreview } = usePdfPreview();
   const { openPrintPreview } = usePrintSettings();
+  const { notify, confirm } = useFeedback();
   const [activeTab, setActiveTab] = useState<'orders' | 'templates' | 'suppliers' | 'budget'>('orders');
   const [loading, setLoading] = useState(true);
   
@@ -166,12 +168,19 @@ export default function BudgetPurchases() {
   };
 
   const handleDeleteSupplier = async (id: string) => {
-    if (!window.confirm('هل أنت متأكد من رغبتك في حذف هذا المورد؟')) return;
+    const ok = await confirm({
+      title: 'حذف المورد',
+      message: 'هل أنت متأكد من رغبتك في حذف هذا المورد نهائياً؟',
+      confirmLabel: 'حذف المورد',
+    });
+    if (!ok) return;
     try {
       await deleteDoc(doc(getUserCollection(schoolId, 'suppliers'), id));
+      notify('تم حذف المورد بنجاح.', 'success');
       fetchData();
     } catch (err) {
       console.error("Failed to delete supplier:", err);
+      notify('تعذر حذف المورد.', 'error');
     }
   };
 
@@ -237,12 +246,19 @@ export default function BudgetPurchases() {
   };
 
   const handleDeleteOrder = async (orderId: string) => {
-    if (!window.confirm('هل أنت متأكد من رغبتك في حذف هذه الطلبية نهائياً؟')) return;
+    const ok = await confirm({
+      title: 'حذف طلبية الشراء',
+      message: 'هل أنت متأكد من رغبتك في حذف هذه الطلبية نهائياً؟',
+      confirmLabel: 'حذف الطلبية',
+    });
+    if (!ok) return;
     try {
       await deleteDoc(doc(getUserCollection(schoolId, 'purchase_orders'), orderId));
+      notify('تم حذف الطلبية بنجاح.', 'success');
       fetchData();
     } catch (err) {
       console.error("Failed to delete order:", err);
+      notify('تعذر حذف الطلبية.', 'error');
     }
   };
 
@@ -335,7 +351,7 @@ export default function BudgetPurchases() {
     commune,
     customLogoUrl: schoolLogo,
     academicYear: budgetConfig.fiscalYear ? `${budgetConfig.fiscalYear} / ${Number(budgetConfig.fiscalYear) + 1}` : '2025 / 2026',
-    laboratoryName: 'مخبر العلوم الفيزيائية والطبيعية'
+    laboratoryName: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
   });
 
   const buildPrintableOrder = (order: Partial<PurchaseOrder>): PrintablePurchaseOrder => ({

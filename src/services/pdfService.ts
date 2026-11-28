@@ -450,7 +450,7 @@ export class PDFService {
     doc.text(this.processArabic(formattedSchool), pageWidth - margin, currentY, { align: 'right' });
     doc.text(this.processArabic(`التاريخ: ${options.date}`), margin, currentY, { align: 'left' });
     currentY += 4.5;
-    doc.text(this.processArabic(options.department || 'مخبر العلوم الفيزيائية والطبيعية'), pageWidth - margin, currentY, { align: 'right' });
+    doc.text(this.processArabic(options.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية'), pageWidth - margin, currentY, { align: 'right' });
     doc.text(this.processArabic(`رقم التقرير: ${reportNum}`), margin, currentY, { align: 'left' });
     currentY += 7;
 
@@ -597,7 +597,7 @@ export class PDFService {
     const academicYear = options.academicYear || '2025 / 2026';
     const reportNum = options.reportNumber || '01';
     const activeDate = options.date || new Date().toISOString().split('T')[0];
-    const dept = options.department || 'مخبر العلوم الفيزيائية والطبيعية';
+    const dept = options.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
     const isNoAct = Boolean(options.noActivities);
     const noActReason = options.noActivitiesReason || 'لا توجد أنشطة تطبيقية مبرمجة لهذا اليوم بالمخبر';
     const rawRows = options.rows || [];
@@ -1276,7 +1276,7 @@ export class PDFService {
           ${showInstitution ? `
             <div style="font-weight: 700; font-size: 9pt;">${directorate}</div>
             <div style="font-weight: 800; font-size: 9.5pt; color: ${primaryColor};">${formattedSchool}</div>
-            <div style="font-size: 8pt; color: #666;">${options.lab || 'مخبر العلوم الطبيعية والفيزيائية'}</div>
+            <div style="font-size: 8pt; color: #666;">${options.lab || 'مخبر العلوم الفيزيائية والعلوم الطبيعية'}</div>
           ` : ''}
         </td>
         <td style="text-align: center; width: 34%;">

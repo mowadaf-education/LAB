@@ -22,6 +22,7 @@ import { findSmartForm, ensureApiKey } from '../services/geminiService';
 import { PDFService } from '../services/pdfService';
 import { useSchool } from '../context/SchoolContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { useFeedback } from '../context/FeedbackContext';
 
 interface FormTemplate {
   id: string;
@@ -41,6 +42,7 @@ const TEMPLATES: FormTemplate[] = [
 export default function SmartForms() {
   const { schoolName, directorate, commune } = useSchool();
   const { openPrintPreview } = usePrintSettings();
+  const { notify } = useFeedback();
   const navigate = useNavigate();
   const [selectedTemplate, setSelectedTemplate] = useState<FormTemplate | null>(null);
   const [aiQuery, setAiQuery] = useState('');
@@ -86,7 +88,7 @@ export default function SmartForms() {
           school: formData.establishment || schoolName,
           commune: commune,
           directorate: directorate,
-          laboratory: 'مخبر العلوم والتكنولوجيا'
+          laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
         },
         notes: formData.content || undefined
       }
@@ -101,7 +103,7 @@ export default function SmartForms() {
     try {
       const hasKey = await ensureApiKey();
       if (!hasKey) {
-        alert('يرجى اختيار مفتاح API الخاص بك.');
+        notify('يرجى اختيار مفتاح API الخاص بك.', 'warning');
         return;
       }
 
@@ -260,7 +262,7 @@ export default function SmartForms() {
                             ['المؤسسة التربوية', formData.establishment || schoolName],
                             ['تاريخ التحرير', formData.date || new Date().toLocaleDateString('ar-DZ')],
                             ['الرقم المرجعي', formData.reference || '—'],
-                            ['المصلحة / المخبر', 'مخبر العلوم والتكنولوجيا'],
+                            ['المصلحة / المخبر', 'مخبر العلوم الفيزيائية والعلوم الطبيعية'],
                             ['محتوى وموضوع الاستمارة', formData.content || 'نموذج رسمي مصادق عليه']
                           ]
                         });

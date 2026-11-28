@@ -1,5 +1,4 @@
-import { fetchWithAuth } from './client';
-import { queryClient } from '../queryClient';
+import { createHybridCollectionClient } from './hybridCollection';
 
 export interface MaintenanceLog {
   id: string;
@@ -17,35 +16,19 @@ export interface MaintenanceLog {
   updatedAt?: any;
 }
 
-export const getMaintenanceLogs = (): Promise<MaintenanceLog[]> =>
-  fetchWithAuth('/api/db/maintenance');
+const client = createHybridCollectionClient<MaintenanceLog>({
+  collectionKey: 'maintenance',
+  endpoint: '/api/db/maintenance',
+  buildDefaultPayload: (data) => ({
+    equipmentName: data.equipmentName || 'غير معروف',
+    issue: data.issue || '',
+    status: data.status || 'pending',
+    priority: data.priority || 'medium',
+    startDate: data.startDate || new Date().toISOString().split('T')[0],
+  }),
+});
 
-export const createMaintenanceLog = async (data: Partial<MaintenanceLog>): Promise<MaintenanceLog> => {
-  const payload = {
-    ...data,
-    id: data.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 11))
-  };
-  const result = await fetchWithAuth('/api/db/maintenance', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  });
-  queryClient.invalidateQueries({ queryKey: ['maintenance'] });
-  return result;
-};
-
-export const updateMaintenanceLog = async (id: string, data: Partial<MaintenanceLog>): Promise<MaintenanceLog> => {
-  const result = await fetchWithAuth(`/api/db/maintenance/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(data)
-  });
-  queryClient.invalidateQueries({ queryKey: ['maintenance'] });
-  return result;
-};
-
-export const deleteMaintenanceLog = async (id: string): Promise<void> => {
-  const result = await fetchWithAuth(`/api/db/maintenance/${id}`, {
-    method: 'DELETE'
-  });
-  queryClient.invalidateQueries({ queryKey: ['maintenance'] });
-  return result;
-};
+export const getMaintenanceLogs = client.list;
+export const createMaintenanceLog = client.create;
+export const updateMaintenanceLog = client.update;
+export const deleteMaintenanceLog = client.remove;

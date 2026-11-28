@@ -46,7 +46,17 @@ import { useTranslation } from 'react-i18next';
 import { useSqlCollection } from '../hooks/useSqlCollection';
 import { updateEquipment } from '../lib/api/equipment';
 import { Equipment } from '../types/equipment';
-import { printInventoryCards, PrintColorMode } from '../services/inventoryCardPrintService';
+import {
+  printInventoryCards,
+  PrintColorMode,
+  InventoryCardTemplate,
+  FinancialTableHeight,
+  DuplexOrder,
+  QrPayloadMode,
+  PrintFontScale,
+  calculatePrintMetrics,
+  getItemCategoryBilingual,
+} from '../services/inventoryCardPrintService';
 import InventoryCardPrintModal from '../components/InventoryCardPrintModal';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { 
@@ -79,7 +89,11 @@ type PrintScope = 'single' | 'all' | 'table';
 
 export default function InventoryCardsRegistry() {
   const { t, i18n } = useTranslation();
-  const { schoolId, schoolName, directorate, commune, academicYear } = useSchool();
+  const { schoolId, schoolName, directorate, commune, academicYear, schoolLogo } = useSchool();
+  const [headerLogoSrc, setHeaderLogoSrc] = useState<string>(() => (schoolLogo || '').trim() || logo);
+  useEffect(() => {
+    setHeaderLogoSrc((schoolLogo || '').trim() || logo);
+  }, [schoolLogo]);
   const { openPrintSettingsModal, openPrintPreview } = usePrintSettings();
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -95,14 +109,28 @@ export default function InventoryCardsRegistry() {
   const [printScope, setPrintScope] = useState<PrintScope>('all');
   const [previewCardSide, setPreviewCardSide] = useState<'front' | 'back'>('front');
   const [includeQrCode, setIncludeQrCode] = useState(true);
-  const [includeStampBox, setIncludeStampBox] = useState(true);
   const [includeSupervisorStamp, setIncludeSupervisorStamp] = useState(true);
   const [includeOfficialHeader, setIncludeOfficialHeader] = useState(true);
   const [colorMode, setColorMode] = useState<PrintColorMode>('color');
+  const cardTemplate: InventoryCardTemplate = 'bilingual_didactic';
+  const [lineStyle, setLineStyle] = useState<'dotted' | 'solid'>('dotted');
+  const [didacticDefaults, setDidacticDefaults] = useState({
+    fichier: '',
+    section: '',
+    affectation: '',
+  });
   const [copies, setCopies] = useState(1);
   const [isPrintOptionsOpen, setIsPrintOptionsOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'functional' | 'maintenance' | 'broken'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'functional' | 'maintenance' | 'broken' | 'incomplete'>('all');
   const [selectedSingleItemId, setSelectedSingleItemId] = useState<string>('');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [tableDensity, setTableDensity] = useState<'compact' | 'comfortable'>('compact');
+  const [financialTableHeight, setFinancialTableHeight] = useState<FinancialTableHeight>('compact');
+  const [duplexOrder, setDuplexOrder] = useState<DuplexOrder>('interleaved');
+  const [qrPayloadMode, setQrPayloadMode] = useState<QrPayloadMode>('short');
+  const [includePageFooter, setIncludePageFooter] = useState<boolean>(false);
+  const [printFontScale, setPrintFontScale] = useState<PrintFontScale>('normal');
+  const [isBulkUpdating, setIsBulkUpdating] = useState<boolean>(false);
   const [isPrinting, setIsPrinting] = useState(false);
 
   // Sorting
@@ -256,14 +284,29 @@ export default function InventoryCardsRegistry() {
     );
   }, [sortedItems, searchTerm]);
 
-  const stats = {
+  const isItemIncomplete = React.useCallback((item: InventoryItem) => {
+    return (
+      !item.foundationalInventory?.trim() ||
+      !item.decennialReview?.trim() ||
+      !item.supplier?.trim() ||
+      !item.location?.trim()
+    );
+  }, []);
+
+  const stats = React.useMemo(() => ({
     total: items.length,
     good: items.filter(i => i.status === 'جيدة' || i.status === 'functional').length,
-    maintenance: items.filter(i => i.status === 'تحتاج صيانة' || i.status === 'maintenance').length,
-    broken: items.filter(i => i.status === 'عاطلة' || i.status === 'broken' || i.status === 'مفقودة').length
-  };
+    maintenance: items.filter(i => i.status === 'تحتاج صيانة' || i.status === 'maintenance' || i.status === 'في الإصلاح').length,
+    broken: items.filter(i => i.status === 'عاطلة' || i.status === 'broken' || i.status === 'مفقودة').length,
+    incomplete: items.filter(isItemIncomplete).length,
+    totalUnits: items.reduce((acc, it) => acc + (Number(it.totalQuantity) || 0), 0),
+    totalValue: items.reduce((acc, it) => {
+      const p = getPriceNumeric(it.price);
+      return p > 0 ? acc + p * (Number(it.totalQuantity) || 0) : acc;
+    }, 0),
+  }), [items, isItemIncomplete]);
 
-  // Filtered items based on search and optional status filter
+  // Filtered items based on search and optional status/readiness filter
   const printableItems = React.useMemo(() => {
     let result = filteredItems;
     if (statusFilter === 'functional') {
@@ -272,13 +315,116 @@ export default function InventoryCardsRegistry() {
       result = result.filter(i => i.status === 'تحتاج صيانة' || i.status === 'maintenance' || i.status === 'في الإصلاح');
     } else if (statusFilter === 'broken') {
       result = result.filter(i => i.status === 'عاطلة' || i.status === 'broken' || i.status === 'مفقودة');
+    } else if (statusFilter === 'incomplete') {
+      result = result.filter(isItemIncomplete);
     }
     return result;
-  }, [filteredItems, statusFilter]);
+  }, [filteredItems, statusFilter, isItemIncomplete]);
+
+  const effectivePrintableItems = React.useMemo(() => {
+    if (selectedIds.size === 0) return printableItems;
+    const selected = printableItems.filter(i => selectedIds.has(i.id));
+    return selected.length > 0 ? selected : printableItems;
+  }, [printableItems, selectedIds]);
+
+  const printMetrics = React.useMemo(() => calculatePrintMetrics({
+    itemCount: effectivePrintableItems.length,
+    paperFormat,
+    printSides,
+    printScope,
+    copies,
+    isBlank: printModalMode === 'blank',
+  }), [effectivePrintableItems.length, paperFormat, printSides, printScope, copies, printModalMode]);
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    const visibleIds = printableItems.map(i => i.id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every(id => selectedIds.has(id));
+    if (allSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(visibleIds));
+    }
+  };
+
+  const applySmartSelection = (mode: 'functional' | 'attention' | 'incomplete' | 'clear') => {
+    if (mode === 'clear') {
+      setSelectedIds(new Set());
+      return;
+    }
+    const matched = printableItems.filter(it => {
+      if (mode === 'functional') return it.status === 'جيدة' || it.status === 'functional';
+      if (mode === 'attention') return it.status !== 'جيدة' && it.status !== 'functional';
+      return isItemIncomplete(it);
+    });
+    setSelectedIds(new Set(matched.map(m => m.id)));
+  };
+
+  const applySmartPreset = (preset: 'official_a5' | 'eco_dual' | 'front_audit' | 'blank_batch') => {
+    if (preset === 'official_a5') {
+      setPrintModalMode('filled');
+      setPaperFormat('A5');
+      setPrintSides('both');
+      setColorMode('color');
+      setFinancialTableHeight('compact');
+      setIncludeOfficialHeader(true);
+      setIncludeQrCode(true);
+      setCopies(1);
+    } else if (preset === 'eco_dual') {
+      setPrintModalMode('filled');
+      setPaperFormat('A4_DUAL');
+      setPrintSides('both');
+      setColorMode('grayscale');
+      setFinancialTableHeight('compact');
+      setDuplexOrder('front_then_back');
+    } else if (preset === 'front_audit') {
+      setPrintModalMode('filled');
+      setPaperFormat('A4');
+      setPrintSides('front');
+      setColorMode('color');
+      setIncludeQrCode(true);
+      setQrPayloadMode('full');
+      setIncludePageFooter(true);
+    } else if (preset === 'blank_batch') {
+      setPrintModalMode('blank');
+      setPrintScope('single');
+      setPaperFormat('A5');
+      setPrintSides('both');
+      setLineStyle('dotted');
+      setFinancialTableHeight('compact');
+      setCopies(10);
+    }
+  };
+
+  const handleBulkAssignDecennialReview = async () => {
+    const targetYear = academicYear || '2025/2026';
+    const targets = selectedIds.size > 0
+      ? effectivePrintableItems
+      : printableItems.filter(i => !i.decennialReview?.trim());
+    if (targets.length === 0) return;
+    setIsBulkUpdating(true);
+    try {
+      await Promise.all(targets.map(it => updateEquipment(it.id, { decennialReview: targetYear })));
+      const targetIds = new Set(targets.map(t => t.id));
+      setItems(prev => prev.map(it => targetIds.has(it.id) ? { ...it, decennialReview: targetYear } : it));
+    } catch (err) {
+      console.error('Bulk decennial review update failed:', err);
+    } finally {
+      setIsBulkUpdating(false);
+    }
+  };
 
   // Open the formatter & preview modal for a specific item
   const openPreviewForCard = (item: InventoryItem) => {
-    const idx = printableItems.findIndex(i => i.id === item.id);
+    const idx = effectivePrintableItems.findIndex(i => i.id === item.id);
     setSelectedPreviewIndex(idx >= 0 ? idx : 0);
     setSelectedSingleItemId(item.id);
     setPrintingItem(item);
@@ -301,6 +447,15 @@ export default function InventoryCardsRegistry() {
     setPrintingItem(null);
     setPrintScope('single');
     setPrintModalMode('blank');
+    setSelectedPreviewIndex(0);
+    setIsPreviewModalOpen(true);
+  };
+
+  // Open modal specifically for the Bilingual Didactic Material Inventory Card (عربي / فرنسي)
+  const openDidacticCardPreview = () => {
+    setPrintingItem(null);
+    setPrintScope('single');
+    setPrintModalMode(printableItems.length > 0 ? 'filled' : 'blank');
     setSelectedPreviewIndex(0);
     setIsPreviewModalOpen(true);
   };
@@ -351,7 +506,7 @@ export default function InventoryCardsRegistry() {
   // Export to Excel
   const handleExportExcel = () => {
     try {
-      const dataToExport = printableItems.map((item, idx) => ({
+      const dataToExport = effectivePrintableItems.map((item, idx) => ({
         'الرقم': idx + 1,
         'رقم الجرد العام': item.serialNumber,
         'تعيين الشيء': item.name,
@@ -385,16 +540,23 @@ export default function InventoryCardsRegistry() {
     if (item) {
       setPrintingItem(item);
     } else if (scope === 'single' && selectedSingleItemId) {
-      const found = printableItems.find(i => i.id === selectedSingleItemId);
+      const found = effectivePrintableItems.find(i => i.id === selectedSingleItemId);
       if (found) setPrintingItem(found);
-    } else if (scope === 'single' && printableItems[selectedPreviewIndex]) {
-      setPrintingItem(printableItems[selectedPreviewIndex]);
+    } else if (scope === 'single' && effectivePrintableItems[selectedPreviewIndex]) {
+      setPrintingItem(effectivePrintableItems[selectedPreviewIndex]);
     } else {
       setPrintingItem(null);
     }
 
     setIsPrinting(true);
     try {
+      const applyDidacticDefaults = (it: InventoryItem) => ({
+        ...it,
+        fichier: didacticDefaults.fichier.trim() || undefined,
+        section: didacticDefaults.section.trim() || undefined,
+        affectation: didacticDefaults.affectation.trim() || undefined,
+      });
+
       let targetItems: InventoryItem[] = [];
       if (printModalMode === 'blank') {
         targetItems = [{
@@ -408,14 +570,17 @@ export default function InventoryCardsRegistry() {
           price: '',
           location: '',
           status: '',
-          notes: ''
+          notes: '',
+          ...(didacticDefaults.fichier.trim() ? { fichier: didacticDefaults.fichier.trim() } : {}),
+          ...(didacticDefaults.section.trim() ? { section: didacticDefaults.section.trim() } : {}),
+          ...(didacticDefaults.affectation.trim() ? { affectation: didacticDefaults.affectation.trim() } : {}),
         }];
       } else if (scope === 'table' || scope === 'all') {
-        targetItems = printableItems;
+        targetItems = effectivePrintableItems.map(applyDidacticDefaults);
       } else {
-        const found = selectedSingleItemId ? printableItems.find(i => i.id === selectedSingleItemId) : null;
-        const single = item || found || (printableItems[selectedPreviewIndex] ? printableItems[selectedPreviewIndex] : printingItem || printableItems[0]);
-        targetItems = single ? [single] : [];
+        const found = selectedSingleItemId ? effectivePrintableItems.find(i => i.id === selectedSingleItemId) : null;
+        const single = item || found || (effectivePrintableItems[selectedPreviewIndex] ? effectivePrintableItems[selectedPreviewIndex] : printingItem || effectivePrintableItems[0]);
+        targetItems = single ? [applyDidacticDefaults(single)] : [];
       }
 
       await printInventoryCards({
@@ -423,17 +588,23 @@ export default function InventoryCardsRegistry() {
         paperFormat,
         printSides,
         printScope: printModalMode === 'blank' ? 'single' : scope,
+        cardTemplate,
         directorate,
         schoolName,
         commune,
         academicYear,
         includeOfficialHeader,
         includeQrCode,
-        includeStampBox,
         includeSupervisorStamp,
         colorMode,
         isEconomical: colorMode === 'grayscale',
-        copies
+        copies,
+        lineStyle,
+        financialTableHeight,
+        duplexOrder,
+        qrPayloadMode,
+        includePageFooter,
+        printFontScale,
       });
     } catch (err) {
       console.warn('Iframe print error, falling back to window.print():', err);
@@ -635,14 +806,14 @@ export default function InventoryCardsRegistry() {
           <div className="w-full text-black">
             {/* Algerian Official Header */}
             <div className="border-b-2 border-black pb-3 mb-4">
-              <div className="flex justify-between items-start text-xs font-bold leading-tight">
-                <div>
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 text-xs font-bold leading-tight">
+                <div className="text-right">
                   {directorate}<br />
-                  {schoolName} ({commune})<br />
+                  {formatSchoolWithCommune(schoolName, commune)}<br />
                   مخبر الوسائل التعليمية والعلوم
                 </div>
                 <div className="text-center">
-                  <div className="text-sm font-black">الجمهورية الجزائرية الديمقراطية الشعبية</div>
+                  <div className="text-sm font-black whitespace-nowrap">الجمهورية الجزائرية الديمقراطية الشعبية</div>
                   <div className="text-xs font-bold">وزارة التربية الوطنية</div>
                   <div className="text-base font-black mt-1 underline decoration-double">سجل بطاقات الجرد العام للوسائل التعليمية</div>
                 </div>
@@ -704,301 +875,248 @@ export default function InventoryCardsRegistry() {
           </div>
         ) : (
           /* -----------------------------------------------------------
-             SCENARIO 2: INDIVIDUAL / BATCH INVENTORY CARDS (A4, A5, Dual)
+             SCENARIO 2: BILINGUAL DIDACTIC INVENTORY CARDS (A4, A5)
              ----------------------------------------------------------- */
           <div>
-            {itemsToPrint.map((item) => (
-              <React.Fragment key={item.id}>
-                {/* --- FRONT OF CARD (الوجه الأمامي) --- */}
-                {(printSides === 'both' || printSides === 'front') && (
-                  <div className={paperFormat === 'A5' ? 'pcard-a5' : 'pcard-a4'}>
-                    {/* Top Header */}
-                    {includeOfficialHeader && (
-                      <div className="border-b-2 border-black pb-1 mb-1">
-                        <div className="flex justify-between items-start text-[7pt] md:text-[8pt] font-bold leading-tight">
-                          <div className="text-right">
-                            مديرية التربية لولاية: {directorate}<br />
-                            {formatSchoolWithCommune(schoolName, commune)}<br />
-                            مخبر الوسائل التعليمية والعلوم
+            {itemsToPrint.map((item) => {
+              const isBlankFallback = printModalMode === 'blank' || (!item.name?.trim() && !item.serialNumber?.trim());
+              const fichierVal = didacticDefaults.fichier.trim() || (isBlankFallback ? '' : getItemCategoryBilingual(item.name));
+              const sectionVal = didacticDefaults.section.trim() || (isBlankFallback ? '' : 'مخبر العلوم / Labo Sciences');
+              const affectationVal = didacticDefaults.affectation.trim() || item.location || '';
+              const unitPriceNum = item.price ? Number(String(item.price).replace(/[^\d.]/g, '')) : NaN;
+              const amountVal =
+                !isBlankFallback && !Number.isNaN(unitPriceNum) && unitPriceNum > 0 && item.totalQuantity > 0
+                  ? `${Math.round(unitPriceNum * item.totalQuantity).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} دج`
+                  : '—';
+              const lineBorderStyle = lineStyle === 'solid' ? 'border-solid' : 'border-dotted';
+
+              return (
+                <React.Fragment key={item.id}>
+                  {/* --- RECTO (الوجه الأمامي) --- */}
+                  {(printSides === 'both' || printSides === 'front') && (
+                    <div className={paperFormat === 'A5' ? 'pcard-a5' : 'pcard-a4'}>
+                      <div className="flex flex-col h-full justify-between gap-1.5">
+                        {includeOfficialHeader && (
+                          <div className="border-b-2 border-[#2b3d22] pb-1 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-[6.8pt] font-bold">
+                            <div className="text-right truncate">{directorate} — {formatSchoolWithCommune(schoolName, commune)}</div>
+                            <div className="text-center font-black text-[#2b3d22] whitespace-nowrap">الجمهورية الجزائرية الديمقراطية الشعبية · وزارة التربية الوطنية</div>
+                            <div className="text-left truncate">مخبر الوسائل التعليمية والعلوم</div>
                           </div>
-                          <div className="text-center">
-                            <div className="font-black text-[8pt]">الجمهورية الجزائرية الديمقراطية الشعبية</div>
-                            <div className="font-bold text-[7.5pt]">وزارة التربية الوطنية</div>
-                            <div className="font-bold text-[7pt] text-gray-700">السنة الدراسية: {academicYear || '2025/2026'}</div>
+                        )}
+
+                        <div className="border border-black bg-[#f4f6f2] px-2.5 py-1 flex items-center justify-between">
+                          <div className="text-[9.5pt] font-black">بطاقة جرد الوسائل التعليمية</div>
+                          <div className="text-[7.5pt] font-extrabold" dir="ltr">FICHE D'INVENTAIRE</div>
+                        </div>
+
+                        <div className="border border-black px-2.5 py-2 text-[7.5pt] font-bold bg-white space-y-1.5">
+                          <div className="flex items-baseline gap-2">
+                            <span className="whitespace-nowrap font-extrabold">الجرد التأسيسي لسنة / Inventaire Constitutif de :</span>
+                            <span className={`flex-1 border-b ${lineBorderStyle} border-gray-600 text-center font-mono font-black`}>
+                              {isBlankFallback ? '' : (item.foundationalInventory || '')}
+                            </span>
                           </div>
-                          <div className="text-left text-[7pt]">
-                            بطاقة الجرد رقم:<br />
-                            <span className="font-black text-[9pt] underline">{item.serialNumber}</span>
+                          <div className="flex items-baseline gap-2">
+                            <span className="whitespace-nowrap font-extrabold">المراجعة العشرية لسنة / Réception Décennale :</span>
+                            <span className={`flex-1 border-b ${lineBorderStyle} border-gray-600 text-center font-mono font-black`}>
+                              {isBlankFallback ? '' : (item.decennialReview || '')}
+                            </span>
                           </div>
                         </div>
-                      </div>
-                    )}
 
-                    {/* Card Title Box */}
-                    <div className="text-center my-1">
-                      <div className="inline-block border-2 border-black bg-gray-100 px-6 py-0.5 rounded-sm">
-                        <h1 className="text-[11pt] font-black tracking-wide underline decoration-double">بــطــاقـــة الجـــرد</h1>
-                      </div>
-                    </div>
-
-                    {/* Foundational and Decennial Review Banner */}
-                    <div className="flex justify-between items-center text-[7.5pt] font-bold border border-black bg-gray-50 px-2 py-1 mb-1.5">
-                      <div>
-                        <span>الجرد التأسيسي لسنة : </span>
-                        <span className="font-black text-[8pt] underline">{item.foundationalInventory || '2015-10-15'}</span>
-                      </div>
-                      <div>
-                        <span>المراجعة العشرية لسنة : </span>
-                        <span className="font-black text-[8pt] underline">{item.decennialReview || '2025-10-15'}</span>
-                      </div>
-                    </div>
-
-                    {/* 4-Box Technical Header Grid */}
-                    <div className="grid grid-cols-4 border-2 border-black text-center text-[7.5pt] mb-2 divide-x divide-x-reverse divide-black">
-                      <div className="p-1">
-                        <div className="font-bold text-gray-700 border-b border-black pb-0.5 mb-1">الفهرس (الصنف)</div>
-                        <div className="font-black text-[8pt] h-7 flex items-center justify-center">
-                          {item.name.includes('مجهر') ? 'أجهزة بصرية' : 
-                           item.name.includes('أنبوب') || item.name.includes('بيشر') ? 'زجاجيات مخبرية' : 
-                           item.name.includes('مولد') || item.name.includes('ميزان') ? 'أجهزة قياس وكهرباء' : 'أجهزة وعتاد تعليمي'}
-                        </div>
-                      </div>
-                      <div className="p-1">
-                        <div className="font-bold text-gray-700 border-b border-black pb-0.5 mb-1">الفرع / الجناح</div>
-                        <div className="font-black text-[8pt] h-7 flex items-center justify-center">مخبر العلوم والوسائل</div>
-                      </div>
-                      <div className="p-1 bg-yellow-50/20">
-                        <div className="font-bold text-gray-700 border-b border-black pb-0.5 mb-1">رقم الجرد العام</div>
-                        <div className="font-black text-[10pt] text-black h-7 flex items-center justify-center tracking-wider">{item.serialNumber}</div>
-                      </div>
-                      <div className="p-1 relative">
-                        <div className="font-bold text-gray-700 border-b border-black pb-0.5 mb-0.5">ختم المؤسسة والتأشيرة</div>
-                        <div className="h-7 flex items-center justify-center">
-                          {includeQrCode ? (
-                            <QRCodeSVG value={`DZ-EDU-INV:${item.serialNumber}:${item.name}`} size={26} />
-                          ) : (
-                            <span className="text-[6pt] text-gray-400">مربع الختم</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Identification and Properties Details */}
-                    <div className="border border-black p-2 mb-2 text-[8pt] space-y-1.5 bg-white">
-                      <div className="flex items-baseline gap-2">
-                        <span className="font-black whitespace-nowrap">الـتـعـيـيـن (تعيين الشيء) :</span>
-                        <span className="font-black text-[9pt] border-b border-dotted border-black flex-1 pb-0.5">{item.name}</span>
-                      </div>
-                      <div className="flex items-baseline gap-2">
-                        <span className="font-bold whitespace-nowrap">الـخـصـائـص والمـواصـفـات :</span>
-                        <span className="border-b border-dotted border-black flex-1 pb-0.5">{item.notes || 'جهاز تعليمي مخبري مطابق للمعايير البيداغوجية والتقنية المعتمدة.'}</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-4 pt-1">
-                        <div className="flex items-baseline gap-2">
-                          <span className="font-bold whitespace-nowrap">الموقع / الحفظ :</span>
-                          <span className="border-b border-dotted border-black flex-1 pb-0.5">{item.location || 'مخبر الوسائل التعليمية - الخزانة الرئيسية'}</span>
-                        </div>
-                        <div className="flex items-baseline gap-2">
-                          <span className="font-bold whitespace-nowrap">الممون / المصدر :</span>
-                          <span className="border-b border-dotted border-black flex-1 pb-0.5">{item.supplier || 'المؤسسة الوطنية للوسائل التعليمية'}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Movements / Entry Log Table */}
-                    <div className="flex-1 flex flex-col justify-between">
-                      <div>
-                        <div className="text-[7.5pt] font-black mb-1 flex justify-between items-center">
-                          <span>جدول حركات الدخول والتكفل بالعتاد:</span>
-                          <span className="text-[6.5pt] font-normal text-gray-600">(يسجل هنا كل استلام أو زيادة في رصيد هذا التجهيز)</span>
-                        </div>
-                        <table className="w-full border-collapse border border-black text-[7.5pt] text-center">
-                          <thead>
-                            <tr className="bg-gray-100 font-bold border-b border-black">
-                              <th className="border border-black p-1 w-20">تاريخ الدخول</th>
-                              <th className="border border-black p-1 w-12">الكمية</th>
-                              <th className="border border-black p-1 w-20">سعر الوحدة</th>
-                              <th className="border border-black p-1 w-20">المبلغ الإجمالي</th>
-                              <th className="border border-black p-1">الممون / المصدر</th>
-                              <th className="border border-black p-1 w-28">التعيين الجديد (الموقع)</th>
-                              <th className="border border-black p-1 w-20">ملاحظات</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {/* Primary Equipment Row */}
-                            <tr className="border-b border-black font-semibold">
-                              <td className="border border-black p-1 font-bold">{item.foundationalInventory || '2023-09-15'}</td>
-                              <td className="border border-black p-1 font-black text-[8.5pt]">{item.totalQuantity}</td>
-                              <td className="border border-black p-1">{item.price ? `${item.price} دج` : '—'}</td>
-                              <td className="border border-black p-1 font-bold">
-                                {item.price && !isNaN(Number(item.price))
-                                  ? `${(Number(item.price) * item.totalQuantity).toLocaleString('ar-DZ')} دج`
-                                  : '—'}
-                              </td>
-                              <td className="border border-black p-1">{item.supplier || '—'}</td>
-                              <td className="border border-black p-1 text-[7pt]">مخبر الوسائل التعليمية</td>
-                              <td className="border border-black p-1 text-[7pt]">{item.status}</td>
-                            </tr>
-                            {/* Empty Ruled Rows for handwriting / future updates */}
-                            {[...Array(paperFormat === 'A4' ? 5 : 2)].map((_, rIdx) => (
-                              <tr key={rIdx} className="border-b border-black h-6">
-                                <td className="border border-black p-1"></td>
-                                <td className="border border-black p-1"></td>
-                                <td className="border border-black p-1"></td>
-                                <td className="border border-black p-1"></td>
-                                <td className="border border-black p-1"></td>
-                                <td className="border border-black p-1"></td>
-                                <td className="border border-black p-1"></td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-
-                      {/* Front Bottom Signature & Stamp Area */}
-                      {includeStampBox && (
-                        <div className={`grid ${includeSupervisorStamp ? 'grid-cols-3' : 'grid-cols-2'} gap-4 text-center text-[7pt] font-bold border-t border-black pt-1.5 mt-2`}>
-                          <div className="border border-black/40 p-1 rounded-sm bg-gray-50/50">
-                            <span>تأشيرة وختم المقتصد / مسير المصالح الاقتصادية:</span>
-                            <div className="h-9"></div>
-                          </div>
-                          {includeSupervisorStamp && (
-                            <div className="border border-black/40 p-1 rounded-sm bg-gray-50/50">
-                              <span>الناظر (التوقيع والختم):</span>
-                              <div className="h-9"></div>
+                        <div className="grid grid-cols-4 border border-black text-center divide-x divide-x-reverse divide-black">
+                          <div className="flex flex-col">
+                            <div className="bg-[#eef1ec] border-b border-black py-1 px-1 text-[6.5pt] font-extrabold">
+                              الفهرس<span className="block text-[5.5pt] text-gray-700" dir="ltr">Fichier</span>
                             </div>
-                          )}
-                          <div className="border border-black/40 p-1 rounded-sm bg-gray-50/50">
-                            <span>تأشيرة وختم رئيس المؤسسة (المدير):</span>
-                            <div className="h-9"></div>
+                            <div className="min-h-[38px] flex items-center justify-center p-1 text-[7pt] font-black">
+                              {fichierVal || '............'}
+                            </div>
+                          </div>
+                          <div className="flex flex-col">
+                            <div className="bg-[#eef1ec] border-b border-black py-1 px-1 text-[6.5pt] font-extrabold">
+                              الفرع<span className="block text-[5.5pt] text-gray-700" dir="ltr">Section</span>
+                            </div>
+                            <div className="min-h-[38px] flex items-center justify-center p-1 text-[7pt] font-black">
+                              {sectionVal || '............'}
+                            </div>
+                          </div>
+                          <div className="flex flex-col">
+                            <div className="bg-[#eef1ec] border-b border-black py-1 px-1 text-[6.5pt] font-extrabold">
+                              رقم الجرد<span className="block text-[5.5pt] text-gray-700" dir="ltr">N° d'inventaire</span>
+                            </div>
+                            <div className="min-h-[38px] flex items-center justify-center p-1 text-[9pt] font-black font-mono">
+                              {isBlankFallback ? '............' : item.serialNumber}
+                            </div>
+                          </div>
+                          <div className="flex flex-col">
+                            <div className="bg-[#eef1ec] border-b border-black py-1 px-1 text-[6.5pt] font-extrabold">
+                              ختم المؤسسة<span className="block text-[5.5pt] text-gray-700" dir="ltr">Cachet de l'établissement</span>
+                            </div>
+                            <div className="min-h-[38px] flex items-center justify-center p-1">
+                              {includeQrCode && !isBlankFallback ? (
+                                <QRCodeSVG value={`DZ-EDU-DIDACTIC:${item.serialNumber}:${item.name}`} size={28} />
+                              ) : (
+                                <span className="text-[6pt] text-gray-500">الختم الرسمي / Cachet</span>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      )}
-                    </div>
-                  </div>
-                )}
 
-                {/* --- BACK OF CARD (الوجه الخلفي - الظهر) --- */}
-                {(printSides === 'both' || printSides === 'back') && (
-                  <div className={paperFormat === 'A5' ? 'pcard-a5' : 'pcard-a4'}>
-                    {/* Back Header Banner */}
-                    <div className="border-b-2 border-black pb-1 mb-2">
-                      <div className="flex justify-between items-center text-[7.5pt] font-bold">
-                        <div>التكفل المستمر وحركات التعيين والإتلاف</div>
-                        <div className="text-center font-black text-[9pt] underline">
-                          بطاقة جرد رقم: {item.serialNumber} — {item.name}
+                        <div className="border border-black bg-white flex-1 flex flex-col">
+                          <div className="bg-[#eef1ec] border-b border-black px-2 py-0.5 flex items-center justify-between text-[7pt] font-black">
+                            <span>التعيين / DÉSIGNATION</span>
+                            <span className="text-[5.8pt] font-bold text-gray-700">(أحرف طباعية كبيرة / Lettres Capitales d'Imprimerie)</span>
+                          </div>
+                          <div className="p-2 flex-1 flex items-center font-black text-[9.5pt]">
+                            {isBlankFallback ? <div className={`w-full border-b ${lineBorderStyle} border-gray-600 h-4`} /> : item.name}
+                          </div>
                         </div>
-                        <div>الجمهورية الجزائرية الديمقراطية الشعبية</div>
-                      </div>
-                    </div>
 
-                    {/* Section 1: Prise en charge continue (التكفل المستمر) */}
-                    <div className="mb-2">
-                      <div className="bg-gray-100 border border-black px-2 py-0.5 font-black text-[7.5pt] mb-1">
-                        1. التـكـفـل الـمـسـتـمـر (Prise en charge continue)
-                      </div>
-                      <table className="w-full border-collapse border border-black text-[7pt] text-center">
-                        <thead>
-                          <tr className="bg-gray-50 font-bold border-b border-black">
-                            <th className="border border-black p-1 w-24">التاريخ</th>
-                            <th className="border border-black p-1">اسم ولقب الموظف المسؤول</th>
-                            <th className="border border-black p-1 w-28">الصفة / الوظيفة</th>
-                            <th className="border border-black p-1 w-24">إمضاء المعني</th>
-                            <th className="border border-black p-1 w-24">تأشيرة المقتصد</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {[...Array(paperFormat === 'A4' ? 6 : 4)].map((_, i) => (
-                            <tr key={i} className="border-b border-black h-5">
-                              <td className="border border-black"></td>
-                              <td className="border border-black"></td>
-                              <td className="border border-black"></td>
-                              <td className="border border-black"></td>
-                              <td className="border border-black"></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* Section 2: Changement d'affectation (تغيير التعيين) */}
-                    <div className="mb-2">
-                      <div className="bg-gray-100 border border-black px-2 py-0.5 font-black text-[7.5pt] mb-1">
-                        2. تـغـيـيـر الـتـعـيـيـن (Changement d'affectation)
-                      </div>
-                      <table className="w-full border-collapse border border-black text-[7pt] text-center">
-                        <thead>
-                          <tr className="bg-gray-50 font-bold border-b border-black">
-                            <th className="border border-black p-1 w-24" rowSpan={2}>تاريخ القرار</th>
-                            <th className="border border-black p-1 w-14" rowSpan={2}>الكمية</th>
-                            <th className="border border-black p-1 w-28" rowSpan={2}>رقم الجرد الجديد</th>
-                            <th className="border border-black p-1" rowSpan={2}>التعيين الجديد (المخبر / القاعة)</th>
-                            <th className="border border-black p-0.5" colSpan={2}>الإمضاء والتأشيرة</th>
-                          </tr>
-                          <tr className="bg-gray-50 font-bold border-b border-black">
-                            <th className="border border-black p-0.5 w-20">المقتصد</th>
-                            <th className="border border-black p-0.5 w-20">العون المسؤول</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {[...Array(paperFormat === 'A4' ? 4 : 2)].map((_, i) => (
-                            <tr key={i} className="border-b border-black h-5">
-                              <td className="border border-black"></td>
-                              <td className="border border-black"></td>
-                              <td className="border border-black"></td>
-                              <td className="border border-black"></td>
-                              <td className="border border-black"></td>
-                              <td className="border border-black"></td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* Section 3: Sortie & Réforme (الإسقاط والإتلاف والخروج) */}
-                    <div className="flex-1 flex flex-col justify-between">
-                      <div>
-                        <div className="bg-gray-100 border border-black px-2 py-0.5 font-black text-[7.5pt] mb-1">
-                          3. الإسـقـاط والإتـلاف والخـروج (Réforme / Sortie / Décharge)
+                        <div className="border border-black bg-white flex-1 flex flex-col">
+                          <div className="bg-[#eef1ec] border-b border-black px-2 py-0.5 flex items-center justify-between text-[7pt] font-black">
+                            <span>الخصائص / CARACTÉRISTIQUES</span>
+                            <span className="text-[5.8pt] font-bold text-gray-700">Spécifications techniques</span>
+                          </div>
+                          <div className="p-2 flex-1 flex items-center text-[7.5pt] font-semibold">
+                            {isBlankFallback ? <div className={`w-full border-b ${lineBorderStyle} border-gray-600 h-4`} /> : (item.notes || '')}
+                          </div>
                         </div>
-                        <table className="w-full border-collapse border border-black text-[7pt] text-center">
+
+                        <table className="w-full border-collapse border border-black text-[6.8pt] text-center table-fixed">
                           <thead>
-                            <tr className="bg-gray-50 font-bold border-b border-black">
-                              <th className="border border-black p-1 w-24" rowSpan={2}>تاريخ القرار / السند</th>
-                              <th className="border border-black p-1 w-14" rowSpan={2}>الكمية</th>
-                              <th className="border border-black p-1" rowSpan={2}>سبب الخروج أو الإتلاف (كسر / تقادم)</th>
-                              <th className="border border-black p-1 w-28" rowSpan={2}>رقم محضر الإسقاط</th>
-                              <th className="border border-black p-0.5" colSpan={2}>الإمضاء والتأشيرة</th>
-                            </tr>
-                            <tr className="bg-gray-50 font-bold border-b border-black">
-                              <th className="border border-black p-0.5 w-20">المقتصد</th>
-                              <th className="border border-black p-0.5 w-20">رئيس المؤسسة</th>
+                            <tr className="bg-[#eef1ec] font-extrabold border-b border-black">
+                              <th className="border border-black p-1 w-[15%]">تاريخ الدخول<span className="block text-[5.5pt]" dir="ltr">Date d'entrée</span></th>
+                              <th className="border border-black p-1 w-[9%]">الكمية<span className="block text-[5.5pt]" dir="ltr">Qté</span></th>
+                              <th className="border border-black p-1 w-[15%]">سعر الوحدة<span className="block text-[5.5pt]" dir="ltr">P.U.</span></th>
+                              <th className="border border-black p-1 w-[16%]">المبلغ<span className="block text-[5.5pt]" dir="ltr">Montant</span></th>
+                              <th className="border border-black p-1 w-[23%]">الممون<span className="block text-[5.5pt]" dir="ltr">Fournisseur</span></th>
+                              <th className="border border-black p-1 w-[22%]">التخصيص<span className="block text-[5.5pt]" dir="ltr">Affectation</span></th>
                             </tr>
                           </thead>
                           <tbody>
-                            {[...Array(paperFormat === 'A4' ? 3 : 2)].map((_, i) => (
-                              <tr key={i} className="border-b border-black h-5">
-                                <td className="border border-black"></td>
-                                <td className="border border-black"></td>
-                                <td className="border border-black"></td>
-                                <td className="border border-black"></td>
-                                <td className="border border-black"></td>
-                                <td className="border border-black"></td>
+                            {!isBlankFallback && (
+                              <tr className="border-b border-black font-bold tabular-nums h-6">
+                                <td className="border border-black p-1">{item.foundationalInventory || '—'}</td>
+                                <td className="border border-black p-1 font-black">{item.totalQuantity}</td>
+                                <td className="border border-black p-1">{item.price ? `${item.price} دج` : '—'}</td>
+                                <td className="border border-black p-1 font-black">{amountVal}</td>
+                                <td className="border border-black p-1">{item.supplier || '—'}</td>
+                                <td className="border border-black p-1">{affectationVal || 'مخبر الوسائل التعليمية'}</td>
+                              </tr>
+                            )}
+                            {[...Array(isBlankFallback ? 5 : 4)].map((_, rIdx) => (
+                              <tr key={rIdx} className="border-b border-black h-6">
+                                <td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" />
                               </tr>
                             ))}
                           </tbody>
                         </table>
                       </div>
+                    </div>
+                  )}
 
-                      {/* Back Bottom Note */}
-                      <div className="text-[6.5pt] text-gray-700 italic border-t border-black pt-1 mt-2 text-center">
-                        هذه البطاقة وثيقة محاسبية وإدارية رسمية تابعة للجرد الدائم للوسائل التعليمية، وتحفظ في ملف الجرد بمصلحة الاقتصاد والمخبر.
+                  {/* --- VERSO (الظهر الخلفي) --- */}
+                  {(printSides === 'both' || printSides === 'back') && (
+                    <div className={paperFormat === 'A5' ? 'pcard-a5' : 'pcard-a4'}>
+                      <div className="flex flex-col h-full justify-between gap-1.5">
+                        <div className="border border-black bg-[#f4f6f2] px-2.5 py-1 flex items-center justify-between">
+                          <div className="text-[9.5pt] font-black">
+                            بطاقة جرد الوسائل التعليمية {!isBlankFallback && `(${item.serialNumber})`}
+                          </div>
+                          <div className="text-[7.5pt] font-extrabold" dir="ltr">FICHE D'INVENTAIRE</div>
+                        </div>
+
+                        <div className="flex-1 flex flex-col">
+                          <div className="bg-[#2b3d22] text-white border border-black border-b-0 px-2 py-0.5 flex justify-between text-[7pt] font-black">
+                            <span>أ. التكفل المستمر</span>
+                            <span dir="ltr">Prise en charge continue</span>
+                          </div>
+                          <table className="w-full flex-1 border-collapse border border-black text-[6.8pt] text-center table-fixed">
+                            <thead>
+                              <tr className="bg-[#eef1ec] font-extrabold border-b border-black">
+                                <th className="border border-black p-1 w-[22%]">التاريخ / Date</th>
+                                <th className="border border-black p-1 w-[50%]">اسم الموظف المسؤول / Nom de l'agent responsable</th>
+                                <th className="border border-black p-1 w-[28%]">الإمضاء / Signature</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {[...Array(paperFormat === 'A4' ? 8 : 6)].map((_, i) => (
+                                <tr key={i} className="border-b border-black">
+                                  <td className="border border-black" /><td className="border border-black" /><td className="border border-black" />
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <div className="flex-1 flex flex-col">
+                          <div className="bg-[#2b3d22] text-white border border-black border-b-0 px-2 py-0.5 flex justify-between text-[7pt] font-black">
+                            <span>ب. تغيير التعيين</span>
+                            <span dir="ltr">Changement d'affectation</span>
+                          </div>
+                          <table className="w-full flex-1 border-collapse border border-black text-[6.5pt] text-center table-fixed">
+                            <thead>
+                              <tr className="bg-[#eef1ec] font-extrabold border-b border-black">
+                                <th className="border border-black p-1 w-[15%]" rowSpan={2}>تاريخ القرار<span className="block text-[5pt]" dir="ltr">Date de décision</span></th>
+                                <th className="border border-black p-1 w-[8%]" rowSpan={2}>الكمية<span className="block text-[5pt]" dir="ltr">Qté</span></th>
+                                <th className="border border-black p-0.5 w-[32%]" colSpan={2}>الإمضاء / Signature</th>
+                                <th className="border border-black p-1 w-[18%]" rowSpan={2}>رقم الجرد<span className="block text-[5pt]" dir="ltr">N° d'inventaire</span></th>
+                                <th className="border border-black p-1 w-[27%]" rowSpan={2}>التعيين الجديد<span className="block text-[5pt]" dir="ltr">Nouvelle affectation</span></th>
+                              </tr>
+                              <tr className="bg-[#eef1ec] font-extrabold border-b border-black">
+                                <th className="border border-black p-0.5 w-[16%]">المقتصد / Économe</th>
+                                <th className="border border-black p-0.5 w-[16%]">العون / Agent</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {[...Array(paperFormat === 'A4' ? 6 : 5)].map((_, i) => (
+                                <tr key={i} className="border-b border-black">
+                                  <td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" />
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <div className="flex-1 flex flex-col">
+                          <div className="bg-[#2b3d22] text-white border border-black border-b-0 px-2 py-0.5 flex justify-between text-[7pt] font-black">
+                            <span>ج. الإتلاف</span>
+                            <span dir="ltr">Réforme / Mise au rebut</span>
+                          </div>
+                          <table className="w-full flex-1 border-collapse border border-black text-[6.5pt] text-center table-fixed">
+                            <thead>
+                              <tr className="bg-[#eef1ec] font-extrabold border-b border-black">
+                                <th className="border border-black p-1 w-[15%]" rowSpan={2}>تاريخ القرار<span className="block text-[5pt]" dir="ltr">Date de décision</span></th>
+                                <th className="border border-black p-1 w-[8%]" rowSpan={2}>الكمية<span className="block text-[5pt]" dir="ltr">Qté</span></th>
+                                <th className="border border-black p-0.5 w-[32%]" colSpan={2}>الإمضاء / Signature</th>
+                                <th className="border border-black p-1 w-[18%]" rowSpan={2}>رقم الجرد<span className="block text-[5pt]" dir="ltr">N° d'inventaire</span></th>
+                                <th className="border border-black p-1 w-[27%]" rowSpan={2}>ملاحظة (التعيين)<span className="block text-[5pt]" dir="ltr">Observation</span></th>
+                              </tr>
+                              <tr className="bg-[#eef1ec] font-extrabold border-b border-black">
+                                <th className="border border-black p-0.5 w-[16%]">المقتصد / Économe</th>
+                                <th className="border border-black p-0.5 w-[16%]">العون / Agent</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {[...Array(paperFormat === 'A4' ? 6 : 5)].map((_, i) => (
+                                <tr key={i} className="border-b border-black">
+                                  <td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" /><td className="border border-black" />
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <div className="text-[6pt] text-gray-700 border-t border-black pt-1 text-center">
+                          بطاقة جرد فردية مزدوجة اللغة (عربي / فرنسي) — Fiche d'inventaire bilingue du matériel didactique
+                        </div>
                       </div>
                     </div>
-                  </div>
-                )}
-              </React.Fragment>
-            ))}
+                  )}
+                </React.Fragment>
+              );
+            })}
           </div>
         )}
       </div>
@@ -1008,43 +1126,54 @@ export default function InventoryCardsRegistry() {
           ========================================================================= */}
       <div className="max-w-7xl mx-auto p-4 md:p-8 bg-surface shadow-2xl rounded-[40px] my-8 font-sans transition-all duration-500 no-print" dir={i18n.language === 'ar' ? 'rtl' : 'ltr'}>
         {/* Official Algeria Header */}
-        <div className="border-b-4 border-double border-primary/20 pb-8 mb-10">
-          <div className="flex flex-col md:flex-row justify-between items-start gap-8 text-sm font-bold text-on-surface/80">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 bg-primary rounded-full" />
-                {t('inventory_cards.directorate_label', 'مديرية التربية لولاية:')} {directorate}
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 bg-primary rounded-full" />
-                {formatSchoolWithCommune(schoolName, commune)}
-              </div>
-            </div>
-            
-            <div className="text-center space-y-2 flex-1">
-              <div className="flex justify-center mb-4">
-                <img src={logo} alt="Ministry Logo" className="h-20 w-auto object-contain" />
-              </div>
-              <p className="text-xl font-black text-primary tracking-tight">الجمهورية الجزائرية الديمقراطية الشعبية</p>
-              <p className="text-lg font-bold">وزارة التربية الوطنية</p>
+        <header className="border-b-4 border-double border-primary/20 pb-6 mb-8">
+          <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-6 text-sm font-bold text-on-surface/85">
+            <div className="space-y-1 text-center md:text-start leading-relaxed">
+              <p className="font-black text-on-surface">
+                {directorate?.trim().startsWith('مديرية')
+                  ? directorate.trim()
+                  : `${t('inventory_cards.directorate_label', 'مديرية التربية لولاية:')} ${directorate || ''}`.trim()}
+              </p>
+              <p className="font-bold text-on-surface/80">{formatSchoolWithCommune(schoolName, commune)}</p>
+              <p className="text-xs font-bold text-secondary">مخبر الوسائل التعليمية والعلوم</p>
             </div>
 
-            <div className="space-y-2 text-start md:text-end">
-              <p className="bg-primary/5 px-4 py-1.5 rounded-full inline-block">
-                {t('inventory_cards.academic_year', 'السنة الدراسية:')} <span className="font-black">{academicYear || '2025/2026'}</span>
+            <div className="flex flex-col items-center justify-center text-center order-first md:order-none">
+              <p className="text-lg sm:text-xl font-black text-primary tracking-tight whitespace-nowrap">
+                الجمهورية الجزائرية الديمقراطية الشعبية
+              </p>
+              <p className="text-sm sm:text-base font-bold text-on-surface/90 mt-0.5">
+                وزارة التربية الوطنية
+              </p>
+              <div className="mt-3 flex items-center justify-center">
+                <img
+                  src={headerLogoSrc}
+                  alt="شعار المؤسسة"
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeaderLogoSrc(logo)}
+                  className="h-16 w-16 object-contain"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1 text-center md:text-end leading-relaxed">
+              <p className="text-on-surface/80">
+                {t('inventory_cards.academic_year', 'السنة الدراسية:')}{' '}
+                <span className="font-black text-primary tabular-nums">{academicYear || '2025/2026'}</span>
+              </p>
+              <p className="text-xs text-secondary">
+                إجمالي التجهيزات المسجلة:{' '}
+                <span className="font-black text-primary tabular-nums">{items.length}</span>
               </p>
             </div>
           </div>
-          
-          <div className="mt-12 text-center relative">
-            <div className="absolute inset-0 flex items-center" aria-hidden="true">
-              <div className="w-full border-t border-primary/10"></div>
-            </div>
-            <h2 className="relative inline-block bg-surface px-8 text-3xl font-black text-primary tracking-tighter decoration-primary decoration-4 underline-offset-8">
+
+          <div className="mt-6 pt-5 border-t border-primary/15 text-center">
+            <h2 className="text-2xl sm:text-3xl font-black text-primary tracking-tight">
               {t('inventory_cards.registry_title', 'سجل بطاقات الجرد - مخبر الوسائل التعليمية')}
             </h2>
           </div>
-        </div>
+        </header>
 
         {/* Regulatory Note: Glassware uses Stock Cards instead of Inventory Cards */}
         <div className="mb-6 no-print rounded-2xl border border-sky-200 dark:border-sky-800/50 bg-sky-50/70 dark:bg-sky-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -1121,11 +1250,22 @@ export default function InventoryCardsRegistry() {
             {/* BLANK FORM TEMPLATE BUTTON */}
             <button 
               onClick={openBlankPreview}
-              className="flex items-center gap-2 px-4 py-3.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30 rounded-2xl font-black shadow-sm transition-all text-xs cursor-pointer"
+              className="flex items-center gap-2 px-4 py-3.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30 rounded-2xl font-black shadow-sm transition-all text-xs cursor-pointer whitespace-nowrap shrink-0"
               title="طباعة استمارة بطاقة جرد فارغة للملء اليدوي"
             >
               <Edit3 size={16} />
               <span>استمارة فارغة</span>
+            </button>
+
+            {/* BILINGUAL DIDACTIC INVENTORY CARD TEMPLATE BUTTON */}
+            <button
+              type="button"
+              onClick={openDidacticCardPreview}
+              className="flex items-center gap-2 px-4 py-3.5 bg-primary/10 hover:bg-primary/15 text-primary border border-primary/25 rounded-2xl font-black shadow-xs transition-all text-xs cursor-pointer whitespace-nowrap shrink-0"
+              title="فتح نموذج بطاقة جرد الوسائل التعليمية المزدوج اللغة (عربي / فرنسي - Recto/Verso)"
+            >
+              <FileText size={16} />
+              <span>بطاقة جرد الوسائل التعليمية (عربي/فرنسي)</span>
             </button>
 
             {/* PRINT REGISTRY TABLE BUTTON */}
@@ -1203,27 +1343,58 @@ export default function InventoryCardsRegistry() {
                       <SlidersHorizontal size={20} />
                     </div>
                     <div>
-                      <h3 className="text-base font-black text-primary flex items-center gap-2">
-                        <span>لوحة خيارات وإعدادات طباعة بطاقات وسجل الجرد</span>
-                        <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
-                          النموذج الجزائري الرسمي المعتمد
-                        </span>
+                      <h3 className="text-base font-black text-primary">
+                        لوحة خيارات وإعدادات الطباعة الذكية
                       </h3>
-                      <p className="text-xs text-on-surface/60 font-medium mt-0.5">
-                        تخصيص كامل للمقاس، الأوجه، الترويسة، الأختام، نمط الألوان والتوفير الاقتصادي للحبر
+                      <p className="text-xs text-on-surface/65 font-medium mt-0.5 tabular-nums">
+                        {selectedIds.size > 0
+                          ? `نطاق مخصص: ${effectivePrintableItems.length} تجهيز محدد`
+                          : searchTerm.trim()
+                            ? `تصفية نشطة: "${searchTerm}" · ${effectivePrintableItems.length} من ${items.length}`
+                            : `${effectivePrintableItems.length} تجهيز جاهز من أصل ${items.length}`}
+                        {' · '}
+                        {printMetrics.pagesCount} صفحة ({printMetrics.sheetsNeeded} ورقة طباعة)
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => applySmartPreset('official_a5')}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-surface hover:bg-primary/10 hover:text-primary border border-outline/15 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      A5 رسمي
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applySmartPreset('eco_dual')}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-surface hover:bg-primary/10 hover:text-primary border border-outline/15 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      A4 مزدوج اقتصادي
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applySmartPreset('front_audit')}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-surface hover:bg-primary/10 hover:text-primary border border-outline/15 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      مراجعة أمامية + QR شامل
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applySmartPreset('blank_batch')}
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-black bg-surface hover:bg-amber-500/15 hover:text-amber-800 border border-outline/15 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      10 استمارات فارغة
+                    </button>
                     <button
                       type="button"
                       onClick={openPrintSettingsModal}
-                      className="px-3.5 py-2 rounded-xl text-xs font-black bg-surface hover:bg-surface-container text-primary border border-primary/20 flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg text-xs font-black bg-surface hover:bg-surface-container text-primary border border-primary/20 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0"
                       title="فتح إعدادات الطباعة العامة للمؤسسة والشعار"
                     >
                       <Settings size={14} />
-                      <span>إعدادات المؤسسة والشعار</span>
+                      <span>إعدادات المؤسسة</span>
                     </button>
                     <button
                       type="button"
@@ -1239,12 +1410,12 @@ export default function InventoryCardsRegistry() {
                 {/* Grid of Options Controls */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                   
-                  {/* Column 1: Print Scope & Filter */}
+                  {/* Column 1: Scope & Active Page Filter */}
                   <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-black text-primary flex items-center gap-1.5">
                         <Layers size={14} />
-                        <span>1. نطاق البطاقات المراد طباعتها:</span>
+                        <span>1. نطاق الطباعة من الصفحة:</span>
                       </span>
                       <span className="text-[10px] font-mono font-bold text-on-surface/60">
                         {printableItems.length} تجهيز
@@ -1253,16 +1424,19 @@ export default function InventoryCardsRegistry() {
 
                     <div className="space-y-1.5">
                       {[
-                        { id: 'all', label: `جميع البطاقات (${items.length})`, icon: Database },
-                        { id: 'table', label: 'سجل الجرد العام كجدول رسمي A4', icon: FileSpreadsheet },
-                        { id: 'single', label: 'بطاقة تجهيز مفردة', icon: FileText }
+                        { id: 'all', label: `البطاقات المعروضة (${printableItems.length})`, icon: Database },
+                        { id: 'single', label: 'بطاقة تجهيز محددة', icon: FileText },
+                        { id: 'table', label: 'جدول السجل العام (A4 أفقي)', icon: FileSpreadsheet }
                       ].map((sc) => (
                         <button
                           key={sc.id}
                           type="button"
                           onClick={() => {
                             setPrintScope(sc.id as PrintScope);
-                            if (sc.id === 'table') setPaperFormat('A4');
+                            if (sc.id === 'table') {
+                              setPrintModalMode('filled');
+                              setPaperFormat('A4');
+                            }
                             if (sc.id === 'single' && !selectedSingleItemId && printableItems[0]) {
                               setSelectedSingleItemId(printableItems[0].id);
                             }
@@ -1284,9 +1458,9 @@ export default function InventoryCardsRegistry() {
                     </div>
 
                     {/* Single card item selector dropdown */}
-                    {printScope === 'single' && (
+                    {printScope === 'single' && printModalMode === 'filled' && (
                       <div className="pt-2 border-t border-outline/10 space-y-1">
-                        <label className="text-[11px] font-bold text-on-surface/70 block">اختر التجهيز للطباعة:</label>
+                        <label className="text-[11px] font-bold text-on-surface/70 block">اختر التجهيز من القائمة:</label>
                         <select
                           value={selectedSingleItemId || (printableItems[0]?.id || '')}
                           onChange={(e) => {
@@ -1298,22 +1472,22 @@ export default function InventoryCardsRegistry() {
                         >
                           {printableItems.map((it, idx) => (
                             <option key={it.id || idx} value={it.id}>
-                              {it.serialNumber} — {it.name}
+                              {it.serialNumber} — {it.name} ({it.totalQuantity})
                             </option>
                           ))}
                         </select>
                       </div>
                     )}
 
-                    {/* Filter by status */}
+                    {/* Filter by status matching page stats */}
                     <div className="pt-2 border-t border-outline/10 space-y-1.5">
                       <span className="text-[11px] font-black text-on-surface/70 block">تصفية التجهيزات حسب الحالة:</span>
                       <div className="grid grid-cols-2 gap-1 text-[10px]">
                         {[
-                          { id: 'all', label: 'الكل' },
-                          { id: 'functional', label: 'جيدة فقط' },
-                          { id: 'maintenance', label: 'صيانة' },
-                          { id: 'broken', label: 'عاطلة / مفقودة' }
+                          { id: 'all', label: `الكل (${items.length})` },
+                          { id: 'functional', label: `جيدة (${stats.good})` },
+                          { id: 'maintenance', label: `صيانة (${stats.maintenance})` },
+                          { id: 'broken', label: `عاطلة (${stats.broken})` }
                         ].map(st => (
                           <button
                             key={st.id}
@@ -1333,87 +1507,165 @@ export default function InventoryCardsRegistry() {
                     </div>
                   </div>
 
-                  {/* Column 2: Paper Format & Orientation */}
+                  {/* Column 2: Template, Mode & Paper Format (or Table Info) */}
                   <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
-                    <span className="text-xs font-black text-primary flex items-center gap-1.5">
-                      <FileText size={14} />
-                      <span>2. مقاس الورق والتخطيط:</span>
-                    </span>
-
-                    <div className="space-y-2">
-                      {[
-                        { id: 'A5', label: 'A5 قياسي (148×210 mm)', desc: 'النموذج الوزاري المعتمد لكل بطاقة' },
-                        { id: 'A4', label: 'A4 كامل (210×297 mm)', desc: 'صفحة كاملة لكل بطاقة بخط كبير' },
-                        { id: 'A4_DUAL', label: 'A4 مزدوج (بطاقتان في الورقة)', desc: 'يوفر 50% من الورق مع خط قص منقط' }
-                      ].map((fmt) => (
-                        <button
-                          key={fmt.id}
-                          type="button"
-                          onClick={() => setPaperFormat(fmt.id as PaperFormat)}
-                          className={cn(
-                            "w-full p-2.5 rounded-xl text-right border transition-all cursor-pointer",
-                            paperFormat === fmt.id
-                              ? "bg-primary/10 border-primary text-primary shadow-xs"
-                              : "bg-surface-container-low hover:bg-surface-container border-transparent text-on-surface/80"
-                          )}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-black">{fmt.label}</span>
-                            {paperFormat === fmt.id && <Check size={14} />}
+                    {printScope === 'table' ? (
+                      <>
+                        <span className="text-xs font-black text-primary flex items-center gap-1.5">
+                          <FileSpreadsheet size={14} />
+                          <span>2. تخطيط جدول السجل العام:</span>
+                        </span>
+                        <div className="p-3 rounded-xl bg-primary/5 border border-primary/15 space-y-1.5 text-[11px]">
+                          <div className="font-black text-primary">مقاس A4 أفقي (Landscape)</div>
+                          <p className="text-on-surface/70 leading-relaxed">
+                            يطبع الأعمدة التسعة الظاهرة في سجل الصفحة (رقم التسجيل، تاريخ التكفل، التعيين، الممون، القيمة، الموقع، الخروج، الملاحظات) وفق الترتيب والبحث الحالي.
+                          </p>
+                          <div className="pt-1 font-bold text-on-surface/80">
+                            عدد السطور الجاهزة: <span className="font-mono text-primary">{printableItems.length}</span> سطر
                           </div>
-                          <p className="text-[10px] text-on-surface/50 font-medium mt-0.5">{fmt.desc}</p>
-                        </button>
-                      ))}
-                    </div>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="pb-1 border-b border-outline/10">
+                          <span className="text-xs font-black text-primary flex items-center gap-1.5">
+                            <FileText size={14} />
+                            <span>2. مقاس الورق (بطاقة الوسائل التعليمية):</span>
+                          </span>
+                        </div>
 
-                    {/* Sides selector */}
-                    {printScope !== 'table' && (
-                      <div className="pt-2 border-t border-outline/10 space-y-1.5">
-                        <span className="text-[11px] font-black text-on-surface/70 block">أوجه الطباعة:</span>
-                        <div className="grid grid-cols-3 gap-1">
+                        <div className="space-y-1.5">
                           {[
-                            { id: 'both', label: 'الوجهان' },
-                            { id: 'front', label: 'أمامي' },
-                            { id: 'back', label: 'خلفي' }
-                          ].map(sd => (
+                            { id: 'A5', label: 'A5 قياسي (148×210 mm)', desc: 'المقاس الرسمي المعتمد للبطاقة الفردية' },
+                            { id: 'A4', label: 'A4 كامل (210×297 mm)', desc: 'صفحة كاملة بخط وجداول موسعة' },
+                            { id: 'A4_DUAL', label: 'A4 مزدوج (بطاقتان/ورقة)', desc: 'بطاقتان A5 في الورقة مع خط قص' }
+                          ].map((fmt) => (
                             <button
-                              key={sd.id}
+                              key={fmt.id}
                               type="button"
-                              onClick={() => setPrintSides(sd.id as PrintSides)}
+                              onClick={() => setPaperFormat(fmt.id as PaperFormat)}
                               className={cn(
-                                "py-1.5 px-2 rounded-lg text-xs font-bold border transition-all text-center cursor-pointer",
-                                printSides === sd.id
-                                  ? "bg-primary text-white border-primary"
-                                  : "bg-surface-container-low border-transparent text-on-surface/70 hover:bg-surface-container"
+                                "w-full p-2 rounded-xl text-right border transition-all cursor-pointer",
+                                paperFormat === fmt.id
+                                  ? "bg-primary/10 border-primary text-primary shadow-xs"
+                                  : "bg-surface-container-low hover:bg-surface-container border-transparent text-on-surface/80"
                               )}
                             >
-                              {sd.label}
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-black">{fmt.label}</span>
+                                {paperFormat === fmt.id && <Check size={14} />}
+                              </div>
+                              <p className="text-[10px] text-on-surface/50 font-medium mt-0.5">{fmt.desc}</p>
                             </button>
                           ))}
                         </div>
-                      </div>
+
+                        {/* Sides selector */}
+                        <div className="pt-2 border-t border-outline/10 space-y-1.5">
+                          <span className="text-[11px] font-black text-on-surface/70 block">أوجه الطباعة:</span>
+                          <div className="grid grid-cols-3 gap-1">
+                            {[
+                              { id: 'both', label: 'الوجهان' },
+                              { id: 'front', label: 'الأمامي' },
+                              { id: 'back', label: 'الخلفي' }
+                            ].map(sd => (
+                              <button
+                                key={sd.id}
+                                type="button"
+                                onClick={() => setPrintSides(sd.id as PrintSides)}
+                                className={cn(
+                                  "py-1.5 px-2 rounded-lg text-xs font-bold border transition-all text-center cursor-pointer",
+                                  printSides === sd.id
+                                    ? "bg-primary text-white border-primary"
+                                    : "bg-surface-container-low border-transparent text-on-surface/70 hover:bg-surface-container"
+                                )}
+                              >
+                                {sd.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </>
                     )}
                   </div>
 
-                  {/* Column 3: Color Mode & Copies */}
+                  {/* Column 3: Color Mode, Fill Mode & Copies */}
                   <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
                     <span className="text-xs font-black text-primary flex items-center gap-1.5">
                       <Droplet size={14} />
-                      <span>3. نمط الألوان واستهلاك الحبر:</span>
+                      <span>3. نمط التعبئة والألوان والنسخ:</span>
                     </span>
 
-                    <div className="space-y-2">
+                    {printScope !== 'table' && (
+                      <div className="grid grid-cols-2 gap-1.5 pb-2 border-b border-outline/10">
+                        <button
+                          type="button"
+                          onClick={() => setPrintModalMode('filled')}
+                          className={cn(
+                            "py-1.5 px-2 rounded-lg text-[11px] font-black border transition-all text-center cursor-pointer",
+                            printModalMode === 'filled'
+                              ? "bg-primary text-white border-primary"
+                              : "bg-surface-container-low border-transparent text-on-surface/70 hover:bg-surface-container"
+                          )}
+                        >
+                          معبأة من السجل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPrintModalMode('blank')}
+                          className={cn(
+                            "py-1.5 px-2 rounded-lg text-[11px] font-black border transition-all text-center cursor-pointer",
+                            printModalMode === 'blank'
+                              ? "bg-amber-600 text-white border-amber-600"
+                              : "bg-surface-container-low border-transparent text-on-surface/70 hover:bg-surface-container"
+                          )}
+                        >
+                          استمارة فارغة
+                        </button>
+                      </div>
+                    )}
+
+                    {printScope !== 'table' && printModalMode === 'blank' && (
+                      <div className="grid grid-cols-2 gap-1.5 pb-2 border-b border-outline/10">
+                        <button
+                          type="button"
+                          onClick={() => setLineStyle('dotted')}
+                          className={cn(
+                            "py-1.5 px-2 rounded-lg text-[10.5px] font-bold border transition-all text-center cursor-pointer",
+                            lineStyle === 'dotted'
+                              ? "bg-amber-500/20 text-amber-800 border-amber-500/40"
+                              : "bg-surface-container-low border-transparent text-on-surface/70"
+                          )}
+                        >
+                          أسطر منقطة (...)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLineStyle('solid')}
+                          className={cn(
+                            "py-1.5 px-2 rounded-lg text-[10.5px] font-bold border transition-all text-center cursor-pointer",
+                            lineStyle === 'solid'
+                              ? "bg-amber-500/20 text-amber-800 border-amber-500/40"
+                              : "bg-surface-container-low border-transparent text-on-surface/70"
+                          )}
+                        >
+                          أسطر متصلة (___)
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
                       {[
-                        { id: 'color', label: 'ملون رسمي', desc: 'ألوان متناسقة للوثائق الرسمية المميزة', badge: 'عالي الجودة' },
-                        { id: 'grayscale', label: 'تدرج رمادي لتوفير الحبر', desc: 'خلفيات رمادية ونصوص سوداء حادة لتوفير مسحوق الحبر', badge: 'اقتصادي (Eco)' },
-                        { id: 'bw', label: 'أبيض وأسود للنسخ', desc: 'أبيض وأسود عالي التباين مناسب لآلات النسخ والفاكس', badge: 'نسخ سريع' }
+                        { id: 'color', label: 'ملون رسمي', badge: 'عالي الجودة' },
+                        { id: 'grayscale', label: 'تدرج رمادي (اقتصادي)', badge: 'Eco' },
+                        { id: 'bw', label: 'أبيض وأسود للنسخ', badge: 'نسخ سريع' }
                       ].map((cm) => (
                         <button
                           key={cm.id}
                           type="button"
                           onClick={() => setColorMode(cm.id as PrintColorMode)}
                           className={cn(
-                            "w-full p-2.5 rounded-xl text-right border transition-all cursor-pointer",
+                            "w-full p-2 rounded-xl text-right border transition-all cursor-pointer",
                             colorMode === cm.id
                               ? "bg-amber-500/15 border-amber-600 text-amber-900 dark:text-amber-200 shadow-xs"
                               : "bg-surface-container-low hover:bg-surface-container border-transparent text-on-surface/80"
@@ -1423,7 +1675,6 @@ export default function InventoryCardsRegistry() {
                             <span className="text-xs font-black">{cm.label}</span>
                             <span className="text-[9px] px-1.5 py-0.5 rounded bg-surface border border-outline/10 font-bold">{cm.badge}</span>
                           </div>
-                          <p className="text-[10px] text-on-surface/50 font-medium mt-0.5">{cm.desc}</p>
                         </button>
                       ))}
                     </div>
@@ -1451,48 +1702,170 @@ export default function InventoryCardsRegistry() {
                     </div>
                   </div>
 
-                  {/* Column 4: Official Documentation & Stamps */}
+                  {/* Column 4: Context-Specific Elements for Selected Template/Scope */}
                   <div className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
                     <span className="text-xs font-black text-primary flex items-center gap-1.5">
                       <Stamp size={14} />
-                      <span>4. عناصر التوثيق والأختام الرسمية:</span>
+                      <span>
+                        {printScope === 'table'
+                          ? '4. توثيق السجل الإجمالي:'
+                          : '4. حقول وتوثيق البطاقة المزدوجة:'}
+                      </span>
                     </span>
 
                     <div className="space-y-2 text-xs font-bold text-on-surface/80">
-                      <label className="flex items-center justify-between p-2 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer">
-                        <span>الترويسة الرسمية للجمهورية</span>
-                        <input
-                          type="checkbox"
-                          checked={includeOfficialHeader}
-                          onChange={(e) => setIncludeOfficialHeader(e.target.checked)}
-                          className="rounded text-primary focus:ring-primary h-4 w-4"
-                        />
-                      </label>
+                      {printScope !== 'table' && (
+                        <>
+                          <label className="flex items-center justify-between p-2 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer">
+                            <span>الترويسة الرسمية للجمهورية</span>
+                            <input
+                              type="checkbox"
+                              checked={includeOfficialHeader}
+                              onChange={(e) => setIncludeOfficialHeader(e.target.checked)}
+                              className="rounded text-primary focus:ring-primary h-4 w-4"
+                            />
+                          </label>
 
-                      <label className="flex items-center justify-between p-2 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer">
-                        <span className="flex items-center gap-1.5">
-                          <QrCode size={13} className="text-primary" />
-                          <span>رمز الاستجابة السريعة (QR)</span>
-                        </span>
-                        <input
-                          type="checkbox"
-                          checked={includeQrCode}
-                          onChange={(e) => setIncludeQrCode(e.target.checked)}
-                          className="rounded text-primary focus:ring-primary h-4 w-4"
-                        />
-                      </label>
+                          <label className="flex items-center justify-between p-2 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer">
+                            <span className="flex items-center gap-1.5">
+                              <QrCode size={13} className="text-primary" />
+                              <span>رمز QR في خانة ختم المؤسسة</span>
+                            </span>
+                            <input
+                              type="checkbox"
+                              checked={includeQrCode}
+                              onChange={(e) => setIncludeQrCode(e.target.checked)}
+                              className="rounded text-primary focus:ring-primary h-4 w-4"
+                            />
+                          </label>
+                        </>
+                      )}
 
-                      <label className="flex items-center justify-between p-2 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer">
-                        <span>خانات التأشيرات والأختام الرسمية</span>
-                        <input
-                          type="checkbox"
-                          checked={includeStampBox}
-                          onChange={(e) => setIncludeStampBox(e.target.checked)}
-                          className="rounded text-primary focus:ring-primary h-4 w-4"
-                        />
-                      </label>
+                      {printScope !== 'table' && (
+                        <div className="pt-1 space-y-1.5 border-t border-outline/10">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10.5px] font-black text-primary">ارتفاع جدول القيد المالي:</span>
+                            <div className="flex items-center gap-1">
+                              {[
+                                { id: 'compact', label: 'منخفض' },
+                                { id: 'standard', label: 'قياسي' },
+                                { id: 'expanded', label: 'موسع' }
+                              ].map(h => (
+                                <button
+                                  key={h.id}
+                                  type="button"
+                                  onClick={() => setFinancialTableHeight(h.id as FinancialTableHeight)}
+                                  className={cn(
+                                    "px-2 py-0.5 rounded text-[10px] font-black border cursor-pointer transition-colors",
+                                    financialTableHeight === h.id
+                                      ? "bg-primary text-white border-primary"
+                                      : "bg-surface-container-low border-outline/15 text-on-surface/70"
+                                  )}
+                                >
+                                  {h.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <span className="text-[10.5px] font-black text-primary block pt-1">
+                            تعبئة افتراضية لشريط الترقيم والتخصيص:
+                          </span>
+                          <input
+                            type="text"
+                            placeholder="الفهرس / Fichier (اختياري)"
+                            value={didacticDefaults.fichier}
+                            onChange={(e) => setDidacticDefaults(prev => ({ ...prev, fichier: e.target.value }))}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline/15 text-[11px] font-bold outline-none focus:border-primary"
+                          />
+                          <input
+                            type="text"
+                            placeholder="الفرع / Section (اختياري)"
+                            value={didacticDefaults.section}
+                            onChange={(e) => setDidacticDefaults(prev => ({ ...prev, section: e.target.value }))}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline/15 text-[11px] font-bold outline-none focus:border-primary"
+                          />
+                          <input
+                            type="text"
+                            placeholder="التخصيص / Affectation (اختياري)"
+                            value={didacticDefaults.affectation}
+                            onChange={(e) => setDidacticDefaults(prev => ({ ...prev, affectation: e.target.value }))}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline/15 text-[11px] font-bold outline-none focus:border-primary"
+                          />
+                        </div>
+                      )}
 
-                      {includeStampBox && (
+                      {printScope !== 'table' && (
+                        <div className="pt-1.5 space-y-1.5 border-t border-outline/10">
+                          {printSides === 'both' && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10.5px] font-bold text-on-surface/75">ترتيب الوجهين:</span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setDuplexOrder('interleaved')}
+                                  className={cn(
+                                    "px-2 py-0.5 rounded text-[10px] font-black border cursor-pointer",
+                                    duplexOrder === 'interleaved' ? "bg-primary text-white border-primary" : "bg-surface-container-low border-outline/15"
+                                  )}
+                                >
+                                  متسلسل
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDuplexOrder('front_then_back')}
+                                  className={cn(
+                                    "px-2 py-0.5 rounded text-[10px] font-black border cursor-pointer",
+                                    duplexOrder === 'front_then_back' ? "bg-primary text-white border-primary" : "bg-surface-container-low border-outline/15"
+                                  )}
+                                  title="الأوجه الأمامية أولاً ثم الخلفية للطباعة اليدوية على وجهين"
+                                >
+                                  يدوي (أمام ← خلف)
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {includeQrCode && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10.5px] font-bold text-on-surface/75">تفاصيل QR:</span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setQrPayloadMode('short')}
+                                  className={cn(
+                                    "px-2 py-0.5 rounded text-[10px] font-black border cursor-pointer",
+                                    qrPayloadMode === 'short' ? "bg-primary text-white border-primary" : "bg-surface-container-low border-outline/15"
+                                  )}
+                                >
+                                  مختصر
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setQrPayloadMode('full')}
+                                  className={cn(
+                                    "px-2 py-0.5 rounded text-[10px] font-black border cursor-pointer",
+                                    qrPayloadMode === 'full' ? "bg-primary text-white border-primary" : "bg-surface-container-low border-outline/15"
+                                  )}
+                                >
+                                  شامل
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          <label className="flex items-center justify-between p-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer text-[11px]">
+                            <span>ترقيم الصفحات وتاريخ الطباعة</span>
+                            <input
+                              type="checkbox"
+                              checked={includePageFooter}
+                              onChange={(e) => setIncludePageFooter(e.target.checked)}
+                              className="rounded text-primary focus:ring-primary h-3.5 w-3.5"
+                            />
+                          </label>
+                        </div>
+                      )}
+
+                      {printScope === 'table' && (
                         <label className="flex items-center justify-between p-2 rounded-xl bg-primary/10 border border-primary/20 text-primary transition-colors cursor-pointer">
                           <span>خانة الناظر (التوقيع والختم)</span>
                           <input
@@ -1562,8 +1935,8 @@ export default function InventoryCardsRegistry() {
                     </button>
                   </div>
 
-                  <div className="text-xs font-bold text-on-surface/50">
-                    جاهز للطباعة: {printableItems.length} تجهيز • مقاس {paperFormat} • {colorMode === 'color' ? 'ملون' : colorMode === 'grayscale' ? 'تدرج رمادي' : 'أبيض/أسود'}
+                  <div className="text-xs font-bold text-on-surface/60 tabular-nums">
+                    {printModalMode === 'blank' ? 'استمارة فارغة' : `${effectivePrintableItems.length} تجهيز`} · {printMetrics.pagesCount} صفحة ({printMetrics.sheetsNeeded} ورقة) · {printScope === 'table' ? 'جدول A4 أفقي' : `بطاقة الوسائل (${paperFormat})`}
                   </div>
                 </div>
 
@@ -1590,13 +1963,163 @@ export default function InventoryCardsRegistry() {
           ))}
         </div>
 
-        {/* Table Section */}
-        <div className="overflow-x-auto rounded-3xl border border-primary/10 shadow-sm">
+        {/* Smart Registry Toolbar: Filter Tabs, Metrics, Density & Bulk Actions */}
+        <div className="mb-4 space-y-3 no-print">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-surface-container-low rounded-2xl border border-outline/10">
+            {/* Segmented Filter Controls */}
+            <div className="flex flex-wrap items-center gap-1 bg-surface p-1 rounded-xl border border-outline/10">
+              {[
+                { id: 'all', label: `الكل (${stats.total})` },
+                { id: 'functional', label: `جيدة (${stats.good})` },
+                { id: 'maintenance', label: `صيانة (${stats.maintenance})` },
+                { id: 'broken', label: `عاطلة (${stats.broken})` },
+                { id: 'incomplete', label: `بيانات ناقصة (${stats.incomplete})` }
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id as any)}
+                  className={cn(
+                    "px-3 py-1.5 rounded-lg text-xs font-black transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums",
+                    statusFilter === tab.id
+                      ? "bg-primary text-white shadow-xs"
+                      : "text-on-surface/70 hover:text-primary hover:bg-surface-container-low"
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Clean Typographic Inventory Metrics & Density Toggle */}
+            <div className="flex flex-wrap items-center gap-4 text-xs text-on-surface/75 font-bold tabular-nums">
+              <span>الوحدات: <strong className="text-primary font-mono">{stats.totalUnits}</strong></span>
+              <span aria-hidden="true" className="text-outline/30">·</span>
+              <span>القيمة: <strong className="text-primary font-mono">{stats.totalValue > 0 ? `${Math.round(stats.totalValue).toLocaleString('ar-DZ')} دج` : '—'}</strong></span>
+              <span aria-hidden="true" className="text-outline/30">·</span>
+              <span>الطباعة: <strong className="text-primary font-mono">{printMetrics.pagesCount} ص / {printMetrics.sheetsNeeded} ورقة</strong></span>
+
+              <div className="flex items-center gap-1 bg-surface p-0.5 rounded-lg border border-outline/10">
+                <button
+                  type="button"
+                  onClick={() => setTableDensity('compact')}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md text-[11px] font-black transition-colors cursor-pointer whitespace-nowrap shrink-0",
+                    tableDensity === 'compact' ? "bg-primary text-white" : "text-on-surface/65 hover:text-primary"
+                  )}
+                >
+                  جدول مضغوط
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTableDensity('comfortable')}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md text-[11px] font-black transition-colors cursor-pointer whitespace-nowrap shrink-0",
+                    tableDensity === 'comfortable' ? "bg-primary text-white" : "text-on-surface/65 hover:text-primary"
+                  )}
+                >
+                  مريح
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Contextual Selection & Smart Batch Actions Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-surface rounded-2xl border border-outline/10 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-black text-primary tabular-nums">
+                {selectedIds.size > 0
+                  ? `تم تحديد ${selectedIds.size} تجهيز للطباعة`
+                  : 'تحديد ذكي للطباعة السريعة:'}
+              </span>
+              <button
+                type="button"
+                onClick={() => applySmartSelection('functional')}
+                className="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-primary/10 text-on-surface/80 hover:text-primary font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                الصالحة فقط
+              </button>
+              <button
+                type="button"
+                onClick={() => applySmartSelection('attention')}
+                className="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-amber-500/15 text-on-surface/80 hover:text-amber-800 font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                تحتاج صيانة / عاطلة
+              </button>
+              <button
+                type="button"
+                onClick={() => applySmartSelection('incomplete')}
+                className="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-rose-500/10 text-on-surface/80 hover:text-rose-700 font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                ناقصة البيانات ({stats.incomplete})
+              </button>
+              {selectedIds.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => applySmartSelection('clear')}
+                  className="px-2.5 py-1 rounded-lg text-on-surface/60 hover:text-error font-bold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  إلغاء التحديد
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {stats.incomplete > 0 && (
+                <button
+                  type="button"
+                  onClick={handleBulkAssignDecennialReview}
+                  disabled={isBulkUpdating}
+                  className="px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-primary/10 text-primary border border-primary/20 font-black transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                  title="إسناد سنة المراجعة العشرية الحالية للتجهيزات المحددة أو التي ينقصها تاريخ المراجعة"
+                >
+                  {isBulkUpdating ? 'جاري التحديث...' : `إسناد المراجعة العشرية (${academicYear || '2025/2026'})`}
+                </button>
+              )}
+              {selectedIds.size > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={openBatchPreview}
+                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <Eye size={13} />
+                    <span>معاينة المحدد ({effectivePrintableItems.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerPrint('all')}
+                    disabled={isPrinting}
+                    className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-white font-black transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50"
+                  >
+                    <Printer size={13} />
+                    <span>طباعة المحدد ({effectivePrintableItems.length})</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Table Section (Reduced Compact Height + Sticky Header Scroll) */}
+        <div className={cn(
+          "overflow-auto rounded-2xl border border-primary/15 shadow-sm bg-surface",
+          tableDensity === 'compact' ? "max-h-[440px]" : "max-h-[600px]"
+        )}>
           <table className="w-full border-collapse">
-            <thead>
+            <thead className="sticky top-0 z-10 shadow-xs">
               <tr className="bg-primary text-white">
+                <th className={cn("text-center border-l border-white/10 w-[40px]", tableDensity === 'compact' ? "py-2 px-1.5" : "p-3")}>
+                  <input
+                    type="checkbox"
+                    checked={printableItems.length > 0 && printableItems.every(it => selectedIds.has(it.id))}
+                    onChange={toggleSelectAllVisible}
+                    className="rounded border-white/40 text-amber-500 focus:ring-0 h-3.5 w-3.5 cursor-pointer"
+                    title="تحديد / إلغاء تحديد جميع العناصر الظاهرة"
+                  />
+                </th>
                 <th 
-                  className={cn("p-4 text-center font-black text-xs uppercase tracking-widest border-l border-white/10 w-[50px] cursor-pointer group transition-colors", sortField === 'index' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
+                  className={cn("text-center font-black text-xs uppercase tracking-wider border-l border-white/10 w-[44px] cursor-pointer group transition-colors", tableDensity === 'compact' ? "py-2 px-1.5" : "p-3", sortField === 'index' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
                   onClick={() => handleSort('index')}
                   title="الترتيب حسب الرقم التسلسلي"
                 >
@@ -1606,7 +2129,7 @@ export default function InventoryCardsRegistry() {
                   </div>
                 </th>
                 <th 
-                  className={cn("p-4 text-center font-black text-xs uppercase tracking-widest border-l border-white/10 cursor-pointer group w-[130px] transition-colors", sortField === 'serialNumber' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
+                  className={cn("text-center font-black text-xs uppercase tracking-wider border-l border-white/10 cursor-pointer group w-[115px] transition-colors", tableDensity === 'compact' ? "py-2 px-2" : "p-3", sortField === 'serialNumber' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
                   onClick={() => handleSort('serialNumber')}
                   title="انقر للترتيب حسب رقم الجرد (1 ← 99 / 99 ← 1)"
                 >
@@ -1616,7 +2139,7 @@ export default function InventoryCardsRegistry() {
                   </div>
                 </th>
                 <th 
-                  className={cn("p-4 font-black text-xs uppercase tracking-widest border-l border-white/10 w-[24%] text-center cursor-pointer group transition-colors", sortField === 'name' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
+                  className={cn("font-black text-xs uppercase tracking-wider border-l border-white/10 w-[23%] text-center cursor-pointer group transition-colors", tableDensity === 'compact' ? "py-2 px-2" : "p-3", sortField === 'name' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
                   onClick={() => handleSort('name')}
                   title="انقر للترتيب أبجدياً حسب تعيين الشيء (أ ← ي / ي ← أ)"
                 >
@@ -1626,7 +2149,7 @@ export default function InventoryCardsRegistry() {
                   </div>
                 </th>
                 <th 
-                  className={cn("p-4 text-center font-black text-xs uppercase tracking-widest border-l border-white/10 cursor-pointer group transition-colors", sortField === 'foundationalInventory' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
+                  className={cn("text-center font-black text-xs uppercase tracking-wider border-l border-white/10 cursor-pointer group transition-colors", tableDensity === 'compact' ? "py-2 px-2" : "p-3", sortField === 'foundationalInventory' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
                   onClick={() => handleSort('foundationalInventory')}
                   title="انقر للترتيب حسب تاريخ الجرد التأسيسي (الأحدث أولاً / الأقدم)"
                 >
@@ -1636,7 +2159,7 @@ export default function InventoryCardsRegistry() {
                   </div>
                 </th>
                 <th 
-                  className={cn("p-4 text-center font-black text-xs uppercase tracking-widest border-l border-white/10 cursor-pointer group transition-colors", sortField === 'decennialReview' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
+                  className={cn("text-center font-black text-xs uppercase tracking-wider border-l border-white/10 cursor-pointer group transition-colors", tableDensity === 'compact' ? "py-2 px-2" : "p-3", sortField === 'decennialReview' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
                   onClick={() => handleSort('decennialReview')}
                   title="انقر للترتيب حسب المراجعة العشرية"
                 >
@@ -1646,7 +2169,7 @@ export default function InventoryCardsRegistry() {
                   </div>
                 </th>
                 <th 
-                  className={cn("p-4 text-center font-black text-xs uppercase tracking-widest border-l border-white/10 cursor-pointer group w-20 transition-colors", sortField === 'totalQuantity' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
+                  className={cn("text-center font-black text-xs uppercase tracking-wider border-l border-white/10 cursor-pointer group w-16 transition-colors", tableDensity === 'compact' ? "py-2 px-1.5" : "p-3", sortField === 'totalQuantity' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
                   onClick={() => handleSort('totalQuantity')}
                   title="انقر للترتيب حسب الكمية (من الأكبر إلى الأصغر / من الأصغر إلى الأكبر)"
                 >
@@ -1656,7 +2179,7 @@ export default function InventoryCardsRegistry() {
                   </div>
                 </th>
                 <th 
-                  className={cn("p-4 text-center font-black text-xs uppercase tracking-widest border-l border-white/10 cursor-pointer group transition-colors", sortField === 'supplier' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
+                  className={cn("text-center font-black text-xs uppercase tracking-wider border-l border-white/10 cursor-pointer group transition-colors", tableDensity === 'compact' ? "py-2 px-2" : "p-3", sortField === 'supplier' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
                   onClick={() => handleSort('supplier')}
                   title="انقر للترتيب حسب الممون"
                 >
@@ -1666,7 +2189,7 @@ export default function InventoryCardsRegistry() {
                   </div>
                 </th>
                 <th 
-                  className={cn("p-4 text-center font-black text-xs uppercase tracking-widest border-l border-white/10 cursor-pointer group w-24 transition-colors", sortField === 'status' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
+                  className={cn("text-center font-black text-xs uppercase tracking-wider border-l border-white/10 cursor-pointer group w-24 transition-colors", tableDensity === 'compact' ? "py-2 px-1.5" : "p-3", sortField === 'status' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
                   onClick={() => handleSort('status')}
                   title="انقر للترتيب حسب الحالة الوظيفية"
                 >
@@ -1676,7 +2199,7 @@ export default function InventoryCardsRegistry() {
                   </div>
                 </th>
                 <th 
-                  className={cn("p-4 text-center font-black text-xs uppercase tracking-widest border-l border-white/10 w-[14%] cursor-pointer group transition-colors", sortField === 'notes' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
+                  className={cn("text-center font-black text-xs uppercase tracking-wider border-l border-white/10 w-[13%] cursor-pointer group transition-colors", tableDensity === 'compact' ? "py-2 px-2" : "p-3", sortField === 'notes' ? "bg-white/15 text-amber-200" : "hover:bg-white/10")}
                   onClick={() => handleSort('notes')}
                   title="انقر للترتيب حسب الملاحظات"
                 >
@@ -1685,126 +2208,159 @@ export default function InventoryCardsRegistry() {
                     <SortIcon field="notes" />
                   </div>
                 </th>
-                <th className="p-4 text-center font-black text-xs uppercase tracking-widest no-print w-[120px]">
-                  {t('common.actions', 'إجراءات الطباعة')}
+                <th className={cn("text-center font-black text-xs uppercase tracking-wider no-print w-[96px]", tableDensity === 'compact' ? "py-2 px-1.5" : "p-3")}>
+                  {t('common.actions', 'الطباعة')}
                 </th>
               </tr>
             </thead>
             <tbody>
-              <AnimatePresence mode="popLayout">
-              {filteredItems.map((item, index) => (
-                <motion.tr 
-                  key={item.id}
-                  initial={{ opacity: 0, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
-                  transition={{ duration: 0.15, delay: index * 0.015 }}
-                  className="border-b border-primary/5 hover:bg-primary/[0.02] transition-colors group"
-                >
-                  <td className="p-3 text-center font-bold text-xs text-on-surface/40 border-l border-primary/5">{index + 1}</td>
-                  <td className="p-3 border-l border-primary/5">
-                    <input 
-                      type="text" 
-                      className="w-full bg-transparent border-none focus:outline-none focus:bg-surface focus:ring-2 focus:ring-primary/20 rounded px-1.5 font-bold text-xs text-center transition-all underline decoration-dotted decoration-primary/20"
-                      value={item.serialNumber}
-                      onChange={(e) => handleUpdateItem(item.id, 'serialNumber', e.target.value)}
-                    />
+              {printableItems.length === 0 ? (
+                <tr>
+                  <td colSpan={11} className="py-10 text-center text-sm font-bold text-on-surface/55">
+                    لا توجد تجهيزات مطابقة للتصفية الحالية. جرّب مسح البحث أو اختيار «الكل».
                   </td>
-                  <td className="p-3 border-l border-primary/5">
-                    <input 
-                      type="text" 
-                      className="w-full bg-transparent border-none focus:outline-none focus:bg-surface focus:ring-2 focus:ring-primary/20 rounded px-1.5 font-bold text-xs transition-all decoration-primary/20"
-                      value={item.name}
-                      onChange={(e) => handleUpdateItem(item.id, 'name', e.target.value)}
-                    />
-                  </td>
-                  <td className="p-3 text-center text-xs font-bold border-l border-primary/5 whitespace-nowrap">
-                     <input 
-                      type="text" 
-                      className="w-full bg-transparent border-none focus:outline-none text-center font-bold text-xs"
-                      placeholder="الجرد التأسيسي"
-                      value={item.foundationalInventory}
-                      onChange={(e) => handleUpdateItem(item.id, 'foundationalInventory', e.target.value)}
-                    />
-                  </td>
-                  <td className="p-3 text-center text-xs font-bold border-l border-primary/5 whitespace-nowrap">
-                     <input 
-                      type="text" 
-                      className="w-full bg-transparent border-none focus:outline-none text-center font-bold text-xs"
-                      placeholder="المراجعة العشرية"
-                      value={item.decennialReview}
-                      onChange={(e) => handleUpdateItem(item.id, 'decennialReview', e.target.value)}
-                    />
-                  </td>
-                  <td className="p-3 border-l border-primary/5">
-                    <input 
-                      type="number" 
-                      className="w-14 bg-transparent border-none focus:outline-none focus:bg-surface focus:ring-2 focus:ring-primary/20 rounded px-1 font-bold text-xs text-center transition-all"
-                      value={item.totalQuantity}
-                      onChange={(e) => handleUpdateItem(item.id, 'totalQuantity', parseInt(e.target.value) || 0)}
-                    />
-                  </td>
-                  <td className="p-3 border-l border-primary/5">
-                    <input 
-                      type="text" 
-                      className="w-full bg-transparent border-none focus:outline-none focus:bg-surface focus:ring-2 focus:ring-primary/20 rounded px-1.5 font-bold text-xs text-center transition-all"
-                      value={item.supplier}
-                      onChange={(e) => handleUpdateItem(item.id, 'supplier', e.target.value)}
-                    />
-                  </td>
-                  <td className="p-3 border-l border-primary/5">
-                    <select 
-                      className="bg-transparent border-none focus:outline-none font-bold text-xs p-1 rounded-lg cursor-pointer"
-                      value={item.status}
-                      onChange={(e) => handleUpdateItem(item.id, 'status', e.target.value)}
+                </tr>
+              ) : (
+                printableItems.map((item, index) => {
+                  const isSelected = selectedIds.has(item.id);
+                  const incomplete = isItemIncomplete(item);
+                  const cellPad = tableDensity === 'compact' ? "py-1.5 px-1.5" : "p-2.5";
+                  return (
+                    <tr
+                      key={item.id}
+                      className={cn(
+                        "border-b border-primary/5 hover:bg-primary/[0.03] transition-colors group",
+                        isSelected && "bg-primary/[0.06]"
+                      )}
                     >
-                      <option value="جيدة">{t('equipment.status_functional', 'جيدة')}</option>
-                      <option value="تحتاج صيانة">{t('equipment.status_maintenance', 'تحتاج صيانة')}</option>
-                      <option value="عاطلة">{t('equipment.status_broken', 'عاطلة')}</option>
-                      <option value="في الإصلاح">{t('equipment.status_repair', 'في الإصلاح')}</option>
-                      <option value="مفقودة">{t('equipment.status_missing', 'مفقودة')}</option>
-                    </select>
-                  </td>
-                  <td className="p-3 border-l border-primary/5">
-                    <input 
-                      type="text" 
-                      className="w-full bg-transparent border-none focus:outline-none focus:bg-surface focus:ring-2 focus:ring-primary/20 rounded px-1.5 font-bold text-xs transition-all"
-                      value={item.notes}
-                      onChange={(e) => handleUpdateItem(item.id, 'notes', e.target.value)}
-                    />
-                  </td>
-                  <td className="p-3 text-center no-print">
-                    <div className="flex items-center justify-center gap-1.5">
-                      <button 
-                        onClick={() => openPreviewForCard(item)}
-                        title="معاينة وتنسيق نموذج هذه البطاقة"
-                        className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors border border-amber-200 hover:border-amber-400 cursor-pointer"
-                      >
-                        <Eye size={15} />
-                      </button>
-                      <button 
-                        onClick={() => triggerPrint('single', item)}
-                        title={t('inventory_cards.print_individual', 'طباعة فورية لبطاقة هذا التجهيز')}
-                        className="p-1.5 text-primary hover:bg-primary/10 rounded-lg transition-colors border border-primary/20 hover:border-primary/40 cursor-pointer"
-                      >
-                        <Printer size={15} />
-                      </button>
-                    </div>
-                  </td>
-                </motion.tr>
-              ))}
-              </AnimatePresence>
+                      <td className={cn(cellPad, "text-center border-l border-primary/5")}>
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectId(item.id)}
+                          className="rounded border-outline/40 text-primary focus:ring-0 h-3.5 w-3.5 cursor-pointer"
+                        />
+                      </td>
+                      <td className={cn(cellPad, "text-center font-bold text-xs text-on-surface/45 border-l border-primary/5 font-mono tabular-nums")}>
+                        {index + 1}
+                      </td>
+                      <td className={cn(cellPad, "border-l border-primary/5")}>
+                        <input 
+                          type="text" 
+                          className="w-full bg-transparent border-none focus:outline-none focus:bg-surface focus:ring-1 focus:ring-primary/30 rounded px-1 font-bold font-mono tabular-nums text-xs text-center transition-all"
+                          value={item.serialNumber}
+                          onChange={(e) => handleUpdateItem(item.id, 'serialNumber', e.target.value)}
+                        />
+                      </td>
+                      <td className={cn(cellPad, "border-l border-primary/5")}>
+                        <div className="flex items-center gap-1">
+                          <input 
+                            type="text" 
+                            className="w-full bg-transparent border-none focus:outline-none focus:bg-surface focus:ring-1 focus:ring-primary/30 rounded px-1 font-bold text-xs transition-all"
+                            value={item.name}
+                            onChange={(e) => handleUpdateItem(item.id, 'name', e.target.value)}
+                          />
+                          {incomplete && (
+                            <span
+                              className="text-[9px] font-black text-amber-700 shrink-0"
+                              title="تنقصه بيانات (الجرد التأسيسي / المراجعة / الممون / الموقع)"
+                            >
+                              ناقص
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className={cn(cellPad, "text-center text-xs font-bold border-l border-primary/5 whitespace-nowrap")}>
+                        <input 
+                          type="text" 
+                          className="w-full bg-transparent border-none focus:outline-none text-center font-bold font-mono tabular-nums text-xs"
+                          placeholder="الجرد التأسيسي"
+                          value={item.foundationalInventory}
+                          onChange={(e) => handleUpdateItem(item.id, 'foundationalInventory', e.target.value)}
+                        />
+                      </td>
+                      <td className={cn(cellPad, "text-center text-xs font-bold border-l border-primary/5 whitespace-nowrap")}>
+                        <input 
+                          type="text" 
+                          className="w-full bg-transparent border-none focus:outline-none text-center font-bold font-mono tabular-nums text-xs"
+                          placeholder="المراجعة العشرية"
+                          value={item.decennialReview}
+                          onChange={(e) => handleUpdateItem(item.id, 'decennialReview', e.target.value)}
+                        />
+                      </td>
+                      <td className={cn(cellPad, "border-l border-primary/5")}>
+                        <input 
+                          type="number" 
+                          className="w-12 bg-transparent border-none focus:outline-none focus:bg-surface focus:ring-1 focus:ring-primary/30 rounded px-1 font-bold font-mono tabular-nums text-xs text-center transition-all"
+                          value={item.totalQuantity}
+                          onChange={(e) => handleUpdateItem(item.id, 'totalQuantity', parseInt(e.target.value) || 0)}
+                        />
+                      </td>
+                      <td className={cn(cellPad, "border-l border-primary/5")}>
+                        <input 
+                          type="text" 
+                          className="w-full bg-transparent border-none focus:outline-none focus:bg-surface focus:ring-1 focus:ring-primary/30 rounded px-1 font-bold text-xs text-center transition-all"
+                          placeholder="الممون"
+                          value={item.supplier}
+                          onChange={(e) => handleUpdateItem(item.id, 'supplier', e.target.value)}
+                        />
+                      </td>
+                      <td className={cn(cellPad, "border-l border-primary/5")}>
+                        <select 
+                          className="bg-transparent border-none focus:outline-none font-bold text-xs p-0.5 rounded-lg cursor-pointer w-full text-center"
+                          value={item.status}
+                          onChange={(e) => handleUpdateItem(item.id, 'status', e.target.value)}
+                        >
+                          <option value="جيدة">{t('equipment.status_functional', 'جيدة')}</option>
+                          <option value="تحتاج صيانة">{t('equipment.status_maintenance', 'تحتاج صيانة')}</option>
+                          <option value="عاطلة">{t('equipment.status_broken', 'عاطلة')}</option>
+                          <option value="في الإصلاح">{t('equipment.status_repair', 'في الإصلاح')}</option>
+                          <option value="مفقودة">{t('equipment.status_missing', 'مفقودة')}</option>
+                        </select>
+                      </td>
+                      <td className={cn(cellPad, "border-l border-primary/5")}>
+                        <input 
+                          type="text" 
+                          className="w-full bg-transparent border-none focus:outline-none focus:bg-surface focus:ring-1 focus:ring-primary/30 rounded px-1 font-bold text-xs transition-all"
+                          value={item.notes}
+                          onChange={(e) => handleUpdateItem(item.id, 'notes', e.target.value)}
+                        />
+                      </td>
+                      <td className={cn(cellPad, "text-center no-print")}>
+                        <div className="flex items-center justify-center gap-1">
+                          <button 
+                            type="button"
+                            onClick={() => openPreviewForCard(item)}
+                            title="معاينة وتنسيق نموذج هذه البطاقة"
+                            className="p-1 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors border border-amber-200 hover:border-amber-400 cursor-pointer"
+                          >
+                            <Eye size={14} />
+                          </button>
+                          <button 
+                            type="button"
+                            onClick={() => triggerPrint('single', item)}
+                            title={t('inventory_cards.print_individual', 'طباعة فورية لبطاقة هذا التجهيز')}
+                            className="p-1 text-primary hover:bg-primary/10 rounded-lg transition-colors border border-primary/20 hover:border-primary/40 cursor-pointer"
+                          >
+                            <Printer size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
 
         {/* Footer Info */}
-        <div className="mt-8 flex flex-wrap justify-between items-center text-xs font-black text-on-surface/40 no-print gap-4">
+        <div className="mt-6 flex flex-wrap justify-between items-center text-xs font-black text-on-surface/45 no-print gap-4 tabular-nums">
           <div className="flex items-center gap-2">
-            <Database size={16} />
+            <Database size={15} />
             {t('inventory_cards.item_count', 'عدد التجهيزات في السجل: {{count}} من أصل {{total}}', { count: printableItems.length, total: items.length })}
           </div>
-          <div className="italic text-[11pt] text-gray-500">
+          <div className="italic text-xs text-gray-500">
             {t('inventory_cards.official_notice', 'هذا السجل ونماذج بطاقات الجرد تعتبر وثائق رسمية لجرد الوسائل التعليمية المعتمدة')}
           </div>
         </div>
@@ -1814,8 +2370,8 @@ export default function InventoryCardsRegistry() {
       <InventoryCardPrintModal
         isOpen={isPreviewModalOpen}
         onClose={() => setIsPreviewModalOpen(false)}
-        items={printableItems}
-        initialItem={selectedSingleItemId ? printableItems.find(i => i.id === selectedSingleItemId) || printingItem : printingItem}
+        items={effectivePrintableItems}
+        initialItem={selectedSingleItemId ? effectivePrintableItems.find(i => i.id === selectedSingleItemId) || printingItem : printingItem}
         initialScope={printScope}
         initialMode={printModalMode}
         initialPaperFormat={paperFormat}
@@ -1823,9 +2379,15 @@ export default function InventoryCardsRegistry() {
         initialColorMode={colorMode}
         initialIncludeHeader={includeOfficialHeader}
         initialIncludeQr={includeQrCode}
-        initialIncludeStamp={includeStampBox}
         initialIncludeSupervisorStamp={includeSupervisorStamp}
         initialCopies={copies}
+        initialLineStyle={lineStyle}
+        initialFinancialTableHeight={financialTableHeight}
+        initialDuplexOrder={duplexOrder}
+        initialQrPayloadMode={qrPayloadMode}
+        initialIncludePageFooter={includePageFooter}
+        initialPrintFontScale={printFontScale}
+        initialDidacticOverrides={didacticDefaults}
         schoolInfo={{
           directorate: directorate || "مديرية التربية لولاية أم البواقي",
           schoolName: schoolName || "متوسطة قطاف الطاهر",

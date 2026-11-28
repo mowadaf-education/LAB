@@ -42,14 +42,16 @@ function syncQueryCache(items: Teacher[]) {
 }
 
 export const getTeachers = async (): Promise<Teacher[]> => {
-  try {
-    const result = await fetchWithAuth('/api/db/teachers');
-    if (Array.isArray(result) && result.length > 0) {
-      setOfflineCache(result);
-      return result;
+  if (auth.currentUser) {
+    try {
+      const result = await fetchWithAuth('/api/db/teachers');
+      if (Array.isArray(result) && result.length > 0) {
+        setOfflineCache(result);
+        return result;
+      }
+    } catch (err) {
+      console.warn('API /api/db/teachers failed, checking Firestore & cache:', err);
     }
-  } catch (err) {
-    console.warn('API /api/db/teachers failed, checking Firestore & cache:', err);
   }
 
   try {

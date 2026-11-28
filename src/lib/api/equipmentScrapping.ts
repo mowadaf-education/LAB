@@ -1,5 +1,4 @@
-import { fetchWithAuth } from './client';
-import { queryClient } from '../queryClient';
+import { createHybridCollectionClient } from './hybridCollection';
 
 export interface CommitteeMember {
   id: string;
@@ -34,35 +33,20 @@ export interface EquipmentScrappingRecord {
   updatedAt?: any;
 }
 
-export const getEquipmentScrapping = (): Promise<EquipmentScrappingRecord[]> =>
-  fetchWithAuth('/api/db/equipment-scrapping');
+const client = createHybridCollectionClient<EquipmentScrappingRecord>({
+  collectionKey: 'equipment_scrapping',
+  endpoint: '/api/db/equipment-scrapping',
+  buildDefaultPayload: (data) => ({
+    pvNumber: data.pvNumber || `PV-${Date.now()}`,
+    date: data.date || new Date().toISOString().split('T')[0],
+    location: data.location || 'المخبر',
+    committeeMembers: Array.isArray(data.committeeMembers) ? data.committeeMembers : [],
+    scrapItems: Array.isArray(data.scrapItems) ? data.scrapItems : [],
+    status: data.status || 'submitted',
+  }),
+});
 
-export const createEquipmentScrapping = async (data: Partial<EquipmentScrappingRecord>): Promise<EquipmentScrappingRecord> => {
-  const payload = {
-    ...data,
-    id: data.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 11))
-  };
-  const result = await fetchWithAuth('/api/db/equipment-scrapping', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  });
-  queryClient.invalidateQueries({ queryKey: ['equipment_scrapping'] });
-  return result;
-};
-
-export const updateEquipmentScrapping = async (id: string, data: Partial<EquipmentScrappingRecord>): Promise<EquipmentScrappingRecord> => {
-  const result = await fetchWithAuth(`/api/db/equipment-scrapping/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(data)
-  });
-  queryClient.invalidateQueries({ queryKey: ['equipment_scrapping'] });
-  return result;
-};
-
-export const deleteEquipmentScrapping = async (id: string): Promise<void> => {
-  const result = await fetchWithAuth(`/api/db/equipment-scrapping/${id}`, {
-    method: 'DELETE'
-  });
-  queryClient.invalidateQueries({ queryKey: ['equipment_scrapping'] });
-  return result;
-};
+export const getEquipmentScrapping = client.list;
+export const createEquipmentScrapping = client.create;
+export const updateEquipmentScrapping = client.update;
+export const deleteEquipmentScrapping = client.remove;

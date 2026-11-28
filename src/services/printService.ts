@@ -1044,6 +1044,9 @@ export class PrintService {
           size: ${paperSize} ${orientation} !important;
           margin: 3mm !important;
         }
+        .sheet.report-root-sheet {
+          padding-right: 0 !important;
+        }
       }
     ` : ''}
 
@@ -1079,7 +1082,7 @@ export class PrintService {
   </div>
 
   <div class="sheet report-root-sheet">
-    ${watermarkText ? `
+    ${watermarkText && !extractedCustomBody.includes('pcard-watermark') ? `
     <div style="position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-35deg); font-size: 65pt; font-weight: 900; color: rgba(180, 190, 175, 0.16); border: 5px dashed rgba(180, 190, 175, 0.2); padding: 8px 36px; border-radius: 12px; pointer-events: none; z-index: 99; white-space: nowrap; letter-spacing: 4px; user-select: none;">
       ${watermarkText}
     </div>
@@ -1493,7 +1496,7 @@ export class PrintService {
     const sig = settings.signatures;
     const formattedSchool = formatSchoolWithCommune(inst.school, inst.commune) || 'المؤسسة التعليمية';
     const directorate = inst.directorate || 'مديرية التربية لولاية';
-    const labName = inst.laboratory || 'مخبر العلوم والتكنولوجيا';
+    const labName = inst.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
     const academicYear = inst.academicYear || `${new Date().getFullYear() - 1} / ${new Date().getFullYear()}`;
     const dateStr = new Date().toLocaleDateString('ar-DZ', { year: 'numeric', month: 'long', day: 'numeric' });
 

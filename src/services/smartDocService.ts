@@ -46,7 +46,7 @@ export interface SchoolContext {
 const SYSTEM_PROMPT = `
 ROLE & CONTEXT:
 You are an AI Smart Document Generator tailored for educational and administrative institutions in Algeria.
-When a user requests a formal administrative internal communication (مراسلة داخلية / سند طلب مصلحي) originating from a department (e.g., مخبر العلوم الطبيعية والفيزيائية) addressed to the school administration (إدارة المؤسسة):
+When a user requests a formal administrative internal communication (مراسلة داخلية / سند طلب مصلحي) originating from a department (e.g., مخبر العلوم الفيزيائية والعلوم الطبيعية) addressed to the school administration (إدارة المؤسسة):
 
 1. CONTEXT SWITCHING:
    - Immediately switch tone and format from a personal handwriting request (طلب شخصي) to an official administrative internal memo/order (سند طلب داخلي / مراسلة داخلية).
@@ -97,7 +97,7 @@ export async function generateSmartAdminDocument(
 حوّل هذا الطلب إلى مراسلة داخلية / سند طلب مصلحي رسمي متكامل وفق البنية الإدارية المعتمدة في الجزائر بصيغة JSON التالية بدقة:
 {
   "title": "سند طلب مصلحي داخلي",
-  "department": "مخبر العلوم الطبيعية والحياة",
+  "department": "مخبر العلوم الفيزيائية والعلوم الطبيعية",
   "recipient": "السيد: مدير المؤسسة التربوية (عن طريق السيد المقتصد)",
   "referenceCode": "رقم: 05 / م.ع.ط / 2026",
   "subject": "طلب توفير مستلزمات وتجهيزات مخبرية",
@@ -145,7 +145,7 @@ export async function generateSmartAdminDocument(
       const doc: SmartAdminDocument = {
         id: `smart_doc_${Date.now()}`,
         title: parsed.title || 'سند طلب مصلحي داخلي',
-        department: parsed.department || 'مخبر العلوم والتكنولوجيا',
+        department: parsed.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
         recipient: parsed.recipient || 'السيد: مدير المؤسسة التربوية (عن طريق السيد المقتصد)',
         academicYear,
         date: currentDate,
@@ -184,7 +184,7 @@ export function generateFallbackSmartDocument(
   const currentDate = new Date().toISOString().split('T')[0];
 
   let title = 'سند طلب مصلحي داخلي';
-  let department = 'مخبر العلوم الطبيعية والفيزيائية';
+  let department = 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
   let subject = 'طلب تزويد المخبر بالعتاد والمواد اللازمة للأعمال التطبيقية';
   let context = 'يشرفنا التوجه إلى سيادتكم المحترمة بهذا السند المصلحي الداخلي قصد التكرم بالموافقة على توفير المواد والتجهيزات البيداغوجية المبينة في الجدول أدناه، حرصاً على السير الحسن للتجارب والدروس التطبيقية المقررة.';
   
@@ -243,7 +243,7 @@ export function generateFallbackSmartDocument(
       }
     ];
   } else if (prompt.includes('فيزياء') || prompt.includes('كهرباء')) {
-    department = 'مخبر العلوم الفيزيائية والتكنولوجيا';
+    department = 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
     subject = 'طلب تزويد مخبر الفيزياء بأجهزة القياس والمولدات الكهربائية';
     defaultItems = [
       {

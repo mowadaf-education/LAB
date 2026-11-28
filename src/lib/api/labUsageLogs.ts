@@ -1,5 +1,4 @@
-import { fetchWithAuth } from './client';
-import { queryClient } from '../queryClient';
+import { createHybridCollectionClient } from './hybridCollection';
 
 export interface ConsumedItem {
   name: string;
@@ -11,37 +10,37 @@ export interface ConsumedItem {
 export interface LabUsageLog {
   id: string;
   date: string;
+  time?: string;
   teacherName: string;
+  subject?: string;
   className: string;
   groupName?: string;
+  labNumber?: string;
   experimentTitle: string;
+  requestedTools?: string;
   consumedItems: ConsumedItem[];
   notes?: string;
+  actions?: string;
+  status?: 'returned' | 'in-use' | 'pending';
   signed?: string;
   createdAt?: any;
   updatedAt?: any;
 }
 
-export const getLabUsageLogs = (): Promise<LabUsageLog[]> =>
-  fetchWithAuth('/api/db/lab-usage-logs');
+const client = createHybridCollectionClient<LabUsageLog>({
+  collectionKey: 'lab_usage_logs',
+  endpoint: '/api/db/lab-usage-logs',
+  buildDefaultPayload: (data) => ({
+    date: data.date || new Date().toISOString().split('T')[0],
+    teacherName: data.teacherName || '',
+    className: data.className || '',
+    experimentTitle: data.experimentTitle || '',
+    consumedItems: Array.isArray(data.consumedItems) ? data.consumedItems : [],
+    signed: data.signed || 'نعم',
+  }),
+});
 
-export const createLabUsageLog = async (data: Partial<LabUsageLog>): Promise<LabUsageLog> => {
-  const payload = {
-    ...data,
-    id: data.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 11))
-  };
-  const result = await fetchWithAuth('/api/db/lab-usage-logs', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  });
-  queryClient.invalidateQueries({ queryKey: ['lab_usage_logs'] });
-  return result;
-};
-
-export const deleteLabUsageLog = async (id: string): Promise<void> => {
-  const result = await fetchWithAuth(`/api/db/lab-usage-logs/${id}`, {
-    method: 'DELETE'
-  });
-  queryClient.invalidateQueries({ queryKey: ['lab_usage_logs'] });
-  return result;
-};
+export const getLabUsageLogs = client.list;
+export const createLabUsageLog = client.create;
+export const updateLabUsageLog = client.update;
+export const deleteLabUsageLog = client.remove;

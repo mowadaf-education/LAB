@@ -14,68 +14,16 @@ import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import { Equipment, MaintenanceLog, getEquipmentStatusLabel } from '../types/equipment';
 import { formatSchoolWithCommune } from '../lib/utils';
 import { generateEquipmentStickersHtml } from '../services/equipmentStickerService';
+import { notifyGlobal, confirmGlobal } from '../context/FeedbackContext';
+import {
+  getPriceNumeric,
+  getDateNumeric,
+  getSerialNumeric,
+  normalizeArabicForSort,
+  sortEquipmentItems,
+} from '../utils/equipmentSort';
 
-// Helpers for robust sorting
-export const getPriceNumeric = (val: any): number => {
-  if (val === undefined || val === null) return -1;
-  if (typeof val === 'number') return isNaN(val) ? -1 : val;
-  const str = String(val).replace(/,/g, '.');
-  const cleaned = str.replace(/[^\d.]/g, '');
-  if (!cleaned) return -1;
-  const parsed = parseFloat(cleaned);
-  return isNaN(parsed) ? -1 : parsed;
-};
-
-export const getDateNumeric = (val: any): number => {
-  if (!val) return -1;
-  if (val instanceof Date) {
-    const t = val.getTime();
-    return isNaN(t) ? -1 : t;
-  }
-  const str = String(val).trim();
-  if (!str || str === '---' || str === '-' || str === 'لا شيء' || str === 'لا يوجد') return -1;
-
-  // DD/MM/YYYY or DD-MM-YYYY
-  const dmyMatch = str.match(/^(\d{1,2})[\/\.-](\d{1,2})[\/\.-](\d{2,4})$/);
-  if (dmyMatch) {
-    let day = parseInt(dmyMatch[1], 10);
-    let month = parseInt(dmyMatch[2], 10) - 1;
-    let year = parseInt(dmyMatch[3], 10);
-    if (year < 100) year += 2000;
-    const d = new Date(year, month, day);
-    return isNaN(d.getTime()) ? -1 : d.getTime();
-  }
-
-  // YYYY-MM-DD
-  const ymdMatch = str.match(/^(\d{4})[\/\.-](\d{1,2})[\/\.-](\d{1,2})$/);
-  if (ymdMatch) {
-    const d = new Date(parseInt(ymdMatch[1], 10), parseInt(ymdMatch[2], 10) - 1, parseInt(ymdMatch[3], 10));
-    return isNaN(d.getTime()) ? -1 : d.getTime();
-  }
-
-  const parsed = Date.parse(str);
-  return isNaN(parsed) ? -1 : parsed;
-};
-
-export const getSerialNumeric = (val: any): number => {
-  if (val === undefined || val === null) return 99999999;
-  if (typeof val === 'number') return val;
-  const str = String(val).trim();
-  const digits = str.replace(/\D/g, '');
-  if (!digits) return 99999999;
-  const num = parseInt(digits, 10);
-  return isNaN(num) ? 99999999 : num;
-};
-
-export const normalizeArabicForSort = (str: any): string => {
-  return String(str || '')
-    .trim()
-    .replace(/[\u064B-\u065F]/g, '') // strip tashkeel
-    .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627') // alef variations -> bare alef
-    .replace(/\u0629/g, '\u0647') // ta marbuta -> heh
-    .replace(/\u0649/g, '\u064A') // alef maqsura -> yaa
-    .toLowerCase();
-};
+export { getPriceNumeric, getDateNumeric, getSerialNumeric, normalizeArabicForSort };
 
 export function useEquipmentLogic(isNested = false) {
   const { schoolId, schoolName, directorate, commune, academicYear } = useSchool();
@@ -216,7 +164,8 @@ export function useEquipmentLogic(isNested = false) {
         decennialReview: ''
       });
     } catch (error) {
-      handleFirestoreError(error, editingEquipment ? OperationType.UPDATE : OperationType.CREATE, 'equipment');
+      console.error('Failed saving equipment:', error);
+      notifyGlobal(editingEquipment ? 'تعذر تحديث بيانات العتاد.' : 'تعذر إضافة العتاد الجديد.', 'error');
     }
   };
 
@@ -225,8 +174,10 @@ export function useEquipmentLogic(isNested = false) {
       const { deleteEquipment } = await import('../lib/api/equipment');
       await deleteEquipment(id);
       await logActivity(schoolId, LogAction.DELETE, LogModule.EQUIPMENT, `حذف الجهاز: ${name}`, id);
+      notifyGlobal(`تم حذف "${name}" من الجرد.`, 'success');
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, `equipment/${id}`);
+      console.error('Failed deleting equipment:', error);
+      notifyGlobal('تعذر حذف الجهاز.', 'error');
     }
   };
 
@@ -385,7 +336,7 @@ export function useEquipmentLogic(isNested = false) {
       const buffer = await file.arrayBuffer();
       const wb = XLSX.read(buffer, { type: 'array', cellDates: true });
       if (!wb.SheetNames || wb.SheetNames.length === 0) {
-        alert('الملف لا يحتوي على أوراق عمل صالحة.');
+        notifyGlobal('الملف لا يحتوي على أوراق عمل صالحة.', 'warning');
         return;
       }
 
@@ -403,7 +354,7 @@ export function useEquipmentLogic(isNested = false) {
       const rawRows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', blankrows: false }) as any[][];
 
       if (!rawRows || rawRows.length === 0) {
-        alert('الملف فارغ أو لا يحتوي على صفوف بيانات صالحة.');
+        notifyGlobal('الملف فارغ أو لا يحتوي على صفوف بيانات صالحة.', 'warning');
         return;
       }
 
@@ -452,7 +403,7 @@ export function useEquipmentLogic(isNested = false) {
 
       const dataRows = rawRows.slice(headerRowIndex + 1);
       if (dataRows.length === 0) {
-        alert('لم يتم العثور على صفوف بيانات بعد رأس الجدول. يرجى التأكد من محتوى الملف.');
+        notifyGlobal('لم يتم العثور على صفوف بيانات بعد رأس الجدول. يرجى التأكد من محتوى الملف.', 'warning');
         return;
       }
 
@@ -570,7 +521,7 @@ export function useEquipmentLogic(isNested = false) {
       }
 
       if (itemsToCreate.length === 0) {
-        alert('لم يتم العثور على أي عتاد صالح للاستيراد في هذا الملف.\nيرجى التأكد من أن الملف يحتوي على أعمدة سجل الجرد العام (رقم التسجيل، تعيين الشيء، ...). يمكنك استخدام زر "تحميل النموذج" للحصول على التنسيق المعتمد.');
+        notifyGlobal('لم يتم العثور على أي عتاد صالح للاستيراد في هذا الملف. يرجى التحقق من أعمدة سجل الجرد العام.', 'warning');
         return;
       }
 
@@ -586,13 +537,10 @@ export function useEquipmentLogic(isNested = false) {
 
       await logActivity(schoolId, LogAction.CREATE, LogModule.EQUIPMENT, `استيراد ${itemsToCreate.length} عتاد من سجل الجرد العام (XLS)`);
 
-      alert(
-        `✅ تم استيراد ${itemsToCreate.length} صنف بنجاح وبترتيب سليم وفق سجل الجرد العام!\n\n` +
-        `• الأعمدة المعالجة: رقم التسجيل، تاريخ التكفل، تعيين الشيء، المصدر، القيمة، التعيين، الخروج، الملاحظات.`
-      );
+      notifyGlobal(`تم استيراد ${itemsToCreate.length} صنف بنجاح وبترتيب سليم وفق سجل الجرد العام!`, 'success');
     } catch (error) {
       console.error('Error importing XLS:', error);
-      alert(`حدث خطأ أثناء استيراد الملف: ${error instanceof Error ? error.message : 'يرجى التأكد من صيغة الملف وأعمدة سجل الجرد العام.'}`);
+      notifyGlobal(`حدث خطأ أثناء استيراد الملف: ${error instanceof Error ? error.message : 'يرجى التأكد من صيغة الملف وأعمدة سجل الجرد العام.'}`, 'error');
     } finally {
       setIsImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -607,7 +555,7 @@ export function useEquipmentLogic(isNested = false) {
         'تعيين الشيء': 'مجهر ضوئي ثنائي العينية تعليمي عالي الدقة',
         'مصدره': 'ميزانية المؤسسة (الباب 22)',
         'قیمته': '45000.00 دج',
-        'التعيين': 'مخبر العلوم الطبيعية والحياة',
+        'التعيين': 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
         'خروجه': '---',
         'ملاحظات': 'بحالة جيدة جداً، مع الملحقات وعدسات التكبير'
       },
@@ -652,7 +600,7 @@ export function useEquipmentLogic(isNested = false) {
 
   const handleExportGeneralInventoryXLS = () => {
     if (equipment.length === 0) {
-      alert('لا توجد بيانات لتصديرها.');
+      notifyGlobal('لا توجد بيانات لتصديرها.', 'warning');
       return;
     }
 
@@ -755,7 +703,7 @@ export function useEquipmentLogic(isNested = false) {
       return null;
     } catch (error) {
       console.error('Failed to quick add row:', error);
-      alert('حدث خطأ أثناء إضافة السطر الجديد.');
+      notifyGlobal('حدث خطأ أثناء إضافة السطر الجديد.', 'error');
       return null;
     }
   };
@@ -790,36 +738,37 @@ export function useEquipmentLogic(isNested = false) {
       const created = await createEquipment(duplicated);
       if (created) {
         setEquipment(prev => [created, ...prev]);
-        alert(`تم نسخ الصنف بنجاح برقم تسجيل جديد: ${nextSerial}`);
+        notifyGlobal(`تم نسخ الصنف بنجاح برقم تسجيل جديد: ${nextSerial}`, 'success');
       }
     } catch (error) {
       console.error('Failed to duplicate equipment:', error);
-      alert('حدث خطأ أثناء نسخ الصنف.');
+      notifyGlobal('حدث خطأ أثناء نسخ الصنف.', 'error');
     }
   };
 
   const fetchHistory = async (id: string, name: string) => {
     setCurrentEquipName(name);
     try {
-      const q = query(
-        getUserCollection(schoolId, 'equipment'), 
-        orderBy('date', 'desc'),
-        limit(20)
-      );
+      const q = query(getUserCollection(schoolId, 'maintenance'), where('equipmentId', '==', id), limit(50));
       const snapshot = await getDocs(q);
       const logs = snapshot.docs
-        .map(doc => ({ id: doc.id, ...doc.data() } as MaintenanceLog))
-        .filter(log => log.equipmentId === id);
+        .map(d => ({ id: d.id, ...d.data() } as MaintenanceLog))
+        .sort((a, b) => {
+          const dA = String((a as { startDate?: unknown; date?: unknown }).startDate ?? a.date ?? '');
+          const dB = String((b as { startDate?: unknown; date?: unknown }).startDate ?? b.date ?? '');
+          return dB.localeCompare(dA);
+        });
       setSelectedEquipHistory(logs);
       setIsHistoryModalOpen(true);
     } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, 'maintenance_logs');
+      console.error('Failed loading maintenance history:', error);
+      notifyGlobal('تعذر تحميل سجل الصيانة الخاص بهذا الجهاز.', 'error');
     }
   };
 
   const handleExportXLS = () => {
     if (equipment.length === 0) {
-      alert('لا توجد بيانات لتصديرها.');
+      notifyGlobal('لا توجد بيانات لتصديرها.', 'warning');
       return;
     }
 
@@ -1039,7 +988,7 @@ export function useEquipmentLogic(isNested = false) {
         schoolInfo: {
           school: schoolName,
           directorate: directorate,
-          laboratory: 'مخبر العلوم والتكنولوجيا'
+          laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
         },
         summaryCards: [
           { label: 'إجمالي أصناف الجرد', value: filteredEquipment.length },
@@ -1077,7 +1026,7 @@ export function useEquipmentLogic(isNested = false) {
         schoolInfo: {
           school: schoolName,
           directorate: directorate,
-          laboratory: 'مخبر العلوم والتكنولوجيا'
+          laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
         },
         summaryCards: [
           { label: 'إجمالي أصناف الجرد', value: filteredEquipment.length },
@@ -1091,16 +1040,15 @@ export function useEquipmentLogic(isNested = false) {
 
   const handleSmartUpdate = async () => {
     if (equipment.length === 0) {
-      alert('لا توجد بيانات لتحديثها.');
+      notifyGlobal('لا توجد بيانات لتحديثها.', 'warning');
       return;
     }
 
     setIsSmartUpdateConfirmOpen(false);
 
-    // Ensure API key is available before starting
     const hasKey = await ensureApiKey();
     if (!hasKey) {
-      alert('يرجى اختيار مفتاح API الخاص بك لاستخدام ميزة التحديث الذكي.');
+      notifyGlobal('يرجى التأكد من تفعيل مفتاح Gemini API لاستخدام ميزة التحديث الذكي.', 'warning');
       return;
     }
 
@@ -1108,7 +1056,6 @@ export function useEquipmentLogic(isNested = false) {
     setBulkProgress({ current: 0, total: equipment.length });
 
     try {
-      // Process in chunks to avoid large payloads
       const CHUNK_SIZE = 10;
       for (let i = 0; i < equipment.length; i += CHUNK_SIZE) {
         const chunk = equipment.slice(i, i + CHUNK_SIZE);
@@ -1128,20 +1075,19 @@ export function useEquipmentLogic(isNested = false) {
         })));
         setBulkProgress({ current: Math.min(i + CHUNK_SIZE, equipment.length), total: equipment.length });
         
-        // Small delay between chunks to respect rate limits (15 RPM for free tier)
         if (i + CHUNK_SIZE < equipment.length) {
           await new Promise(r => setTimeout(r, 5000));
         }
       }
 
-      alert('تم التحديث الذكي لجميع التجهيزات بنجاح!');
+      notifyGlobal('تم التحديث الذكي لجميع التجهيزات بنجاح!', 'success');
     } catch (error: any) {
       console.error('Error in smart update:', error);
       const errorMsg = error.message || '';
       if (errorMsg.includes('429') || errorMsg.includes('quota') || errorMsg.includes('RESOURCE_EXHAUSTED')) {
-        alert('تم تجاوز حد الاستخدام المسموح به للذكاء الاصطناعي (Quota Exceeded). يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.');
+        notifyGlobal('تم تجاوز حد الاستخدام المسموح به للذكاء الاصطناعي (Quota Exceeded). يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.', 'error');
       } else {
-        alert('حدث خطأ أثناء التحديث الذكي. يرجى المحاولة لاحقاً.');
+        notifyGlobal('حدث خطأ أثناء التحديث الذكي. يرجى المحاولة لاحقاً.', 'error');
       }
     } finally {
       setIsSmartUpdating(false);
@@ -1235,16 +1181,21 @@ export function useEquipmentLogic(isNested = false) {
   };
 
   const handleBulkDelete = async () => {
-    if (!window.confirm(`هل أنت متأكد من حذف ${selectedIds.length} صنف؟`)) return;
+    const ok = await confirmGlobal({
+      title: 'حذف جماعي للعتاد',
+      message: `هل أنت متأكد من حذف ${selectedIds.length} صنف نهائياً من السجل؟`,
+      confirmLabel: 'حذف المحدد',
+    });
+    if (!ok) return;
     try {
-      const { deleteEquipment } = await import('../lib/api/equipment');
-      await Promise.all(selectedIds.map(id => deleteEquipment(id)));
+      const { deleteEquipmentBulk } = await import('../lib/api/equipment');
+      await deleteEquipmentBulk(selectedIds);
       await logActivity(schoolId, LogAction.DELETE, LogModule.EQUIPMENT, `حذف جماعي لـ ${selectedIds.length} صنف`);
       setSelectedIds([]);
-      alert('تم الحذف بنجاح!');
+      notifyGlobal('تم حذف الأصناف المحددة بنجاح!', 'success');
     } catch (error) {
       console.error('Failed to bulk delete equipment', error);
-      alert('حدث خطأ أثناء الحذف الجماعي');
+      notifyGlobal('حدث خطأ أثناء الحذف الجماعي.', 'error');
     }
   };
 
@@ -1254,17 +1205,17 @@ export function useEquipmentLogic(isNested = false) {
       await Promise.all(selectedIds.map(id => updateEquipment(id, { status })));
       await logActivity(schoolId, LogAction.UPDATE, LogModule.EQUIPMENT, `تحديث حالة جماعي (${status}) لـ ${selectedIds.length} صنف`);
       setSelectedIds([]);
-      alert('تم تحديث الحالة بنجاح!');
+      notifyGlobal('تم تحديث الحالة بنجاح!', 'success');
     } catch (error) {
       console.error('Failed to bulk update status', error);
-      alert('حدث خطأ أثناء تحديث الحالة');
+      notifyGlobal('حدث خطأ أثناء تحديث الحالة.', 'error');
     }
   };
 
   const handleRequestSmartUpdate = async (item: Equipment) => {
     const hasKey = await ensureApiKey();
     if (!hasKey) {
-      alert('يرجى تهيئة مفتاح API لاستخدام الميزات الذكية.');
+      notifyGlobal('يرجى التأكد من تفعيل مفتاح Gemini API لاستخدام الميزات الذكية.', 'warning');
       return;
     }
 
@@ -1276,10 +1227,11 @@ export function useEquipmentLogic(isNested = false) {
         setSuggestedUpdate(result[0]);
         setIsReviewModalOpen(true);
       } else {
-        alert('فشل الذكاء الاصطناعي في تحليل هذا الصنف.');
+        notifyGlobal('فشل الذكاء الاصطناعي في تحليل هذا الصنف.', 'error');
       }
     } catch (error) {
       console.error(error);
+      notifyGlobal('حدث خطأ أثناء تحليل الصنف.', 'error');
     } finally {
       setIsAnalyzing(false);
     }
@@ -1297,9 +1249,10 @@ export function useEquipmentLogic(isNested = false) {
       setIsReviewModalOpen(false);
       setSuggestedUpdate(null);
       setSelectedEquipment(null);
+      notifyGlobal('تم اعتماد تحديث بيانات الجهاز.', 'success');
     } catch (error) {
       console.error('Failed to approve equipment update', error);
-      alert('حدث خطأ أثناء تحديث بيانات الجهاز');
+      notifyGlobal('حدث خطأ أثناء تحديث بيانات الجهاز.', 'error');
     }
   };
 
@@ -1307,7 +1260,7 @@ export function useEquipmentLogic(isNested = false) {
     setIsBulkConfirmOpen(false);
     const hasKey = await ensureApiKey();
     if (!hasKey) {
-      alert('يرجى تهيئة مفتاح API لاستخدام الميزات الذكية.');
+      notifyGlobal('يرجى التأكد من تفعيل مفتاح Gemini API لاستخدام الميزات الذكية.', 'warning');
       return;
     }
 
@@ -1334,105 +1287,45 @@ export function useEquipmentLogic(isNested = false) {
         processed += chunk.length;
         setBulkProgress({ current: processed, total });
       }
-      alert('تم تحديث جميع العتاد ذكياً بنجاح!');
+      notifyGlobal('تم تحديث جميع العتاد ذكياً بنجاح!', 'success');
     } catch (error) {
       console.error(error);
-      alert('حدث خطأ أثناء التحديث الجماعي.');
+      notifyGlobal('حدث خطأ أثناء التحديث الجماعي.', 'error');
     } finally {
       setIsBulkUpdating(false);
     }
   };
 
   const filteredEquipment = useMemo(() => {
-    return equipment
-      .filter(e => {
-        const s = (searchTerm || '').toLowerCase().trim();
-        const matchesSearch = !s ||
-          e.name?.toLowerCase().includes(s) ||
-          e.smartNameAr?.toLowerCase().includes(s) ||
-          e.serialNumber?.toLowerCase().includes(s) ||
-          e.source?.toLowerCase().includes(s) ||
-          e.supplier?.toLowerCase().includes(s) ||
-          e.location?.toLowerCase().includes(s) ||
-          e.price?.toLowerCase().includes(s) ||
-          e.registrationDate?.toLowerCase().includes(s) ||
-          e.foundationalInventory?.toLowerCase().includes(s) ||
-          e.exitDate?.toLowerCase().includes(s) ||
-          e.notes?.toLowerCase().includes(s) ||
-          getEquipmentStatusLabel(e.status).toLowerCase().includes(s);
-        
-        const matchesType = filterType === 'all' || 
-                           (filterType === 'smart' ? !!e.smartNameAr : e.type === filterType);
-        
-        const matchesStatus = filterStatus === 'all' || e.status === filterStatus;
+    const filtered = equipment.filter(e => {
+      const s = (searchTerm || '').toLowerCase().trim();
+      const matchesSearch = !s ||
+        e.name?.toLowerCase().includes(s) ||
+        e.smartNameAr?.toLowerCase().includes(s) ||
+        e.serialNumber?.toLowerCase().includes(s) ||
+        e.source?.toLowerCase().includes(s) ||
+        e.supplier?.toLowerCase().includes(s) ||
+        e.location?.toLowerCase().includes(s) ||
+        e.price?.toLowerCase().includes(s) ||
+        e.registrationDate?.toLowerCase().includes(s) ||
+        e.foundationalInventory?.toLowerCase().includes(s) ||
+        e.exitDate?.toLowerCase().includes(s) ||
+        e.notes?.toLowerCase().includes(s) ||
+        getEquipmentStatusLabel(e.status).toLowerCase().includes(s);
 
-        const matchesExit = filterExitStatus === 'all' ||
-          (filterExitStatus === 'active' ? (!e.exitDate || e.exitDate === '---' || e.exitDate === '-') :
-          (filterExitStatus === 'exited' ? (!!e.exitDate && e.exitDate !== '---' && e.exitDate !== '-') : true));
+      const matchesType = filterType === 'all' ||
+        (filterType === 'smart' ? !!e.smartNameAr : e.type === filterType);
 
-        return matchesSearch && matchesType && matchesStatus && matchesExit;
-      })
-      .sort((a, b) => {
-        if (sortField === 'none') return 0;
-        
-        // 1. Price numeric comparison
-        if (sortField === 'price') {
-          const aPrice = getPriceNumeric(a.price);
-          const bPrice = getPriceNumeric(b.price);
-          // Items with missing or invalid price placed at the bottom
-          if (aPrice < 0 && bPrice < 0) return 0;
-          if (aPrice < 0) return 1;
-          if (bPrice < 0) return -1;
-          return sortDirection === 'desc' ? bPrice - aPrice : aPrice - bPrice;
-        }
+      const matchesStatus = filterStatus === 'all' || e.status === filterStatus;
 
-        // 2. Dates comparison (registrationDate, exitDate, foundationalInventory)
-        if (sortField === 'registrationDate' || sortField === 'exitDate' || sortField === 'foundationalInventory') {
-          const aDate = getDateNumeric(a[sortField]);
-          const bDate = getDateNumeric(b[sortField]);
-          // Items with missing or invalid date placed at the bottom
-          if (aDate < 0 && bDate < 0) return 0;
-          if (aDate < 0) return 1;
-          if (bDate < 0) return -1;
-          return sortDirection === 'desc' ? bDate - aDate : aDate - bDate;
-        }
+      const matchesExit = filterExitStatus === 'all' ||
+        (filterExitStatus === 'active' ? (!e.exitDate || e.exitDate === '---' || e.exitDate === '-') :
+        (filterExitStatus === 'exited' ? (!!e.exitDate && e.exitDate !== '---' && e.exitDate !== '-') : true));
 
-        // 3. Serial Number natural numeric comparison (1, 2, 3... 10, 11)
-        if (sortField === 'serialNumber') {
-          const aSerial = getSerialNumeric(a.serialNumber);
-          const bSerial = getSerialNumeric(b.serialNumber);
-          if (aSerial !== bSerial) {
-            return sortDirection === 'asc' ? aSerial - bSerial : bSerial - aSerial;
-          }
-          return sortDirection === 'asc' 
-            ? String(a.serialNumber || '').localeCompare(String(b.serialNumber || ''), undefined, { numeric: true })
-            : String(b.serialNumber || '').localeCompare(String(a.serialNumber || ''), undefined, { numeric: true });
-        }
+      return matchesSearch && matchesType && matchesStatus && matchesExit;
+    });
 
-        // 4. Quantity numeric comparison
-        if (sortField === 'totalQuantity' || sortField === 'availableQuantity' || sortField === 'brokenQuantity') {
-          const aQty = Number(a[sortField]) || 0;
-          const bQty = Number(b[sortField]) || 0;
-          return sortDirection === 'desc' ? bQty - aQty : aQty - bQty;
-        }
-
-        // 5. Name (Arabic localized comparison with normalized characters)
-        if (sortField === 'name') {
-          const aName = normalizeArabicForSort(a.smartNameAr || a.name);
-          const bName = normalizeArabicForSort(b.smartNameAr || b.name);
-          const comp = aName.localeCompare(bName, 'ar', { numeric: true, sensitivity: 'base' });
-          return sortDirection === 'asc' ? comp : -comp;
-        }
-
-        // 6. Generic string comparison (source, supplier, location, status, notes)
-        const aVal = String(a[sortField] || '').trim();
-        const bVal = String(b[sortField] || '').trim();
-        if (!aVal && !bVal) return 0;
-        if (!aVal) return 1;
-        if (!bVal) return -1;
-        const comp = aVal.localeCompare(bVal, 'ar', { numeric: true, sensitivity: 'base' });
-        return sortDirection === 'asc' ? comp : -comp;
-      });
+    return sortEquipmentItems(filtered, sortField, sortDirection);
   }, [equipment, searchTerm, filterType, filterStatus, filterExitStatus, sortField, sortDirection]);
 
   const rowVirtualizer = useVirtualizer({

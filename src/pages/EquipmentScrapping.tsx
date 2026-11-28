@@ -42,6 +42,7 @@ import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { PDFService } from '../services/pdfService';
 import { PrintService } from '../services/printService';
+import { confirmGlobal } from '../context/FeedbackContext';
 
 interface ScrapItem {
   id: string;
@@ -195,8 +196,14 @@ export default function EquipmentScrapping() {
     setPvData({ ...pvData, members: [...pvData.members, { id: (pvData.members.length + 1).toString(), name: '', role: '', observations: '' }] });
   };
 
-  const handleReset = () => {
-    if (window.confirm('بدء نموذج جديد؟ سيتم مسح البيانات الحالية.')) {
+  const handleReset = async () => {
+    const confirmed = await confirmGlobal({
+      title: 'نموذج إسقاط جديد',
+      message: 'بدء نموذج جديد؟ سيتم مسح البيانات الحالية.',
+      confirmLabel: 'مسح والبدء من جديد',
+      tone: 'danger'
+    });
+    if (confirmed) {
       setScrapItems([{ id: '1', inventoryNum: '', name: '', acquisitionDate: '', quantity: 1, reason: 'تلف كامل', state: 'عاطلة', acquisitionValue: '', estimatedValue: '', notes: '' }]);
     }
   };
@@ -238,13 +245,13 @@ export default function EquipmentScrapping() {
       });
       
       await logActivity(schoolId, LogAction.CREATE, LogModule.EQUIPMENT, `سجل إسقاط بملفات مرفقة رقم: ${proposalData.num}`, savedRecord.id);
-      setNotification({ message: 'تم حفظ السجل والملفات بنجاح في قاعدة البيانات السحابية PostgreSQL!', type: 'success' });
+      setNotification({ message: 'تم حفظ السجل والملفات بنجاح!', type: 'success' });
     } catch (e: any) {
       if (e.message?.includes('storage')) {
          console.error('Storage Upload Error:', e);
-         setNotification({ message: 'خطأ في رفع الملفات. تأكد من إعدادات سعة التخزين (Storage Rules).', type: 'error' });
+         setNotification({ message: 'خطأ في رفع الملفات. تأكد من إعدادات سعة التخزين.', type: 'error' });
       } else {
-         handleFirestoreError(e, OperationType.CREATE, 'scrapping_records');
+         console.error('Failed saving scrapping record:', e);
          setNotification({ message: 'خطأ في الحفظ.', type: 'error' });
       }
     } finally {

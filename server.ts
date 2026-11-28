@@ -177,6 +177,17 @@ async function startServer() {
         model = 'gemini-4-hydrogen';
       }
 
+      const safeConfig: Record<string, any> | undefined =
+        config && typeof config === 'object' && !Array.isArray(config)
+          ? (['systemInstruction', 'temperature', 'topP', 'topK', 'maxOutputTokens', 'responseMimeType', 'responseSchema'] as const).reduce(
+              (acc, key) => {
+                if (config[key] !== undefined) acc[key] = config[key];
+                return acc;
+              },
+              {} as Record<string, any>
+            )
+          : undefined;
+
       const ai = new GoogleGenAI({
         apiKey,
         httpOptions: {
@@ -197,7 +208,7 @@ async function startServer() {
       let lastError: any = null;
       for (const currentModel of modelsToTry) {
         try {
-          const response = await ai.models.generateContent({ model: currentModel, contents, config });
+          const response = await ai.models.generateContent({ model: currentModel, contents, config: safeConfig });
           return res.status(200).json({ text: response.text });
         } catch (err: any) {
           lastError = err;

@@ -30,6 +30,7 @@ import { cn } from '../lib/utils';
 import { ensureApiKey, analyzeExperiment } from '../services/geminiService';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import * as XLSX from 'xlsx';
+import { useFeedback } from '../context/FeedbackContext';
 
 interface Experiment {
   id: string;
@@ -48,6 +49,7 @@ interface Experiment {
 
 export default function LabExperiments() {
   const { schoolId } = useSchool();
+  const { notify, confirm } = useFeedback();
   const [experiments, setExperiments] = useState<Experiment[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -121,14 +123,16 @@ export default function LabExperiments() {
         title: '', teacher: '', subject: 'الفيزياء', level: '', group: '',
         materialsUsed: [], breakage: [], safetyNotes: '', outcome: '', status: 'completed'
       });
+      notify('تم تسجيل التجربة بنجاح', 'success');
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, 'experiment_logs');
+      console.error('Error adding experiment:', error);
+      notify('تعذر حفظ التجربة المخبرية.', 'error');
     }
   };
 
   const handleAIAnalyze = async () => {
     if (!newExp.title) {
-      alert('الرجاء إدخال عنوان التجربة أولاً.');
+      notify('الرجاء إدخال عنوان التجربة أولاً.', 'warning');
       return;
     }
     
@@ -136,7 +140,7 @@ export default function LabExperiments() {
     try {
       const hasKey = await ensureApiKey();
       if (!hasKey) {
-        alert('يرجى اختيار مفتاح API الخاص بك لاستخدام ميزة المساعد الذكي.');
+        notify('يرجى اختيار مفتاح API الخاص بك لاستخدام ميزة المساعد الذكي.', 'warning');
         return;
       }
       
@@ -176,7 +180,13 @@ export default function LabExperiments() {
   };
 
   const handleBulkDelete = async () => {
-    if (!window.confirm(`هل أنت متأكد من حذف ${selectedIds.length} سجل؟`)) return;
+    const confirmed = await confirm({
+      title: 'حذف السجلات المحددة',
+      message: `هل أنت متأكد من حذف ${selectedIds.length} سجل؟`,
+      confirmLabel: 'حذف السجلات',
+      tone: 'danger'
+    });
+    if (!confirmed) return;
     try {
       const batch = writeBatch(db);
       selectedIds.forEach(id => {
@@ -185,9 +195,10 @@ export default function LabExperiments() {
       await batch.commit();
       await logActivity(schoolId, LogAction.DELETE, LogModule.REPORTS, `حذف جماعي لـ ${selectedIds.length} سجل تجربة`);
       setSelectedIds([]);
-      alert('تم الحذف بنجاح!');
+      notify('تم الحذف بنجاح!', 'success');
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, 'experiment_logs/bulk');
+      console.error('Error bulk deleting experiments:', error);
+      notify('تعذر حذف السجلات المحددة.', 'error');
     }
   };
 

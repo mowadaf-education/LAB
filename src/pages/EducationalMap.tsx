@@ -6,6 +6,7 @@ import { auth, db } from '../firebase';
 import { ROUTES } from '../config/routes';
 import { doc, getDoc } from 'firebase/firestore';
 import { cn } from '../lib/utils';
+import { useFeedback } from '../context/FeedbackContext';
 
 const MIDDLE_SCHOOL_GROUPS = [
   { level: 'السنة الأولى متوسط', branch: '', groups: [1, 2, 3] },
@@ -45,6 +46,7 @@ const HIGH_SCHOOL_GROUPS = [
 
 export default function EducationalMap() {
   const navigate = useNavigate();
+  const { notify } = useFeedback();
   const [loading, setLoading] = useState(true);
   const [cycle, setCycle] = useState<'متوسط' | 'ثانوي'>('ثانوي');
   const [filterLevel, setFilterLevel] = useState('');
@@ -135,10 +137,10 @@ export default function EducationalMap() {
         educationalMap: groupsData,
         updatedAt: new Date().toISOString()
       }, { merge: true });
-      alert('تم حفظ الخريطة التربوية بنجاح');
+      notify('تم حفظ الخريطة التربوية بنجاح', 'success');
     } catch (error) {
       console.error('Error saving map:', error);
-      alert('حدث خطأ أثناء حفظ الخريطة');
+      notify('حدث خطأ أثناء حفظ الخريطة', 'error');
     } finally {
       setIsSaving(false);
     }

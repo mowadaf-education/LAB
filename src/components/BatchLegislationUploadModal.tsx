@@ -28,6 +28,7 @@ import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { saveFileWithResilientFallback } from '../lib/fileStorage';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { LegislationDoc } from '../pages/SchoolLegislation';
+import { notifyGlobal, confirmGlobal } from '../context/FeedbackContext';
 
 export interface BatchItem {
   id: string;
@@ -270,8 +271,15 @@ export default function BatchLegislationUploadModal({
     setItems(prev => prev.filter(item => item.id !== id));
   };
 
-  const clearAll = () => {
-    if (items.length > 0 && window.confirm('هل تريد إلغاء وإفراغ قائمة الملفات المحددة؟')) {
+  const clearAll = async () => {
+    if (items.length === 0) return;
+    const confirmed = await confirmGlobal({
+      title: 'إفراغ قائمة الملفات',
+      message: 'هل تريد إلغاء وإفراغ قائمة الملفات المحددة؟',
+      confirmLabel: 'إفراغ القائمة',
+      tone: 'danger'
+    });
+    if (confirmed) {
       setItems([]);
     }
   };
@@ -292,7 +300,7 @@ export default function BatchLegislationUploadModal({
     // Validate that all items have at least title
     const invalidItems = items.filter(it => !it.title.trim());
     if (invalidItems.length > 0) {
-      alert(`يرجى كتابة عنوان لجميع الملفات (${invalidItems.length} ملفات بدون عنوان)`);
+      notifyGlobal(`يرجى كتابة عنوان لجميع الملفات (${invalidItems.length} ملفات بدون عنوان)`, 'warning');
       return;
     }
 

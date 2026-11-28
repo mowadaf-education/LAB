@@ -84,16 +84,6 @@ export default function Login({ onRoleLogin }: LoginProps) {
   const { isDarkMode, toggleTheme } = useTheme();
 
   useEffect(() => {
-    // Dynamic loading of reCAPTCHA Enterprise if key is provided
-    const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
-    if (siteKey && !document.getElementById('recaptcha-script')) {
-      const script = document.createElement('script');
-      script.id = 'recaptcha-script';
-      script.src = `https://www.google.com/recaptcha/enterprise.js?render=${siteKey}`;
-      script.async = true;
-      script.defer = true;
-      document.head.appendChild(script);
-    }
 
     const ua = navigator.userAgent || navigator.vendor || (window as any).opera;
     const isFB = ua.indexOf("FBAN") > -1 || ua.indexOf("FBAV") > -1;
@@ -232,12 +222,14 @@ export default function Login({ onRoleLogin }: LoginProps) {
 
       setTeacherLogin(matched);
 
-      try {
-        if (!auth.currentUser) {
-          await signInAnonymously(auth);
+      if (import.meta.env.VITE_ENABLE_ANON_AUTH === 'true') {
+        try {
+          if (!auth.currentUser) {
+            await signInAnonymously(auth);
+          }
+        } catch {
+          // Session handled locally via role state
         }
-      } catch (anonErr) {
-        // Session handled locally via role state
       }
 
       setSuccessInfo(`مرحباً بك ${matched.name}. جاري نقلك إلى فضاء الأستاذ...`);
@@ -643,6 +635,8 @@ export default function Login({ onRoleLogin }: LoginProps) {
             </div>
           </div>
         </div>
+        {/* High-contrast gradient scrim for crisp hero typography */}
+        <div className="absolute inset-0 z-10 bg-gradient-to-t from-[#091c12]/95 via-[#091c12]/70 to-[#091c12]/40 pointer-events-none" />
 
         {/* Branding Content */}
         <div className="relative z-20 h-full flex flex-col justify-between">

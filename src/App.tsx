@@ -17,6 +17,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import NotFound from './pages/NotFound';
 import OfflineBanner from './components/OfflineBanner';
 import { ThemeProvider } from './context/ThemeContext';
+import { FeedbackProvider } from './context/FeedbackContext';
 import { SystemConfigProvider } from './context/SystemConfigContext';
 
 // Lazy-loaded pages
@@ -105,98 +106,67 @@ function RoleBasedRedirect() {
   return <Navigate to={roleConfig?.defaultPath || ROUTES.HOME} replace />;
 }
 
-export default function App() {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [setupComplete, setSetupComplete] = useState(false);
-  const [connectionError, setConnectionError] = useState<string | null>(null);
+interface AppRoutesProps {
+  user: User | null;
+  setupComplete: boolean;
+  setSetupComplete: (v: boolean) => void;
+  connectionError: string | null;
+  setConnectionError: (v: string | null) => void;
+}
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-      if (!currentUser) setSetupComplete(true); 
-      setLoading(false);
-      
-      // Test connection after auth state is known with a small delay
-      setTimeout(() => {
-        if (currentUser) {
-           testFirestoreConnection(2).then(ok => {
-             if (!ok) {
-               setConnectionError('تنبيه: تعذر الاتصال بخادم Firestore. قد تكون البيانات غير محدثة أو النطاق (Domain) غير مضاف في الإعدادات.');
-             }
-           });
-        }
-      }, 500);
-    });
-    return () => {
-      unsubscribe();
-    };
-  }, []);
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="animate-pulse flex flex-col items-center gap-4">
-          <div className="w-16 h-16 bg-primary rounded-2xl"></div>
-          <div className="h-4 w-32 bg-primary/20 rounded"></div>
-        </div>
-      </div>
-    );
-  }
+function AppRoutes({
+  user,
+  setupComplete,
+  setSetupComplete,
+  connectionError,
+  setConnectionError,
+}: AppRoutesProps) {
+  const { currentRole, teacherProfile } = useUserRole();
+  const isTeacherSession = currentRole === 'teacher' && Boolean(teacherProfile);
+  const isAuthenticated = Boolean(user) || isTeacherSession;
 
   return (
-    <HelmetProvider>
+    <Router>
+      <OfflineBanner />
+      <PrintPreviewModal />
+      <PrintSettingsModal />
+      <PdfReviewModal />
+      {user && connectionError && (
+        <div className="fixed bottom-4 end-4 z-[100] bg-error text-on-error px-6 py-4 rounded-2xl shadow-2xl flex flex-col gap-3 animate-in fade-in slide-in-from-bottom-4 duration-300 max-w-sm w-[calc(100vw-2rem)]">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-black">{connectionError}</span>
+            <button onClick={() => setConnectionError(null)} className="opacity-50 hover:opacity-100">✕</button>
+          </div>
+          <Link 
+            to={ROUTES.DIAGNOSTIC} 
+            className="bg-white/20 hover:bg-white/30 transition-colors py-2 px-4 rounded-xl text-[10px] font-bold text-center flex items-center justify-center gap-2"
+          >
+            تشغيل أداة التشخيص
+          </Link>
+        </div>
+      )}
+      {user && !setupComplete && <FirebaseSetup onComplete={() => setSetupComplete(true)} />}
+
       <ErrorBoundary>
-        <ThemeProvider>
-          <SystemConfigProvider>
-            <SchoolProvider>
-              <UserRoleProvider>
-                <PrintSettingsProvider>
-                  <PdfPreviewProvider>
-                    <Router>
-                  <OfflineBanner />
-                  <PrintPreviewModal />
-                  <PrintSettingsModal />
-                  <PdfReviewModal />
-            {user && connectionError && (
-              <div className="fixed bottom-4 end-4 z-[100] bg-error text-on-error px-6 py-4 rounded-2xl shadow-2xl flex flex-col gap-3 animate-in fade-in slide-in-from-bottom-4 duration-300 max-w-sm w-[calc(100vw-2rem)]">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-black">{connectionError}</span>
-                  <button onClick={() => setConnectionError(null)} className="opacity-50 hover:opacity-100">✕</button>
-                </div>
-                <Link 
-                  to={ROUTES.DIAGNOSTIC} 
-                  className="bg-white/20 hover:bg-white/30 transition-colors py-2 px-4 rounded-xl text-[10px] font-bold text-center flex items-center justify-center gap-2"
-                >
-                  تشغيل أداة التشخيص
-                </Link>
-              </div>
-            )}
-            {user && !setupComplete && <FirebaseSetup onComplete={() => setSetupComplete(true)} />}
-            
-            <ErrorBoundary>
-            <Suspense fallback={
-              <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
-                <div className="w-16 h-16 border-4 border-primary/30 border-t-primary rounded-full animate-spin"></div>
-                <p className="text-primary font-bold animate-pulse">جاري التحميل...</p>
-              </div>
-            }>
-              {(!user || setupComplete) ? (
-                (() => {
-                  const isAuthenticated = Boolean(user);
-                  return (
-                    <Routes>
-                    <Route path={ROUTES.LOGIN} element={isAuthenticated ? <RoleBasedRedirect /> : <Login />} />
-                    <Route path={ROUTES.SIGNUP} element={isAuthenticated ? <RoleBasedRedirect /> : <Signup />} />
-                    <Route path="/admin-setup" element={<Navigate to={ROUTES.ADMIN} replace />} />
-                    <Route path={ROUTES.PRIVACY_POLICY} element={<PrivacyPolicy />} />
-                    <Route path={ROUTES.DATA_DELETION} element={<DataDeletion />} />
-                    <Route path={ROUTES.TERMS_OF_SERVICE} element={<TermsOfService />} />
-                    <Route
-                      path={ROUTES.HOME}
-                      element={isAuthenticated ? <Layout /> : <Navigate to={ROUTES.LOGIN} replace />}
-                    >
-                  <Route index element={<Dashboard />} />
+        <Suspense fallback={
+          <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
+            <div className="w-16 h-16 border-4 border-primary/30 border-t-primary rounded-full animate-spin"></div>
+            <p className="text-primary font-bold animate-pulse">جاري التحميل...</p>
+          </div>
+        }>
+          {(!user || setupComplete) ? (
+            <Routes>
+              <Route path={ROUTES.LOGIN} element={isAuthenticated ? <RoleBasedRedirect /> : <Login />} />
+              <Route path={ROUTES.SIGNUP} element={isAuthenticated ? <RoleBasedRedirect /> : <Signup />} />
+              <Route path="/admin-setup" element={<Navigate to={ROUTES.ADMIN} replace />} />
+              <Route path={ROUTES.PRIVACY_POLICY} element={<PrivacyPolicy />} />
+              <Route path={ROUTES.DATA_DELETION} element={<DataDeletion />} />
+              <Route path={ROUTES.TERMS_OF_SERVICE} element={<TermsOfService />} />
+              <Route
+                path={ROUTES.HOME}
+                element={isAuthenticated ? <Layout /> : <Navigate to={ROUTES.LOGIN} replace />}
+              >
+                <Route index element={<Dashboard />} />
                   {/* Role Portals */}
                   <Route path={ROUTES.TEACHER_PORTAL.substring(1)} element={<TeacherPortal />} />
                   <Route path={ROUTES.CENSOR_PORTAL.substring(1)} element={<CensorPortal />} />
@@ -272,28 +242,85 @@ export default function App() {
               <Route path="/not-found" element={<NotFound />} />
               <Route path="*" element={<Navigate to="/not-found" replace />} />
             </Routes>
-                  );
-                })()
-            ) : (
-              <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
-                <div className="w-20 h-20 bg-primary/10 rounded-3xl flex items-center justify-center">
-                  <div className="w-12 h-12 bg-primary rounded-2xl animate-pulse"></div>
-                </div>
-                <div className="text-xl font-black text-primary animate-pulse">جاري تهيئة النظام...</div>
-                <div className="text-xs text-on-surface/40">قد يستغرق هذا بضع ثوانٍ لأول مرة</div>
+          ) : (
+            <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
+              <div className="w-20 h-20 bg-primary/10 rounded-3xl flex items-center justify-center">
+                <div className="w-12 h-12 bg-primary rounded-2xl animate-pulse"></div>
               </div>
-            )}
-          </Suspense>
-            </ErrorBoundary>
-          </Router>
-        </PdfPreviewProvider>
-      </PrintSettingsProvider>
-    </UserRoleProvider>
-  </SchoolProvider>
-</SystemConfigProvider>
-</ThemeProvider>
-</ErrorBoundary>
-</HelmetProvider>
+              <div className="text-xl font-black text-primary animate-pulse">جاري تهيئة النظام...</div>
+              <div className="text-xs text-on-surface/40">قد يستغرق هذا بضع ثوانٍ لأول مرة</div>
+            </div>
+          )}
+        </Suspense>
+      </ErrorBoundary>
+    </Router>
+  );
+}
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [setupComplete, setSetupComplete] = useState(false);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      if (!currentUser) setSetupComplete(true);
+      setLoading(false);
+
+      setTimeout(() => {
+        if (currentUser) {
+          testFirestoreConnection(2).then((ok) => {
+            if (!ok) {
+              setConnectionError('تنبيه: تعذر الاتصال بخادم Firestore. قد تكون البيانات غير محدثة أو النطاق (Domain) غير مضاف في الإعدادات.');
+            }
+          });
+        }
+      }, 500);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="animate-pulse flex flex-col items-center gap-4">
+          <div className="w-16 h-16 bg-primary rounded-2xl"></div>
+          <div className="h-4 w-32 bg-primary/20 rounded"></div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <HelmetProvider>
+      <ErrorBoundary>
+        <ThemeProvider>
+          <FeedbackProvider>
+            <SystemConfigProvider>
+              <SchoolProvider>
+                <UserRoleProvider>
+                  <PrintSettingsProvider>
+                    <PdfPreviewProvider>
+                      <AppRoutes
+                        user={user}
+                        setupComplete={setupComplete}
+                        setSetupComplete={setSetupComplete}
+                        connectionError={connectionError}
+                        setConnectionError={setConnectionError}
+                      />
+                    </PdfPreviewProvider>
+                  </PrintSettingsProvider>
+                </UserRoleProvider>
+              </SchoolProvider>
+            </SystemConfigProvider>
+          </FeedbackProvider>
+        </ThemeProvider>
+      </ErrorBoundary>
+    </HelmetProvider>
   );
 }
 

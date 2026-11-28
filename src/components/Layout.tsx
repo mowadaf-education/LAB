@@ -102,6 +102,22 @@ export default function Layout() {
   });
 
   useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth < 768) {
+        setIsSidebarOpen(false);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setIsSidebarOpen(false);
+    }
+  }, [location.pathname]);
+
+  useEffect(() => {
     const syncUserProfile = async () => {
       if (auth.currentUser) {
         try {
@@ -309,7 +325,16 @@ export default function Layout() {
     })).filter(group => group.items.length > 0);
   }, [navigationGroups, currentRole, isOwner, isRouteEffectivelyAllowed]);
 
-  const [expandedGroups, setExpandedGroups] = useState<string[]>(['فضاءات الرتب والمهام', 'لوحة التحكم الرئيسية', 'الجرد والمخزون']);
+  const activeRoleGroupTitle = navigationGroups[0]?.title || 'فضاء مسؤول المخبر';
+  const [expandedGroups, setExpandedGroups] = useState<string[]>([
+    activeRoleGroupTitle,
+    t('nav.inventory_group', 'الجرد والمخزون'),
+  ]);
+  useEffect(() => {
+    if (activeRoleGroupTitle) {
+      setExpandedGroups(prev => (prev.includes(activeRoleGroupTitle) ? prev : [activeRoleGroupTitle, ...prev]));
+    }
+  }, [activeRoleGroupTitle]);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isQRScannerOpen, setIsQRScannerOpen] = useState(false);
@@ -524,7 +549,7 @@ export default function Layout() {
   }
 
   return (
-    <div className="min-h-screen bg-surface flex text-foreground">
+    <div className="min-h-screen bg-surface flex text-foreground overflow-x-hidden">
       {/* Mobile Overlay */}
       <AnimatePresence>
         {isSidebarOpen && (
@@ -786,28 +811,28 @@ export default function Layout() {
         isSidebarOpen ? "md:ms-72" : "md:ms-20"
       )}>
         {/* TopAppBar */}
-        <header className="h-16 bg-surface/80 backdrop-blur-md sticky top-0 z-20 flex justify-between items-center px-4 md:px-8 no-print">
-          <div className="flex items-center gap-2 md:gap-4">
+        <header className="h-16 bg-surface/80 backdrop-blur-md sticky top-0 z-20 flex justify-between items-center gap-2 px-3 sm:px-4 md:px-8 no-print">
+          <div className="flex items-center gap-1.5 sm:gap-2 md:gap-4 min-w-0">
             <button 
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
               aria-label={isSidebarOpen ? "طي القائمة الجانبية" : "توسيع القائمة الجانبية"}
               title={isSidebarOpen ? "طي القائمة الجانبية" : "توسيع القائمة الجانبية"}
-              className="p-2 hover:bg-secondary-container/50 rounded-full text-primary transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20"
+              className="p-2 hover:bg-secondary-container/50 rounded-full text-primary transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20 shrink-0"
             >
               <Menu size={20} className={cn("transition-transform duration-200", isSidebarOpen ? "rotate-90 md:rotate-0" : "")} />
             </button>
-            <h2 className="text-base md:text-lg font-bold text-primary truncate max-w-[150px] sm:max-w-none">
+            <h2 className="text-sm sm:text-base md:text-lg font-bold text-primary truncate max-w-[120px] sm:max-w-none">
               {t('header.app_title', 'نظام تسيير المخابر')}
             </h2>
           </div>
 
-          <div className="flex items-center gap-2 md:gap-6">
+          <div className="flex items-center gap-1 sm:gap-2 md:gap-6 shrink-0">
             <div className="relative group">
               <button 
-                className="p-2 hover:bg-secondary-container/50 rounded-full text-primary transition-all flex items-center gap-1"
+                className="p-1.5 sm:p-2 hover:bg-secondary-container/50 rounded-full text-primary transition-all flex items-center gap-1"
                 title="تغيير اللغة"
               >
-                <Globe size={20} />
+                <Globe size={18} className="sm:w-5 sm:h-5" />
               </button>
               <div className="absolute top-full end-0 mt-2 w-32 bg-surface-container-highest rounded-xl shadow-xl border border-outline-variant p-2 z-50 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all">
                 {['ar', 'fr', 'en'].map((lng) => (
@@ -833,7 +858,7 @@ export default function Layout() {
             </button>
             <button 
               onClick={() => setIsQRScannerOpen(true)}
-              className="p-2 hover:bg-secondary-container/50 rounded-full text-primary transition-all"
+              className="p-2 hover:bg-secondary-container/50 rounded-full text-primary transition-all hidden sm:block"
               title={t('header.scan_qr')}
             >
               <QrCode size={20} />
@@ -859,7 +884,7 @@ export default function Layout() {
             <div className="flex items-center gap-2">
               <div 
                 className={cn(
-                  "flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 rounded-full text-xs font-bold border shadow-xs select-none",
+                  "flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-bold border shadow-xs select-none",
                   roleConfig.badgeClass
                 )}
                 title={`الرتبة المعتمدة رسمياً: ${userProfile?.grade || roleConfig.label} (${roleConfig.label})`}
@@ -869,7 +894,7 @@ export default function Layout() {
                 {currentRole === 'teacher' && <GraduationCap size={14} className="shrink-0" />}
                 {currentRole === 'lab_manager' && <FlaskConical size={14} className="shrink-0" />}
                 {currentRole === 'economist' && <Wallet size={14} className="shrink-0" />}
-                <span className="max-w-[120px] sm:max-w-[180px] truncate">
+                <span className="max-w-[76px] sm:max-w-[160px] truncate">
                   {userProfile?.grade || (teacherProfile ? teacherProfile.name : roleConfig.label)}
                 </span>
                 <span className="hidden md:inline-flex items-center gap-1 text-[10px] opacity-75 border-s border-current/20 ps-1.5 font-normal">
@@ -879,7 +904,7 @@ export default function Layout() {
               </div>
             </div>
 
-            <div className="flex items-center gap-3 relative" ref={profileMenuRef}>
+            <div className="flex items-center gap-1.5 sm:gap-3 relative" ref={profileMenuRef}>
               <NotificationCenter />
               <button 
                 onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}

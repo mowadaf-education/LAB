@@ -128,7 +128,7 @@ export default function EquipmentStickerModal({
       schoolName: schoolNameVal,
       commune: communeVal,
       directorate: directorateVal,
-      laboratoryName: 'مخبر العلوم الفيزيائية والطبيعية',
+      laboratoryName: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
       preset,
       includeQrCode,
       includeBarcode,

@@ -1,5 +1,4 @@
-import { fetchWithAuth } from './client';
-import { queryClient } from '../queryClient';
+import { createHybridCollectionClient } from './hybridCollection';
 
 export interface LabReservation {
   id: string;
@@ -14,35 +13,21 @@ export interface LabReservation {
   updatedAt?: any;
 }
 
-export const getLabSchedule = (): Promise<LabReservation[]> =>
-  fetchWithAuth('/api/db/lab-schedule');
+const client = createHybridCollectionClient<LabReservation>({
+  collectionKey: 'lab_schedule',
+  endpoint: '/api/db/lab-schedule',
+  buildDefaultPayload: (data) => ({
+    labName: data.labName || 'مخبر العلوم 1',
+    day: data.day || 'الأحد',
+    time: data.time || '08:00 - 09:00',
+    teacher: data.teacher || '',
+    subject: data.subject || 'فيزياء',
+    group: data.group || '',
+    status: data.status || 'confirmed',
+  }),
+});
 
-export const createLabReservation = async (data: Partial<LabReservation>): Promise<LabReservation> => {
-  const payload = {
-    ...data,
-    id: data.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 11))
-  };
-  const result = await fetchWithAuth('/api/db/lab-schedule', {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  });
-  queryClient.invalidateQueries({ queryKey: ['lab_schedule'] });
-  return result;
-};
-
-export const updateLabReservation = async (id: string, data: Partial<LabReservation>): Promise<LabReservation> => {
-  const result = await fetchWithAuth(`/api/db/lab-schedule/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(data)
-  });
-  queryClient.invalidateQueries({ queryKey: ['lab_schedule'] });
-  return result;
-};
-
-export const deleteLabReservation = async (id: string): Promise<void> => {
-  const result = await fetchWithAuth(`/api/db/lab-schedule/${id}`, {
-    method: 'DELETE'
-  });
-  queryClient.invalidateQueries({ queryKey: ['lab_schedule'] });
-  return result;
-};
+export const getLabSchedule = client.list;
+export const createLabReservation = client.create;
+export const updateLabReservation = client.update;
+export const deleteLabReservation = client.remove;

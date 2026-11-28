@@ -42,23 +42,23 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
 
   const [schoolName, setSchoolName] = useState(() => {
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('algeria_lab_school_name') || 'متوسطة قطاف الطاهر';
+      return localStorage.getItem('algeria_lab_school_name') || 'المؤسسة التعليمية';
     }
-    return 'متوسطة قطاف الطاهر';
+    return 'المؤسسة التعليمية';
   });
 
   const [directorate, setDirectorate] = useState(() => {
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('algeria_lab_directorate') || 'مديرية التربية لولاية بسكرة';
+      return localStorage.getItem('algeria_lab_directorate') || 'مديرية التربية';
     }
-    return 'مديرية التربية لولاية بسكرة';
+    return 'مديرية التربية';
   });
 
   const [commune, setCommune] = useState(() => {
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('algeria_lab_commune') || 'سيدي عقبة';
+      return localStorage.getItem('algeria_lab_commune') || '';
     }
-    return 'سيدي عقبة';
+    return '';
   });
 
   const [address, setAddress] = useState('');
@@ -96,10 +96,10 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
         localStorage.setItem(SCHOOL_ID_KEY, resolvedId);
       }
     }
-    const sName = data.schoolName || data.name || data.school || 'متوسطة قطاف الطاهر';
-    const dName = data.directorateName || data.directorate || 'مديرية التربية لولاية بسكرة';
+    const sName = data.schoolName || data.name || data.school || 'المؤسسة التعليمية';
+    const dName = data.directorateName || data.directorate || 'مديرية التربية';
     const aYear = data.academicYear || data.schoolYear || '2025/2026';
-    const cName = data.communeName || data.commune || 'سيدي عقبة';
+    const cName = data.communeName || data.commune || '';
     const logoUrl = data.schoolLogo || data.logoUrl || data.institutionLogo || '';
     const edLevel =
       data.educationLevel ||
@@ -162,7 +162,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
       let targetSchoolId = userData?.schoolId;
       const userInstitution = userData?.institution || userData?.schoolName;
       const userWilaya = userData?.wilaya;
-      const isDirector = userData?.role === 'director' || user.email?.includes('cemguettaftaher') || user.email === 'faycalassoul@gmail.com';
+      const isDirector = userData?.role === 'director' || user.email === 'faycalassoul@gmail.com';
 
       // 2. If schoolId is not set or equals user.uid, try automatic linking by name and wilaya
       if ((!targetSchoolId || targetSchoolId === user.uid) && userInstitution && userWilaya) {
@@ -179,11 +179,6 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
         } catch (linkErr) {
           console.warn('Could not auto-link user schoolId:', linkErr);
         }
-      }
-
-      // Fallback for Director sample cemguettaftaher@gmail.com
-      if (!targetSchoolId && (user.email === 'cemguettaftaher@gmail.com' || (userInstitution && userInstitution.includes('قطاف')))) {
-        targetSchoolId = generateCanonicalSchoolId('متوسطة قطاف الطاهر', '07 - بسكرة');
       }
 
       if (!targetSchoolId) {
@@ -287,40 +282,34 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
   }, [syncStateFromData]);
 
   useEffect(() => {
-    let unsubSnapshot: (() => void) | null = null;
-
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (unsubSnapshot) {
-        unsubSnapshot();
-        unsubSnapshot = null;
-      }
-
       if (user) {
         await loadSchoolData(user);
-
-        // Listen for live changes to the active school's settings
-        const activeId = localStorage.getItem(SCHOOL_ID_KEY) || user.uid;
-        try {
-          unsubSnapshot = onSnapshot(doc(db, 'settings', activeId), (snap) => {
-            if (snap.exists()) {
-              syncStateFromData(snap.data(), activeId);
-            }
-          }, (err) => {
-            console.warn('Settings snapshot notice:', err);
-          });
-        } catch (e) {
-          console.warn('Settings snapshot listener warning:', e);
-        }
       } else {
         setLoading(false);
       }
     });
 
     return () => {
-      if (unsubSnapshot) unsubSnapshot();
       unsubscribe();
     };
-  }, [loadSchoolData, syncStateFromData]);
+  }, [loadSchoolData]);
+
+  useEffect(() => {
+    if (!auth.currentUser || !schoolId || schoolId === DEFAULT_SCHOOL_ID) return;
+    const unsubSnapshot = onSnapshot(
+      doc(db, 'settings', schoolId),
+      (snap) => {
+        if (snap.exists()) {
+          syncStateFromData(snap.data(), schoolId);
+        }
+      },
+      (err) => {
+        console.warn('Settings snapshot notice:', err);
+      }
+    );
+    return () => unsubSnapshot();
+  }, [schoolId, syncStateFromData]);
 
   useEffect(() => {
     const handleSchoolChanged = () => {

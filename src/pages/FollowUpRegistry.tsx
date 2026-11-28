@@ -17,12 +17,20 @@ import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import { cn } from '../lib/utils';
 import { onSnapshot, query } from 'firebase/firestore';
-import { getUserCollection, handleFirestoreError, OperationType } from '../firebase';
+import { getUserCollection } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
+import { useFeedback } from '../context/FeedbackContext';
+import { useSqlCollection } from '../hooks/useSqlCollection';
+import {
+  LabUsageLog,
+  createLabUsageLog,
+  updateLabUsageLog,
+  deleteLabUsageLog,
+} from '../lib/api/labUsageLogs';
 import { useTimeSlots } from '../hooks/useTimeSlots';
 import TimeSlotManager from '../components/TimeSlotManager';
 import ClassPicker from '../components/ClassPicker';
-import { Clock } from 'lucide-react';
+import { Clock, Trash2 } from 'lucide-react';
 
 type RegistryTab = 'tools' | 'practical' | 'progress';
 
@@ -50,15 +58,68 @@ interface ToolUsageEntry {
 export default function FollowUpRegistry() {
   const navigate = useNavigate();
   const { schoolId } = useSchool();
+  const { notify } = useFeedback();
   const [activeTab, setActiveTab] = useState<RegistryTab>('tools');
   const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'in-use' | 'returned'>('all');
   const [isTimeManagerOpen, setIsTimeManagerOpen] = useState(false);
+
+  const { data: persistedToolLogs, invalidate: invalidateToolLogs } =
+    useSqlCollection<LabUsageLog>('lab_usage_logs', '/api/db/lab-usage-logs');
 
   const tabs = [
     { id: 'tools', title: 'سجل استعمال الوسائل', icon: Wrench },
     { id: 'practical', title: 'حصيلة الأعمال التطبيقية', icon: ClipboardList },
     { id: 'progress', title: 'التقدم في البرنامج', icon: TrendingUp },
   ];
+
+  const handleCycleStatusFilter = () => {
+    const order: Array<'all' | 'pending' | 'in-use' | 'returned'> = ['all', 'pending', 'in-use', 'returned'];
+    const next = order[(order.indexOf(statusFilter) + 1) % order.length];
+    setStatusFilter(next);
+    const labels: Record<typeof next, string> = {
+      all: 'كل الحالات',
+      pending: 'قيد الطلب',
+      'in-use': 'قيد الاستعمال',
+      returned: 'تم الإرجاع',
+    };
+    notify(`تصفية السجل: ${labels[next]}`, 'info', 2500);
+  };
+
+  const handleDownloadCsv = () => {
+    const rows = persistedToolLogs || [];
+    if (rows.length === 0) {
+      notify('لا توجد سجلات مسجلة لتصديرها حالياً.', 'warning');
+      return;
+    }
+    const headers = ['التاريخ', 'الساعة', 'الأستاذ', 'المادة', 'القسم', 'المخبر', 'عنوان الدرس', 'الوسائل المطلوبة', 'الحالة', 'ملاحظات'];
+    const escapeCsv = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const csvLines = [
+      headers.map(escapeCsv).join(','),
+      ...rows.map((r) => [
+        r.date,
+        r.time || '',
+        r.teacherName,
+        r.subject || '',
+        r.className,
+        r.labNumber || '',
+        r.experimentTitle,
+        r.requestedTools || '',
+        r.status || 'pending',
+        r.notes || '',
+      ].map(escapeCsv).join(',')),
+    ];
+    const blob = new Blob(['\ufeff' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `follow_up_registry_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    notify('تم تصدير سجل المتابعة بصيغة CSV.', 'success');
+  };
 
   return (
     <div className="space-y-12 max-w-7xl mx-auto px-6 pb-24 rtl font-sans" dir="rtl">
@@ -142,10 +203,28 @@ export default function FollowUpRegistry() {
           />
         </div>
         <div className="flex gap-4">
-          <button className="p-5 bg-surface border border-outline/10 rounded-[28px] text-primary hover:bg-primary/5 transition-all shadow-xl">
-            <Filter size={24} />
+          <button
+            type="button"
+            onClick={handleCycleStatusFilter}
+            className={cn(
+              "px-5 py-4 bg-surface border rounded-[28px] font-black text-xs flex items-center gap-2 transition-all shadow-xl",
+              statusFilter !== 'all' ? "border-primary text-primary bg-primary/5" : "border-outline/10 text-primary hover:bg-primary/5"
+            )}
+            aria-label="تصفية حسب الحالة"
+            title="تصفية حسب الحالة"
+          >
+            <Filter size={20} />
+            <span>
+              {statusFilter === 'all' ? 'الكل' : statusFilter === 'pending' ? 'قيد الطلب' : statusFilter === 'in-use' ? 'قيد الاستعمال' : 'تم الإرجاع'}
+            </span>
           </button>
-          <button className="p-5 bg-surface border border-outline/10 rounded-[28px] text-primary hover:bg-primary/5 transition-all shadow-xl">
+          <button
+            type="button"
+            onClick={handleDownloadCsv}
+            className="p-5 bg-surface border border-outline/10 rounded-[28px] text-primary hover:bg-primary/5 transition-all shadow-xl"
+            aria-label="تصدير السجل CSV"
+            title="تصدير السجل (CSV)"
+          >
             <Download size={24} />
           </button>
         </div>
@@ -161,7 +240,14 @@ export default function FollowUpRegistry() {
           transition={{ duration: 0.4 }}
           className="min-h-[400px]"
         >
-          {activeTab === 'tools' && <ToolsRegistry searchTerm={searchTerm} />}
+          {activeTab === 'tools' && (
+            <ToolsRegistry
+              searchTerm={searchTerm}
+              statusFilter={statusFilter}
+              logs={persistedToolLogs}
+              onInvalidate={invalidateToolLogs}
+            />
+          )}
           {activeTab === 'practical' && <PracticalWorkRegistry searchTerm={searchTerm} />}
           {activeTab === 'progress' && <ProgramProgressRegistry searchTerm={searchTerm} />}
         </motion.div>
@@ -172,40 +258,41 @@ export default function FollowUpRegistry() {
 
 // --- Sub-components for each registry ---
 
-function ToolsRegistry({ searchTerm }: { searchTerm: string }) {
+function ToolsRegistry({
+  searchTerm,
+  statusFilter,
+  logs,
+  onInvalidate,
+}: {
+  searchTerm: string;
+  statusFilter: 'all' | 'pending' | 'in-use' | 'returned';
+  logs: LabUsageLog[];
+  onInvalidate: () => Promise<void>;
+}) {
   const { schoolId } = useSchool();
   const { timeSlots } = useTimeSlots();
+  const { notify, confirm } = useFeedback();
   const [teachers, setTeachers] = useState<Teacher[]>([]);
-  const [data, setData] = useState<ToolUsageEntry[]>([
-    { 
-      id: '1', 
-      date: '2024-03-20', 
-      time: '08:30',
-      classGroup: '1 ج م ع ت 1', 
-      labNumber: '01',
-      teacherName: 'أ. سمير بن علي', 
-      subject: 'العلوم الفيزيائية',
-      lessonTitle: 'تحضير المحاليل',
-      requestedTools: 'مجهر ضوئي رقمي، أنابيب اختبار، كؤوس بيشر', 
-      notes: 'الوسائل بحالة جيدة',
-      status: 'returned',
-      actions: 'تم تنظيف الوسائل بعد الاستعمال'
-    },
-    { 
-      id: '2', 
-      date: '2024-03-19', 
-      time: '10:15',
-      classGroup: '2 ع ت 2', 
-      labNumber: '03',
-      teacherName: 'أ. ليلى منصور', 
-      subject: 'علوم الطبيعة والحياة',
-      lessonTitle: 'الانقسام الخلوي',
-      requestedTools: 'طقم المعايرة الحجمية، شرائح مجهرية', 
-      notes: 'نقص في الكواشف الملونة',
-      status: 'returned',
-      actions: 'تم تسجيل النقص في سجل الاستهلاك'
-    },
-  ]);
+  const [isExistingEditing, setIsExistingEditing] = useState(false);
+
+  const data: ToolUsageEntry[] = useMemo(
+    () =>
+      (logs || []).map((log) => ({
+        id: log.id,
+        date: log.date || '',
+        time: log.time || '',
+        classGroup: log.className || log.groupName || '',
+        labNumber: log.labNumber || '',
+        teacherName: log.teacherName || '',
+        subject: log.subject || '',
+        lessonTitle: log.experimentTitle || '',
+        requestedTools: log.requestedTools || (log.consumedItems || []).map((i) => `${i.name} (${i.quantity} ${i.unit})`).join('، '),
+        notes: log.notes || '',
+        status: log.status || 'pending',
+        actions: log.actions || '',
+      })),
+    [logs]
+  );
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isClassPickerOpen, setIsClassPickerOpen] = useState(false);
@@ -221,23 +308,29 @@ function ToolsRegistry({ searchTerm }: { searchTerm: string }) {
       } as Teacher));
       setTeachers(items);
     }, (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'teachers');
+      console.error('Failed loading teachers in FollowUpRegistry:', error);
     });
     return () => unsubscribe();
-  }, []);
+  }, [schoolId]);
 
   const filteredData = useMemo(() => {
-    return data.filter(item => 
-      item.teacherName.includes(searchTerm) || 
-      item.subject.includes(searchTerm) || 
-      item.lessonTitle.includes(searchTerm) ||
-      item.classGroup.includes(searchTerm)
-    );
-  }, [data, searchTerm]);
+    const q = searchTerm.trim().toLowerCase();
+    return data.filter(item => {
+      const matchesStatus = statusFilter === 'all' || item.status === statusFilter;
+      const matchesSearch =
+        !q ||
+        item.teacherName.toLowerCase().includes(q) ||
+        item.subject.toLowerCase().includes(q) ||
+        item.lessonTitle.toLowerCase().includes(q) ||
+        item.classGroup.toLowerCase().includes(q);
+      return matchesStatus && matchesSearch;
+    });
+  }, [data, searchTerm, statusFilter]);
 
   const handleAdd = () => {
+    setIsExistingEditing(false);
     setEditingEntry({
-      id: Math.random().toString(36).substr(2, 9),
+      id: '',
       date: new Date().toISOString().split('T')[0],
       time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
       classGroup: '',
@@ -254,21 +347,66 @@ function ToolsRegistry({ searchTerm }: { searchTerm: string }) {
   };
 
   const handleEdit = (entry: ToolUsageEntry) => {
+    setIsExistingEditing(true);
     setEditingEntry({ ...entry });
     setIsModalOpen(true);
   };
 
-  const handleSave = () => {
-    if (editingEntry) {
-      setData(prev => {
-        const exists = prev.find(e => e.id === editingEntry.id);
-        if (exists) {
-          return prev.map(e => e.id === editingEntry.id ? editingEntry : e);
-        }
-        return [editingEntry, ...prev];
-      });
+  const handleSave = async () => {
+    if (!editingEntry) return;
+    if (!editingEntry.teacherName.trim() || !editingEntry.lessonTitle.trim()) {
+      notify('يرجى تحديد الأستاذ وعنوان الدرس قبل الحفظ.', 'warning');
+      return;
+    }
+
+    const payload: Partial<LabUsageLog> = {
+      date: editingEntry.date,
+      time: editingEntry.time,
+      className: editingEntry.classGroup,
+      groupName: editingEntry.classGroup,
+      labNumber: editingEntry.labNumber,
+      teacherName: editingEntry.teacherName,
+      subject: editingEntry.subject,
+      experimentTitle: editingEntry.lessonTitle,
+      requestedTools: editingEntry.requestedTools,
+      notes: editingEntry.notes,
+      status: editingEntry.status,
+      actions: editingEntry.actions,
+      consumedItems: [],
+      signed: 'نعم',
+    };
+
+    try {
+      if (isExistingEditing && editingEntry.id) {
+        await updateLabUsageLog(editingEntry.id, payload);
+        notify('تم تحديث سجل استعمال الوسائل بنجاح.', 'success');
+      } else {
+        await createLabUsageLog(payload);
+        notify('تم حفظ سجل استعمال الوسائل في قاعدة البيانات.', 'success');
+      }
+      await onInvalidate();
       setIsModalOpen(false);
       setEditingEntry(null);
+    } catch (error) {
+      console.error('Failed saving tool usage log:', error);
+      notify('تعذر حفظ سجل استعمال الوسائل.', 'error');
+    }
+  };
+
+  const handleDeleteRow = async (entry: ToolUsageEntry) => {
+    const ok = await confirm({
+      title: 'حذف سجل الاستعمال',
+      message: `هل أنت متأكد من حذف سجل الحصة "${entry.lessonTitle}" للأستاذ ${entry.teacherName}؟`,
+      confirmLabel: 'حذف',
+    });
+    if (!ok) return;
+    try {
+      await deleteLabUsageLog(entry.id);
+      await onInvalidate();
+      notify('تم حذف السجل بنجاح.', 'success');
+    } catch (error) {
+      console.error('Failed deleting tool usage log:', error);
+      notify('فشل حذف السجل.', 'error');
     }
   };
 
@@ -296,11 +434,17 @@ function ToolsRegistry({ searchTerm }: { searchTerm: string }) {
               <th className="px-6 py-6 font-black text-primary">ملاحظات</th>
               <th className="px-6 py-6 font-black text-primary">الحالة</th>
               <th className="px-6 py-6 font-black text-primary">الإجراءات</th>
-              <th className="px-6 py-6 font-black text-primary text-center">تعديل</th>
+              <th className="px-6 py-6 font-black text-primary text-center">إدارة</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-outline/5">
-            {filteredData.map((row) => (
+            {filteredData.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="px-6 py-12 text-center font-bold text-on-surface/50">
+                  لا توجد سجلات مطابقة. اضغط على «تسجيل استعمال جديد» لإضافة أول سجل محفوظ.
+                </td>
+              </tr>
+            ) : filteredData.map((row) => (
               <tr key={row.id} className="hover:bg-primary/5 transition-colors group">
                 <td className="px-6 py-6">
                   <div className="font-black text-on-surface">{row.date}</div>
@@ -334,12 +478,24 @@ function ToolsRegistry({ searchTerm }: { searchTerm: string }) {
                   <p className="text-sm font-bold text-primary/80 max-w-[150px] truncate">{row.actions || '-'}</p>
                 </td>
                 <td className="px-6 py-6 text-center">
-                  <button 
-                    onClick={() => handleEdit(row)}
-                    className="p-2 text-primary hover:bg-primary/10 rounded-xl transition-all"
-                  >
-                    <FileText size={18} />
-                  </button>
+                  <div className="flex items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleEdit(row)}
+                      className="p-2 text-primary hover:bg-primary/10 rounded-xl transition-all"
+                      aria-label={`تعديل ${row.lessonTitle}`}
+                    >
+                      <FileText size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRow(row)}
+                      className="p-2 text-error hover:bg-error/10 rounded-xl transition-all"
+                      aria-label={`حذف ${row.lessonTitle}`}
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
