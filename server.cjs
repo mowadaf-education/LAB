@@ -140,7 +140,7 @@ var init_auth = __esm({
         const decodedToken = await adminAuth.verifyIdToken(token);
         req.user = decodedToken;
         const normalizedEmail = (decodedToken.email || "").trim().toLowerCase();
-        const isVerifiedOwner = Boolean(normalizedEmail === "faycalassoul@gmail.com" && decodedToken.email_verified === true);
+        const isVerifiedOwner = Boolean(normalizedEmail === "lab.education.dz@gmail.com" && decodedToken.email_verified === true);
         req.isOwner = isVerifiedOwner;
         req.isAdmin = Boolean(decodedToken.admin === true || isVerifiedOwner);
         const headerSchoolId = req.headers["x-school-id"] ? String(req.headers["x-school-id"]) : void 0;
