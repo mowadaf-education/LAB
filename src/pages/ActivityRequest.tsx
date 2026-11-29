@@ -33,6 +33,7 @@ import { useFeedback } from '../context/FeedbackContext';
 import { PDFService } from '../services/pdfService';
 import { PrintService } from '../services/printService';
 import ActivityRequestPrintModal from '../components/ActivityRequestPrintModal';
+import { loadActivityPrintSettings } from '../utils/activityRequestPrintUtils';
 import { evaluateActivityReadiness } from '../utils/labReadiness';
 import { updateChemical } from '../lib/api/chemicals';
 import { CheckCircle2, ShoppingCart, PackageCheck, ShieldAlert } from 'lucide-react';
@@ -387,8 +388,10 @@ export default function ActivityRequest() {
 
   const handleOpenDirectTab = async (isBlank = false) => {
     const data = getDocumentData();
+    const prefs = loadActivityPrintSettings();
     const html = PDFService.generateActivityRequestHtml({
       ...data,
+      ...prefs,
       isBlank,
       standaloneToolbar: true
     });

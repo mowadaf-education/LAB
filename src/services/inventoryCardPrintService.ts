@@ -461,6 +461,17 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
       size: ${pagePaper} ${pageOrientation};
       margin: ${pageMargin};
     }
+    ${isTableScope && safeGutterMm > 0 ? `
+    /* In RTL (<html dir="rtl">), odd/front sheets (وجه الصفحة) match @page :left and even/back sheets (الصفحة الخلفية) match @page :right */
+    @page :left {
+      margin-right: calc(${pageMargin} + ${safeGutterMm}mm);
+      margin-left: ${pageMargin};
+    }
+    @page :right {
+      margin-left: calc(${pageMargin} + ${safeGutterMm}mm);
+      margin-right: ${pageMargin};
+    }
+    ` : ''}
 
     *, *::before, *::after {
       box-sizing: border-box;
@@ -514,7 +525,8 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
         background: #e4e4e7 !important;
         padding: 0 16px 28px 16px !important;
       }
-      body.has-standalone-toolbar .card-page {
+      body.has-standalone-toolbar .card-page,
+      body.has-standalone-toolbar .card-page-front {
         width: ${paperW}mm;
         max-width: ${paperW}mm;
         min-height: ${paperH}mm;
@@ -526,11 +538,15 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
         margin: 0 auto 20px auto;
         background: #ffffff;
       }
+      body.has-standalone-toolbar .card-page.card-page-back {
+        padding: ${pageMargin} ${pageMargin} ${pageMargin} ${safeGutterMm > 0 ? `calc(${pageMargin} + ${safeGutterMm}mm)` : pageMargin};
+      }
       body.has-standalone-toolbar .card-page > .bd-card {
         border: ${cardBorderCss};
         padding: ${isA5 ? '3.5mm 4.5mm' : '4.5mm 5.5mm'};
       }
-      body.has-standalone-toolbar .dual-page-wrapper {
+      body.has-standalone-toolbar .dual-page-wrapper,
+      body.has-standalone-toolbar .dual-page-front {
         width: ${paperW}mm;
         max-width: ${paperW}mm;
         min-height: ${paperH}mm;
@@ -540,6 +556,9 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
         box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.3);
         margin: 0 auto 20px auto;
         background: #ffffff;
+      }
+      body.has-standalone-toolbar .dual-page-wrapper.dual-page-back {
+        padding: ${pageMargin} ${pageMargin} ${pageMargin} ${safeGutterMm > 0 ? `calc(${pageMargin} + ${safeGutterMm}mm)` : pageMargin};
       }
       body.has-standalone-toolbar .registry-sheet {
         width: ${paperW}mm;
@@ -570,30 +589,40 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
         box-shadow: none !important;
         margin: 0 auto !important;
       }
-      body.has-standalone-toolbar .card-page {
+      body.has-standalone-toolbar .card-page,
+      body.has-standalone-toolbar .card-page-front {
         height: ${printableH}mm !important;
         min-height: ${printableH}mm !important;
         max-height: ${printableH}mm !important;
         padding: 0 ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'} 0 0 !important;
+      }
+      body.has-standalone-toolbar .card-page.card-page-back {
+        padding: 0 0 0 ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'} !important;
       }
       body.has-standalone-toolbar .card-page > .bd-card {
         border: ${cardBorderCss};
         padding: ${isA5 ? '3.5mm 4.5mm' : '4.5mm 5.5mm'};
       }
-      body.has-standalone-toolbar .dual-page-wrapper {
+      body.has-standalone-toolbar .dual-page-wrapper,
+      body.has-standalone-toolbar .dual-page-front {
         height: ${printableH}mm !important;
         min-height: ${printableH}mm !important;
         max-height: ${printableH}mm !important;
         padding: 0 ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'} 0 0 !important;
       }
-      body.has-standalone-toolbar .registry-sheet {
+      body.has-standalone-toolbar .dual-page-wrapper.dual-page-back {
+        padding: 0 0 0 ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'} !important;
+      }
+      body.has-standalone-toolbar .registry-sheet,
+      .registry-sheet {
         min-height: auto !important;
-        padding: 0 ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'} 0 0 !important;
+        padding: 0 !important;
       }
     }
 
     /* Card Page Container */
-    .card-page {
+    .card-page,
+    .card-page-front {
       position: relative;
       width: 100%;
       background: #ffffff;
@@ -611,18 +640,22 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
       max-height: ${printableH}mm;
       margin: 0 auto;
     }
+    .card-page.card-page-back {
+      padding: 0 0 0 ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'};
+    }
     .card-page > .bd-card {
       border: ${cardBorderCss};
       padding: ${isA5 ? '3.5mm 4.5mm' : '4.5mm 5.5mm'};
     }
 
     /* Dual Cards Wrapper (2 cards per A4 page) */
-    .dual-page-wrapper {
+    .dual-page-wrapper,
+    .dual-page-front {
       position: relative;
       width: 100%;
       height: ${printableH}mm;
       max-height: ${printableH}mm;
-      padding-right: ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'};
+      padding: 0 ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'} 0 0;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -633,6 +666,9 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
       break-inside: avoid;
       box-sizing: border-box;
       margin: 0 auto;
+    }
+    .dual-page-wrapper.dual-page-back {
+      padding: 0 0 0 ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'};
     }
 
     .dual-card {
@@ -1381,7 +1417,7 @@ function renderCardsCollection(items: InventoryItemForPrint[], options: Inventor
       pairs.push(expandedItems.slice(i, i + 2));
     }
     const renderDualFrontSheet = (pair: InventoryItemForPrint[], pageNum: number, totalPages: number) => `
-      <div class="dual-page-wrapper">
+      <div class="dual-page-wrapper dual-page-front">
         <div class="dual-card">
           ${wmHtml}
           ${renderFront(pair[0], true)}
@@ -1401,7 +1437,7 @@ function renderCardsCollection(items: InventoryItemForPrint[], options: Inventor
       </div>
     `;
     const renderDualBackSheet = (pair: InventoryItemForPrint[], pageNum: number, totalPages: number) => `
-      <div class="dual-page-wrapper">
+      <div class="dual-page-wrapper dual-page-back">
         <div class="dual-card">
           ${wmHtml}
           ${renderBack(pair[0], true)}
@@ -1443,14 +1479,14 @@ function renderCardsCollection(items: InventoryItemForPrint[], options: Inventor
   const totalPages = expandedItems.length * (printSides === 'both' ? 2 : 1);
   if (printSides === 'both' && duplexOrder === 'front_then_back') {
     const fronts = expandedItems.map((item, idx) => `
-      <div class="card-page">
+      <div class="card-page card-page-front">
         ${wmHtml}
         ${renderFront(item, false)}
         ${renderPageFooter(idx + 1, totalPages, 'الوجه الأمامي')}
       </div>
     `).join('');
     const backs = expandedItems.map((item, idx) => `
-      <div class="card-page">
+      <div class="card-page card-page-back">
         ${wmHtml}
         ${renderBack(item, false)}
         ${renderPageFooter(expandedItems.length + idx + 1, totalPages, 'الوجه الخلفي')}
@@ -1464,14 +1500,14 @@ function renderCardsCollection(items: InventoryItemForPrint[], options: Inventor
     const backPageNum = printSides === 'both' ? idx * 2 + 2 : idx + 1;
     return `
       ${(printSides === 'both' || printSides === 'front') ? `
-        <div class="card-page">
+        <div class="card-page card-page-front">
           ${wmHtml}
           ${renderFront(item, false)}
           ${renderPageFooter(frontPageNum, totalPages, 'الوجه الأمامي')}
         </div>
       ` : ''}
       ${(printSides === 'both' || printSides === 'back') ? `
-        <div class="card-page">
+        <div class="card-page card-page-back">
           ${wmHtml}
           ${renderBack(item, false)}
           ${renderPageFooter(backPageNum, totalPages, 'الوجه الخلفي')}
@@ -1623,11 +1659,7 @@ function renderBilingualDidacticCardFront(
               <td style="border: ${cellBorderW} solid #000000; padding: 3px; font-weight: 900; font-size: ${sc(isDual ? 6 : isA5 ? 7 : 8)}; height: ${isDual ? '24px' : isA5 ? '38px' : '52px'}; vertical-align: middle;">${escapeHtml(sectionValue) || '<span style="color:#9ca3af;">............</span>'}</td>
               <td style="border: ${cellBorderW} solid #000000; padding: 3px; font-weight: 900; font-family: 'JetBrains Mono', monospace; font-size: ${sc(isDual ? 7 : isA5 ? 8 : 9.5)}; height: ${isDual ? '24px' : isA5 ? '38px' : '52px'}; vertical-align: middle;">${escapeHtml(serialValue) || '<span style="color:#9ca3af;">............</span>'}</td>
               ${includeStampBox ? `
-              <td style="border: ${cellBorderW} solid #000000; padding: 2px; font-weight: 900; height: ${isDual ? '24px' : isA5 ? '38px' : '52px'}; vertical-align: middle; text-align: center;">
-                ${reserveStampSpace
-                  ? `<div style="width:28px;height:28px;border:1px dashed #6b7280;border-radius:50%;margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:${sc(4.5)};color:#555;">الختم</div>`
-                  : `<span style="font-size: ${sc(5.5)}; color: #555;">الختم الرسمي / Cachet</span>`}
-              </td>` : ''}
+              <td style="border: ${cellBorderW} solid #000000; padding: 2px; height: ${isDual ? '24px' : isA5 ? '38px' : '52px'}; vertical-align: middle;"></td>` : ''}
             </tr>
           </tbody>
         </table>

@@ -20,10 +20,10 @@ export interface BackupCollectionMeta {
 export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
   {
     id: 'equipment',
-    label: 'الأجهزة والتجهيزات المخبرية',
+    label: 'سجل الوسائل التعليمية',
     sheetName: 'العتاد_والتجهيزات',
     category: 'inventory',
-    description: 'سجل العتاد والتجهيزات والأدوات والكميات والمواقع',
+    description: 'سجل الوسائل التعليمية والأجهزة والزجاجيات والكميات والمواقع',
     coreModule: true,
     annualResetTarget: false,
     apiEndpoint: '/api/db/equipment',

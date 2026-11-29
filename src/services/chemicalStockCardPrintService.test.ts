@@ -198,4 +198,9 @@ test('buildChemicalStockCardsHtml applies copies, theme, monochrome, borders, wa
   assert.ok(html.includes('<div class="pcard-watermark"><span>مسودة</span></div>'));
   assert.ok(html.includes('بطاقة 1 من 4'));
   assert.ok(html.includes('طُبع بتاريخ:'));
+  assert.ok(html.includes('padding-right: 16mm;'));
+  assert.ok(html.includes('padding-left: 16mm;'));
+  assert.ok(html.includes('padding-left: 16mm !important;'));
+  assert.ok(html.includes('margin: -6mm -6mm 1.5mm -16mm;'));
+  assert.ok(html.includes('margin: -6mm -6mm 2.5mm -16mm;'));
 });

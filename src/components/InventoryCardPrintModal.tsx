@@ -143,6 +143,8 @@ export default function InventoryCardPrintModal({
   const [paperFormat, setPaperFormat] = useState<PaperFormat>(initialPaperFormat);
   const [printSides, setPrintSides] = useState<PrintSides>(initialPrintSides);
   const [activeSide, setActiveSide] = useState<'front' | 'back'>('front');
+  const [tablePreviewSide, setTablePreviewSide] = useState<'front' | 'back'>('front');
+  const effectivePreviewSide: 'front' | 'back' = printScope === 'table' ? tablePreviewSide : activeSide;
   const [activeSettingsTab, setActiveSettingsTab] = useState<'page' | 'appearance' | 'watermark' | 'header' | 'signatures' | 'fields'>('page');
 
   // Optional custom bilingual card fields
@@ -287,6 +289,7 @@ export default function InventoryCardPrintModal({
       setVersoRowDensity(initialVersoRowDensity);
       setOrientation('auto');
       setGutterMm(globalSettings.layout.gutterMm ?? 0);
+      setTablePreviewSide('front');
       setFontFamily(globalSettings.layout.fontFamily || 'Cairo');
       setCustomScalePercent(globalSettings.layout.customScalePercent ?? 100);
       setLineHeight(globalSettings.layout.lineHeight || 'normal');
@@ -1446,6 +1449,11 @@ export default function InventoryCardPrintModal({
                             className="w-full accent-primary cursor-pointer"
                             aria-label="هامش التثقيب والتجليد بالمليمتر"
                           />
+                          {gutterMm > 0 && (
+                            <p className="text-[10px] font-bold text-on-surface/65 leading-relaxed">
+                              تلقائي على الوجهين: <span className="text-primary">اليمين</span> في وجه الصفحة و<span className="text-primary">اليسار</span> في الصفحة الخلفية للورقة.
+                            </p>
+                          )}
                         </div>
 
                         {/* Card Sides + Duplex Ordering + Dual Cut Line */}
@@ -2458,6 +2466,33 @@ export default function InventoryCardPrintModal({
                   </div>
                 )}
 
+                {printScope === 'table' && gutterMm > 0 && (
+                  <div className="flex items-center gap-1 bg-surface-container-low p-1 rounded-xl border border-outline/10 text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setTablePreviewSide('front')}
+                      className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                        tablePreviewSide === 'front'
+                          ? 'bg-primary text-white shadow-xs'
+                          : 'text-on-surface/70 hover:text-primary'
+                      }`}
+                    >
+                      وجه الصفحة (يمين)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTablePreviewSide('back')}
+                      className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                        tablePreviewSide === 'back'
+                          ? 'bg-primary text-white shadow-xs'
+                          : 'text-on-surface/70 hover:text-primary'
+                      }`}
+                    >
+                      الصفحة الخلفية (يسار)
+                    </button>
+                  </div>
+                )}
+
                 {/* Card Scope Label */}
                 <div className="text-xs font-bold text-on-surface/75 tabular-nums">
                   {printScope === 'table'
@@ -2522,6 +2557,8 @@ export default function InventoryCardPrintModal({
                 <div className="min-w-fit w-full flex justify-center pb-4">
                   {/* ── Simulated Paper Sheet ───────────────────────────────── */}
                   <div 
+                    data-testid="inventory-preview-paper-sheet"
+                    data-gutter-side={gutterMm > 0 ? (effectivePreviewSide === 'back' ? 'left' : 'right') : 'none'}
                     className="relative overflow-hidden transition-all duration-200 shadow-2xl rounded-sm flex flex-col shrink-0"
                     style={{
                       zoom: zoom / 100,
@@ -2529,7 +2566,12 @@ export default function InventoryCardPrintModal({
                       height: printScope === 'table' ? 'auto' : simDim.h,
                       minHeight: simDim.h,
                       padding: formatCaps.marginMm[paperMargins],
-                      paddingRight: gutterMm > 0 ? `calc(${formatCaps.marginMm[paperMargins]} + ${gutterMm}mm)` : formatCaps.marginMm[paperMargins],
+                      paddingRight: gutterMm > 0 && effectivePreviewSide === 'front'
+                        ? `calc(${formatCaps.marginMm[paperMargins]} + ${gutterMm}mm)`
+                        : formatCaps.marginMm[paperMargins],
+                      paddingLeft: gutterMm > 0 && effectivePreviewSide === 'back'
+                        ? `calc(${formatCaps.marginMm[paperMargins]} + ${gutterMm}mm)`
+                        : formatCaps.marginMm[paperMargins],
                       backgroundColor: '#ffffff',
                       color: '#000000',
                       boxShadow: '0 20px 40px -15px rgba(0,0,0,0.3)',
@@ -2540,11 +2582,13 @@ export default function InventoryCardPrintModal({
                       fontSize: sp(printScope === 'table' ? 8.5 : formatCaps.baseFontPt),
                     }}
                   >
-                    {/* Visual Binding Gutter Indicator */}
+                    {/* Visual Binding Gutter Indicator (Right on front / Left on back) */}
                     {gutterMm > 0 && (
                       <div
                         data-testid="binding-gutter-guide"
-                        className="absolute inset-y-0 right-0 border-l-2 border-dashed border-rose-500/75 bg-rose-500/[0.06] pointer-events-none flex flex-col justify-around items-center z-20"
+                        className={`absolute inset-y-0 border-dashed border-rose-500/75 bg-rose-500/[0.06] pointer-events-none flex flex-col justify-around items-center z-20 ${
+                          effectivePreviewSide === 'back' ? 'left-0 border-r-2' : 'right-0 border-l-2'
+                        }`}
                         style={{ width: `${gutterMm}mm` }}
                       >
                         {[0, 1, 2].map(h => (
@@ -2889,18 +2933,7 @@ export default function InventoryCardPrintModal({
                                       </td>
                                       {includeStampBox && (
                                         <td className={`${cellBorderClass} p-1 align-middle`}>
-                                          <div className={`${idCellHeight} flex items-center justify-center`}>
-                                            {reserveStampSpace ? (
-                                              <div
-                                                className="w-7 h-7 rounded-full border border-dashed border-gray-500 flex items-center justify-center text-gray-600 font-bold"
-                                                style={{ fontSize: sp(4.5) }}
-                                              >
-                                                الختم
-                                              </div>
-                                            ) : (
-                                              <span className="text-gray-500 font-semibold" style={{ fontSize: sp(5.5) }}>الختم الرسمي / Cachet</span>
-                                            )}
-                                          </div>
+                                          <div className={idCellHeight} />
                                         </td>
                                       )}
                                     </tr>

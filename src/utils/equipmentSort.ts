@@ -104,3 +104,41 @@ export function sortEquipmentItems<T extends Partial<Equipment>>(
     return sA.localeCompare(sB, 'ar') * dir;
   });
 }
+
+export function formatEquipmentPriceDzd(val: unknown): string {
+  const raw = String(val ?? '').trim();
+  if (!raw || raw === '-' || raw === '---') return '-';
+  if (/(?:دج|د\.ج|da|dzd)/i.test(raw)) return raw;
+  return `${raw} د.ج`;
+}
+
+export function escapeEquipmentHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function formatMaintenanceTimestamp(val: unknown): string {
+  if (!val) return 'غير محدد';
+  if (val instanceof Date) {
+    return Number.isNaN(val.getTime()) ? 'غير محدد' : val.toLocaleString('ar-DZ');
+  }
+  if (typeof val === 'object') {
+    const obj = val as { toDate?: () => Date; seconds?: number };
+    if (typeof obj.toDate === 'function') {
+      const d = obj.toDate();
+      return d instanceof Date && !Number.isNaN(d.getTime()) ? d.toLocaleString('ar-DZ') : 'غير محدد';
+    }
+    if (typeof obj.seconds === 'number') {
+      return new Date(obj.seconds * 1000).toLocaleString('ar-DZ');
+    }
+  }
+  if (typeof val === 'string' || typeof val === 'number') {
+    const d = new Date(val);
+    return Number.isNaN(d.getTime()) ? String(val) : d.toLocaleString('ar-DZ');
+  }
+  return 'غير محدد';
+}

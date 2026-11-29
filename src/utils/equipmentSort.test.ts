@@ -1,6 +1,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  escapeEquipmentHtml,
+  formatEquipmentPriceDzd,
+  formatMaintenanceTimestamp,
   getPriceNumeric,
   getDateNumeric,
   getSerialNumeric,
@@ -36,5 +39,18 @@ describe('equipmentSort utilities', () => {
 
     const ascSerial = sortEquipmentItems(items, 'serialNumber', 'asc').map(i => i.id);
     assert.deepEqual(ascSerial, ['2', '3', '1']);
+  });
+
+  it('formats DZD prices without duplicating currency suffix, escapes HTML, and handles timestamps safely', () => {
+    assert.equal(formatEquipmentPriceDzd('4500'), '4500 د.ج');
+    assert.equal(formatEquipmentPriceDzd('4500 دج'), '4500 دج');
+    assert.equal(formatEquipmentPriceDzd('4500 د.ج'), '4500 د.ج');
+    assert.equal(formatEquipmentPriceDzd(''), '-');
+
+    assert.equal(escapeEquipmentHtml('<script>"x"</script>'), '&lt;script&gt;&quot;x&quot;&lt;/script&gt;');
+
+    assert.equal(formatMaintenanceTimestamp(null), 'غير محدد');
+    assert.ok(formatMaintenanceTimestamp({ toDate: () => new Date('2026-11-10T09:00:00Z') }).length > 0);
+    assert.ok(formatMaintenanceTimestamp({ seconds: 1794300000 }).length > 0);
   });
 });

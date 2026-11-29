@@ -14,8 +14,14 @@ import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import { Equipment, MaintenanceLog, getEquipmentStatusLabel } from '../types/equipment';
 import { formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import { generateEquipmentStickersHtml } from '../services/equipmentStickerService';
+import {
+  buildEquipmentRegistryCustomHtml,
+  resolveEquipmentFrenchDesignation,
+} from '../services/equipmentRegistryPrintService';
 import { notifyGlobal, confirmGlobal } from '../context/FeedbackContext';
 import {
+  escapeEquipmentHtml,
+  formatEquipmentPriceDzd,
   getPriceNumeric,
   getDateNumeric,
   getSerialNumeric,
@@ -27,7 +33,7 @@ export { getPriceNumeric, getDateNumeric, getSerialNumeric, normalizeArabicForSo
 
 export function useEquipmentLogic(isNested = false) {
   const { schoolId, schoolName, directorate, commune, academicYear, jobTitle } = useSchool();
-  const { openPrintPreview, directPrint } = usePrintSettings();
+  const { openPrintPreview, directPrint, settings: printSettings } = usePrintSettings();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [equipment, setEquipment] = useState<Equipment[]>([]);
@@ -795,149 +801,80 @@ export function useEquipmentLogic(isNested = false) {
     const today = new Date();
     const formattedDate = `${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}`;
 
-    const tableRows = filteredEquipment.map((e, index) => `
-      <tr>
-        <td style="text-align: center;">${(index + 1).toString().padStart(2, '0')}</td>
-        <td style="text-align: center; font-weight: bold;">${e.serialNumber || '-'}</td>
-        <td style="text-align: center;">${e.registrationDate || e.foundationalInventory || '-'}</td>
-        <td style="font-weight: 600;">${e.smartNameAr || e.name}</td>
-        <td style="text-align: center; font-weight: 600;">${e.totalQuantity}</td>
-        <td style="text-align: center;">${e.source || e.supplier || '-'}</td>
-        <td style="text-align: center; font-weight: bold;">${e.price || '-'}</td>
-        <td style="text-align: center;">${e.location || '-'}</td>
-        <td style="text-align: center;">${getEquipmentStatusLabel(e.status)}</td>
-        <td style="text-align: center; color: ${e.exitDate ? '#b91c1c' : 'inherit'}; font-weight: ${e.exitDate ? 'bold' : 'normal'};">${e.exitDate || '-'}</td>
-        <td style="font-size: 0.85em;">${e.notes || '-'}</td>
-      </tr>
-    `).join('');
+    const filterParts: string[] = [];
+    if (filterType !== 'all') {
+      filterParts.push(
+        filterType === 'glassware' ? 'الزجاجيات' : filterType === 'tech' ? 'الأجهزة التقنية' : 'وسائل أخرى'
+      );
+    }
+    if (filterStatus !== 'all') {
+      filterParts.push(`الحالة: ${getEquipmentStatusLabel(filterStatus)}`);
+    }
+    if (filterExitStatus === 'active') filterParts.push('العتاد النشط فقط');
+    if (filterExitStatus === 'exited') filterParts.push('العتاد المخرج / المسقط');
+    const filterSummary = filterParts.length > 0 ? `نطاق العرض: ${filterParts.join(' · ')}` : undefined;
 
-    const html = `
-      <html dir="rtl" lang="ar">
-        <head>
-          <title>سجل جرد العتاد العام - ${formattedDate}</title>
-          <style>
-            @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap');
-            @page { size: A4 landscape; margin: 10mm; }
-            body { 
-              font-family: 'Cairo', sans-serif; 
-              margin: 0; 
-              padding: 10px; 
-              color: #1a1a1a;
-              line-height: 1.4;
-            }
-            .official-header {
-              display: flex;
-              justify-content: space-between;
-              border-bottom: 2px solid #000;
-              padding-bottom: 15px;
-              margin-bottom: 20px;
-            }
-            .header-right { text-align: right; font-size: 12px; font-weight: bold; }
-            .header-center { text-align: center; }
-            .header-center p { margin: 2px 0; font-weight: bold; }
-            .header-center .republic { font-size: 14px; font-weight: 900; }
-            .header-left { text-align: left; font-size: 12px; font-weight: bold; }
-            
-            .doc-title { 
-              text-align: center; 
-              font-size: 22px; 
-              font-weight: 900; 
-              text-decoration: underline;
-              margin: 20px 0;
-            }
-            
-            table { 
-              width: 100%; 
-              border-collapse: collapse; 
-              font-size: 11px;
-            }
-            th, td { 
-              border: 1px solid #000; 
-              padding: 8px 4px; 
-              text-align: right; 
-            }
-            th { 
-              background-color: #f3f4f6; 
-              font-weight: 700; 
-              text-align: center;
-            }
-            .footer {
-              margin-top: 40px;
-              display: flex;
-              justify-content: space-between;
-              padding: 0 50px;
-            }
-            .sig-box { text-align: center; width: 200px; }
-            .sig-box p { margin-bottom: 50px; font-weight: 700; }
-          </style>
-        </head>
-        <body>
-          <div class="official-header">
-            <div class="header-right">
-              <p>مديرية التربية لولاية: ${directorate}</p>
-              <p>${formatSchoolWithCommune(schoolName, commune)}</p>
-            </div>
-            <div class="header-center">
-              <p class="republic">الجمهورية الجزائرية الديمقراطية الشعبية</p>
-              <p>وزارة التربية الوطنية</p>
-            </div>
-            <div class="header-left">
-              <p>السنة الدراسية: 2027/2026</p>
-            </div>
-          </div>
+    const renderRegistryHtml = (activeSettings = printSettings) =>
+      buildEquipmentRegistryCustomHtml({
+        items: filteredEquipment,
+        settings: activeSettings,
+        schoolInfo: {
+          directorate,
+          schoolName,
+          commune,
+          academicYear,
+          jobTitle,
+          laboratory: activeSettings.institution?.laboratory,
+          logoUrl: activeSettings.institution?.customLogoUrl,
+        },
+        generatedDate: today,
+        filterSummary,
+      });
 
-          <h2 class="doc-title">سجل الجرد العام للمؤسسة التعليمية</h2>
-          
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 30px;">#</th>
-                <th style="width: 75px;">رقم التسجيل</th>
-                <th style="width: 90px;">تاريخ التكفل بالتسجيل</th>
-                <th>تعيين الشيء</th>
-                <th style="width: 45px;">الكمية</th>
-                <th style="width: 95px;">مصدره</th>
-                <th style="width: 75px;">قیمته</th>
-                <th style="width: 90px;">التعيين</th>
-                <th style="width: 55px;">الحالة</th>
-                <th style="width: 75px;">خروجه</th>
-                <th>ملاحظات</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${tableRows}
-            </tbody>
-          </table>
-
-          <div class="footer">
-            <div class="sig-box"><p>المقتصد / مسير المصالح الاقتصادية</p>..........................</div>
-            <div class="sig-box"><p>${resolveActiveLabRank(jobTitle)}</p>..........................</div>
-            <div class="sig-box"><p>مدير المؤسسة</p>..........................</div>
-          </div>
-        </body>
-      </html>
-    `;
-
-    const headers = ['#', 'رقم التسجيل', 'تاريخ التسجيل', 'تعيين العتاد والأجهزة', 'العدد', 'المصدر / المورد', 'سعر الوحدة', 'مكان الحفظ', 'الحالة', 'تاريخ الخروج', 'ملاحظات'];
-    const rows = filteredEquipment.map((e, index) => [
-      (index + 1).toString().padStart(2, '0'),
-      e.serialNumber || '-',
-      e.registrationDate || e.foundationalInventory || '-',
-      e.smartNameAr || e.name,
-      e.totalQuantity,
-      e.source || e.supplier || '-',
-      e.price ? `${e.price} د.ج` : '-',
-      e.location || '-',
-      getEquipmentStatusLabel(e.status),
-      e.exitDate || '-',
-      e.notes || '-'
-    ]);
+    const headers = [
+      '#',
+      'رقم التسجيل',
+      'تاريخ التسجيل',
+      'تعيين الشيء (عربي)',
+      'تعيين الشيء (FR · LETTRES CAPITALES)',
+      'الكمية (صالح / تالف)',
+      'المصدر / المورد',
+      'سعر الوحدة',
+      'التعيين (الموقع)',
+      'الحالة',
+      'خروجه',
+      'المراجعة العشرية',
+      'ملاحظات',
+    ];
+    const rows = filteredEquipment.map((e, index) => {
+      const qtyTotal = Math.max(0, Number(e.totalQuantity) || 0);
+      const qtyBroken = Math.max(0, Number(e.brokenQuantity) || 0);
+      const qtyAvail =
+        e.availableQuantity !== undefined && e.availableQuantity !== null
+          ? Math.max(0, Number(e.availableQuantity) || 0)
+          : Math.max(0, qtyTotal - qtyBroken);
+      return [
+        (index + 1).toString().padStart(2, '0'),
+        e.serialNumber || '-',
+        e.registrationDate || e.foundationalInventory || '-',
+        e.smartNameAr || e.name,
+        resolveEquipmentFrenchDesignation(e),
+        `${qtyTotal} (${qtyAvail} / ${qtyBroken})`,
+        e.source || e.supplier || '-',
+        formatEquipmentPriceDzd(e.price),
+        e.location || '-',
+        getEquipmentStatusLabel(e.status),
+        e.exitDate || '-',
+        e.decennialReview || '-',
+        e.notes || '-',
+      ];
+    });
 
     const totalQuantity = filteredEquipment.reduce((acc, curr) => acc + (Number(curr.totalQuantity) || 0), 0);
     const functionalCount = filteredEquipment.filter(e => e.status === 'functional').length;
 
     openPrintPreview({
-      title: 'سجل جرد العتاد العام للمؤسسة',
+      title: 'سجل الوسائل التعليمية للمؤسسة',
       subtitle: `المؤسسة: ${schoolName} · عدد البنود: ${filteredEquipment.length} · التاريخ: ${formattedDate}`,
       type: 'table',
       suggestedOrientation: 'landscape',
@@ -949,7 +886,8 @@ export function useEquipmentLogic(isNested = false) {
         { label: 'الأجهزة السليمة والجاهزة', value: functionalCount },
         { label: 'تحت الصيانة أو الإسقاط', value: filteredEquipment.length - functionalCount }
       ],
-      customHtml: html
+      customHtml: renderRegistryHtml(printSettings),
+      renderCustomHtml: (activeSettings) => renderRegistryHtml(activeSettings),
     });
   };
 
@@ -979,12 +917,12 @@ export function useEquipmentLogic(isNested = false) {
     ]);
 
     await PDFService.generateTablePDF(
-      'تقرير سجل الجرد العام للعتاد والتجهيزات',
+      'تقرير سجل الوسائل التعليمية — الجرد العام',
       headers,
       tableData,
-      `general_inventory_${new Date().toISOString().split('T')[0]}`,
+      `educational_resources_registry_${new Date().toISOString().split('T')[0]}`,
       {
-        subtitle: `سجل الجرد العام للمؤسسة - العدد الإجمالي: ${filteredEquipment.length}`,
+        subtitle: `سجل الوسائل التعليمية للمؤسسة - العدد الإجمالي: ${filteredEquipment.length}`,
         schoolInfo: {
           school: schoolName,
           directorate: directorate,
@@ -1017,12 +955,12 @@ export function useEquipmentLogic(isNested = false) {
     ]);
 
     PDFService.downloadTableWord(
-      'تقرير سجل الجرد العام للعتاد والتجهيزات',
+      'تقرير سجل الوسائل التعليمية — الجرد العام',
       headers,
       tableData,
-      `general_inventory_${new Date().toISOString().split('T')[0]}.doc`,
+      `educational_resources_registry_${new Date().toISOString().split('T')[0]}.doc`,
       {
-        subtitle: `سجل الجرد العام للمؤسسة - العدد الإجمالي: ${filteredEquipment.length}`,
+        subtitle: `سجل الوسائل التعليمية للمؤسسة - العدد الإجمالي: ${filteredEquipment.length}`,
         schoolInfo: {
           school: schoolName,
           directorate: directorate,
@@ -1114,17 +1052,17 @@ export function useEquipmentLogic(isNested = false) {
         </head>
         <body>
           <div class="header">
-            <div class="title">بطاقة تقنية للعتاد المخبري</div>
-            <div class="subtitle">نظام تسيير المخابر المدرسية — الأرضية الرقمية</div>
+            <div class="title">بطاقة تقنية للوسيلة التعليمية</div>
+            <div class="subtitle">نظام تسيير المخابر المدرسية — سجل الوسائل التعليمية</div>
           </div>
           <div class="details">
-            <div class="item"><span class="label">اسم الصنف:</span> <span class="value">${e.name}</span></div>
+            <div class="item"><span class="label">اسم الصنف:</span> <span class="value">${escapeEquipmentHtml(e.name)}</span></div>
             <div class="item"><span class="label">النوع:</span> <span class="value">${e.type === 'glassware' ? 'زجاجيات' : e.type === 'tech' ? 'أجهزة تقنية' : 'أخرى'}</span></div>
-            <div class="item"><span class="label">الرقم التسلسلي:</span> <span class="value">${e.serialNumber || 'N/A'}</span></div>
-            <div class="item"><span class="label">الحالة الحالية:</span> <span class="value">${getEquipmentStatusLabel(e.status)}</span></div>
-            <div class="item"><span class="label">الكمية الإجمالية:</span> <span class="value">${e.totalQuantity}</span></div>
-            <div class="item"><span class="label">الكمية المتوفرة:</span> <span class="value">${e.availableQuantity}</span></div>
-            <div class="item"><span class="label">الكمية التالفة:</span> <span class="value">${e.brokenQuantity}</span></div>
+            <div class="item"><span class="label">الرقم التسلسلي:</span> <span class="value">${escapeEquipmentHtml(e.serialNumber || 'N/A')}</span></div>
+            <div class="item"><span class="label">الحالة الحالية:</span> <span class="value">${escapeEquipmentHtml(getEquipmentStatusLabel(e.status))}</span></div>
+            <div class="item"><span class="label">الكمية الإجمالية:</span> <span class="value">${escapeEquipmentHtml(e.totalQuantity)}</span></div>
+            <div class="item"><span class="label">الكمية المتوفرة:</span> <span class="value">${escapeEquipmentHtml(e.availableQuantity)}</span></div>
+            <div class="item"><span class="label">الكمية التالفة:</span> <span class="value">${escapeEquipmentHtml(e.brokenQuantity)}</span></div>
           </div>
           <div class="footer">طبع بتاريخ: ${new Date().toLocaleString('ar-DZ')}</div>
         </body>
@@ -1340,10 +1278,8 @@ export function useEquipmentLogic(isNested = false) {
   const totalBroken = equipment.reduce((acc, curr) => acc + (Number(curr.brokenQuantity) || 0), 0);
   const totalTypes = equipment.length;
   const totalEstimatedValue = equipment.reduce((acc, curr) => {
-    if (!curr.price) return acc;
-    const cleaned = curr.price.replace(/[^\d.]/g, '');
-    const num = parseFloat(cleaned);
-    return isNaN(num) ? acc : acc + num;
+    const num = getPriceNumeric(curr.price);
+    return num > 0 ? acc + num : acc;
   }, 0);
 
   return {

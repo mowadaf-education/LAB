@@ -1,4 +1,4 @@
-import { PrintSettings, PrintPreviewData, DEFAULT_PRINT_SETTINGS } from '../types/printSettings';
+import { PrintSettings, PrintPreviewData, DEFAULT_PRINT_SETTINGS, DEFAULT_STOCK_CARD_PRINT_OPTIONS } from '../types/printSettings';
 import { formatSchoolWithCommune, getCurrentAcademicYear, resolveActiveLabRank, replaceDefaultAndLegacyLabRanks } from '../lib/utils';
 import { sanitizeCustomCss } from '../utils/printCssUtils';
 import logo from '/ministry-logo.png';
@@ -203,8 +203,14 @@ export class PrintService {
       summaryCards = [],
       notes,
       suggestedOrientation,
-      customHtml: rawCustomHtml
+      customHtml,
+      renderCustomHtml,
+      defaultStockCardOptions
     } = data;
+
+    const rawCustomHtml = renderCustomHtml
+      ? renderCustomHtml(settings, { ...DEFAULT_STOCK_CARD_PRINT_OPTIONS, ...(defaultStockCardOptions || {}) })
+      : customHtml;
 
     const activeRank = resolveActiveLabRank(settings.signatures?.labManagerTitle);
 
@@ -367,6 +373,17 @@ export class PrintService {
       size: ${paperSize} ${orientation} !important;
       margin: ${marginMm}mm;
     }
+    ${gutterMm > 0 && !isStandaloneCardsDoc ? `
+    /* In RTL (<html dir="rtl">), odd/front sheets (وجه الصفحة) match @page :left and even/back sheets (الصفحة الخلفية) match @page :right */
+    @page :left {
+      margin-right: ${marginMm + gutterMm}mm;
+      margin-left: ${marginMm}mm;
+    }
+    @page :right {
+      margin-left: ${marginMm + gutterMm}mm;
+      margin-right: ${marginMm}mm;
+    }
+    ` : ''}
 
     * {
       box-sizing: border-box;
@@ -389,7 +406,7 @@ export class PrintService {
     .sheet.report-root-sheet {
       width: 100%;
       background: #ffffff;
-      padding-right: ${gutterMm}mm;
+      padding: 0;
       position: relative;
     }
 
@@ -950,7 +967,7 @@ export class PrintService {
         max-width: ${sheetWidth} !important;
         min-height: ${sheetMinHeight} !important;
         background: #ffffff !important;
-        padding: ${marginMm}mm !important;
+        padding: ${marginMm}mm ${marginMm + gutterMm}mm ${marginMm}mm ${marginMm}mm !important;
         box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.08) !important;
         border: 1px solid #e2e8f0 !important;
         border-radius: 4px;
@@ -964,6 +981,16 @@ export class PrintService {
         size: ${paperSize} ${orientation} !important;
         margin: ${marginMm}mm;
       }
+      ${gutterMm > 0 && !isStandaloneCardsDoc ? `
+      @page :left {
+        margin-right: ${marginMm + gutterMm}mm;
+        margin-left: ${marginMm}mm;
+      }
+      @page :right {
+        margin-left: ${marginMm + gutterMm}mm;
+        margin-right: ${marginMm}mm;
+      }
+      ` : ''}
 
       html, body {
         width: 100% !important;

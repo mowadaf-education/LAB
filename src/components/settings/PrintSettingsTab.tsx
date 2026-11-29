@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { 
   Printer, 
@@ -18,7 +18,8 @@ import {
 } from 'lucide-react';
 import { usePrintSettings } from '../../context/PrintSettingsContext';
 import { useSchool } from '../../context/SchoolContext';
-import { resolveActiveLabRank } from '../../lib/utils';
+import { useUserRole } from '../../context/UserRoleContext';
+import { resolveProfileLabRank } from '../../lib/utils';
 import { 
   PrintPaperSize, 
   PrintOrientation, 
@@ -30,7 +31,11 @@ import {
 } from '../../types/printSettings';
 import logo from '/ministry-logo.png';
 
-export default function PrintSettingsTab() {
+interface PrintSettingsTabProps {
+  profileRank?: string;
+}
+
+export default function PrintSettingsTab({ profileRank }: PrintSettingsTabProps) {
   const { 
     settings, 
     updateSettings, 
@@ -41,10 +46,30 @@ export default function PrintSettingsTab() {
     openPrintPreview
   } = usePrintSettings();
 
-  const { schoolName, jobTitle } = useSchool();
-  const activeLabRank = resolveActiveLabRank(jobTitle, settings.signatures.labManagerTitle);
+  const { jobTitle } = useSchool();
+  const { userProfile } = useUserRole();
+  const activeLabRank = resolveProfileLabRank(
+    [profileRank, userProfile?.grade, jobTitle],
+    settings.signatures.labManagerTitle
+  );
+  const lastSyncedProfileRankRef = useRef<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isTestPrinting, setIsTestPrinting] = useState(false);
+
+  useEffect(() => {
+    if (!activeLabRank) return;
+    if (lastSyncedProfileRankRef.current !== activeLabRank) {
+      lastSyncedProfileRankRef.current = activeLabRank;
+      if (settings.signatures.labManagerTitle !== activeLabRank) {
+        updateSettings({
+          signatures: {
+            ...settings.signatures,
+            labManagerTitle: activeLabRank
+          }
+        });
+      }
+    }
+  }, [activeLabRank, settings.signatures, updateSettings]);
 
   const inst = settings.institution;
   const layout = settings.layout;
@@ -525,12 +550,23 @@ export default function PrintSettingsTab() {
               <div className="p-4 bg-surface-container rounded-2xl space-y-3">
                 <label className="flex items-center justify-between font-bold text-xs text-primary">
                   <span>خانة {activeLabRank}</span>
-                  <input
-                    type="checkbox"
-                    checked={sig.showLabManager}
-                    onChange={(e) => updateSettings({ signatures: { ...sig, showLabManager: e.target.checked } })}
-                    className="w-4 h-4 rounded text-primary"
-                  />
+                  <div className="flex items-center gap-2">
+                    {sig.labManagerTitle.trim() !== activeLabRank && (
+                      <button
+                        type="button"
+                        onClick={() => updateSettings({ signatures: { ...sig, labManagerTitle: activeLabRank } })}
+                        className="text-[11px] font-bold text-primary hover:underline"
+                      >
+                        مزامنة مع الملف الشخصي
+                      </button>
+                    )}
+                    <input
+                      type="checkbox"
+                      checked={sig.showLabManager}
+                      onChange={(e) => updateSettings({ signatures: { ...sig, showLabManager: e.target.checked } })}
+                      className="w-4 h-4 rounded text-primary"
+                    />
+                  </div>
                 </label>
                 <input
                   type="text"

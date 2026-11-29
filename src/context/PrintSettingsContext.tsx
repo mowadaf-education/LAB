@@ -1,15 +1,14 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { PrintSettings, DEFAULT_PRINT_SETTINGS, PrintPreviewData } from '../types/printSettings';
 import { useSchool } from './SchoolContext';
+import { useUserRole } from './UserRoleContext';
 import { PrintService } from '../services/printService';
 import { auth, db } from '../firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import {
-  isDefaultFallbackLabRank,
-  isGenericLabRolePlaceholder,
   resolveActiveAcademicYear,
   resolveActiveFiscalYear,
-  resolveActiveLabRank,
+  resolveProfileLabRank,
 } from '../lib/utils';
 
 const STORAGE_KEY = 'algeria_lab_print_settings';
@@ -42,6 +41,13 @@ const normalizeNazirTitle = (title?: string): string => {
 
 export function PrintSettingsProvider({ children }: { children: React.ReactNode }) {
   const { schoolName, directorate, commune, jobTitle, academicYear, fiscalYear, schoolLogo } = useSchool();
+  const { userProfile } = useUserRole();
+  const activeProfileRank = useMemo(
+    () => resolveProfileLabRank([userProfile?.grade, jobTitle]),
+    [userProfile?.grade, jobTitle]
+  );
+  const latestProfileRankRef = useRef({ profileGrade: userProfile?.grade, jobTitle });
+  latestProfileRankRef.current = { profileGrade: userProfile?.grade, jobTitle };
   const [isSaving, setIsSaving] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [previewData, setPreviewData] = useState<PrintPreviewData | null>(null);
@@ -49,6 +55,7 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
 
   // Initialize settings from localStorage or defaults
   const [settings, setSettings] = useState<PrintSettings>(() => {
+    const initialProfileRank = resolveProfileLabRank([userProfile?.grade, jobTitle]);
     if (typeof window !== 'undefined') {
       try {
         const stored = localStorage.getItem(STORAGE_KEY);
@@ -59,7 +66,10 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
             ...(parsed.signatures || {})
           };
           mergedSignatures.nazirTitle = normalizeNazirTitle(mergedSignatures.nazirTitle);
-          mergedSignatures.labManagerTitle = resolveActiveLabRank(mergedSignatures.labManagerTitle);
+          mergedSignatures.labManagerTitle = resolveProfileLabRank(
+            [userProfile?.grade, jobTitle],
+            mergedSignatures.labManagerTitle
+          );
           return {
             ...DEFAULT_PRINT_SETTINGS,
             ...parsed,
@@ -90,14 +100,13 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
       ...DEFAULT_PRINT_SETTINGS,
       signatures: {
         ...DEFAULT_PRINT_SETTINGS.signatures,
-        labManagerTitle: resolveActiveLabRank()
+        labManagerTitle: initialProfileRank
       }
     };
   });
 
-  // Sync institution defaults and active lab rank from SchoolContext
+  // Sync institution defaults and active lab rank from UserRoleContext + SchoolContext
   useEffect(() => {
-    const resolvedRank = jobTitle && !isGenericLabRolePlaceholder(jobTitle) ? resolveActiveLabRank(jobTitle) : '';
     setSettings(prev => {
       let next = prev;
       if (schoolName && schoolName !== 'ثانوية عامة') {
@@ -132,27 +141,19 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
       }
 
       const currentSigTitle = next.signatures.labManagerTitle;
-      const shouldUpdateRank =
-        isGenericLabRolePlaceholder(currentSigTitle) ||
-        isDefaultFallbackLabRank(currentSigTitle) ||
-        Boolean(resolvedRank && currentSigTitle !== resolvedRank);
-
-      if (shouldUpdateRank) {
-        const nextRank = resolvedRank || resolveActiveLabRank(currentSigTitle);
-        if (nextRank !== currentSigTitle) {
-          next = {
-            ...next,
-            signatures: {
-              ...next.signatures,
-              labManagerTitle: nextRank
-            }
-          };
-        }
+      if (activeProfileRank && currentSigTitle !== activeProfileRank) {
+        next = {
+          ...next,
+          signatures: {
+            ...next.signatures,
+            labManagerTitle: activeProfileRank
+          }
+        };
       }
 
       return next;
     });
-  }, [schoolName, directorate, commune, jobTitle, schoolLogo]);
+  }, [schoolName, directorate, commune, activeProfileRank, schoolLogo]);
 
   // Synchronize academic year and fiscal year from SchoolContext into PrintSettings
   useEffect(() => {
@@ -222,7 +223,11 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
                 ...prev.signatures,
                 ...(data.printSettings.signatures || {}),
                 nazirTitle: normalizeNazirTitle(data.printSettings.signatures?.nazirTitle || prev.signatures.nazirTitle),
-                labManagerTitle: resolveActiveLabRank(data.jobTitle, jobTitle, data.printSettings.signatures?.labManagerTitle, prev.signatures.labManagerTitle)
+                labManagerTitle: resolveProfileLabRank(
+                  [latestProfileRankRef.current.profileGrade, data.jobTitle, latestProfileRankRef.current.jobTitle],
+                  data.printSettings.signatures?.labManagerTitle,
+                  prev.signatures.labManagerTitle
+                )
               },
               qrSticker: {
                 ...prev.qrSticker,
@@ -292,11 +297,11 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
       },
       signatures: {
         ...DEFAULT_PRINT_SETTINGS.signatures,
-        labManagerTitle: resolveActiveLabRank(jobTitle, DEFAULT_PRINT_SETTINGS.signatures.labManagerTitle)
+        labManagerTitle: resolveProfileLabRank([userProfile?.grade, jobTitle], DEFAULT_PRINT_SETTINGS.signatures.labManagerTitle)
       }
     };
     setSettings(reset);
-  }, [schoolName, directorate, commune, jobTitle]);
+  }, [schoolName, directorate, commune, jobTitle, userProfile?.grade]);
 
   const saveSettingsToCloud = useCallback(async (): Promise<boolean> => {
     const user = auth.currentUser;

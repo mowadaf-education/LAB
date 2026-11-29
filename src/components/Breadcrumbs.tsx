@@ -33,7 +33,7 @@ export const routeMap: Record<string, string> = {
   // Inventory & Stock
   'chemicals': 'المخزن الكيميائي والكواشف',
   'glassware-store': 'مخزن الزجاجيات وبطاقات المخزون',
-  'equipment': 'سجل العتاد والتجهيزات',
+  'equipment': 'سجل الوسائل التعليمية',
   'inventory-cards': 'سجل بطاقات الجرد',
   'tech-inventory': 'جرد التجهيزات التقنية',
   'consumables-sds': 'جرد المستهلكات وبطاقات SDS',

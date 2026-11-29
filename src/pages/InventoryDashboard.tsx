@@ -82,8 +82,8 @@ const INVENTORY_SECTIONS: InventorySection[] = [
         path: ROUTES.GLASSWARE_STORE,
       },
       {
-        title: 'سجل العتاد والتجهيزات',
-        desc: 'قاعدة بيانات شاملة للأجهزة والمعدات المخبرية والتجهيزات البيداغوجية.',
+        title: 'سجل الوسائل التعليمية',
+        desc: 'قاعدة بيانات شاملة للوسائل التعليمية والأجهزة والمعدات المخبرية والتجهيزات البيداغوجية.',
         icon: Monitor,
         accentClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
         path: ROUTES.EQUIPMENT,

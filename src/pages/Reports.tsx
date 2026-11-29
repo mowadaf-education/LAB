@@ -1,55 +1,124 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { addDoc, serverTimestamp, getDocs } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
+import { useUserRole } from '../context/UserRoleContext';
+import { usePrintSettings } from '../context/PrintSettingsContext';
+import { addDoc, serverTimestamp, getDocs, onSnapshot, query, orderBy } from 'firebase/firestore';
+import { auth, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
-import { 
-  FileText, 
-  Users, 
-  FlaskConical, 
+import {
+  FileText,
+  Users,
+  FlaskConical,
   Activity,
   CheckCircle,
   Clock,
   Printer,
   Save,
-  ChevronLeft,
-  TrendingUp,
-  BarChart3
+  BarChart3,
+  Archive,
+  Wrench,
+  Calendar,
+  ArrowLeft,
 } from 'lucide-react';
-import { motion } from 'motion/react';
-import { cn, formatSchoolWithCommune } from '../lib/utils';
+import { Helmet } from 'react-helmet-async';
+import { cn, formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import { useFeedback } from '../context/FeedbackContext';
+import { SavedReport } from '../types/reports';
+import {
+  PeriodicReportRecord,
+  PeriodicReportType,
+  buildPeriodicReportHtml,
+  buildPeriodicReportTitle,
+  computeSubjectBreakdownFromLogs,
+  computeWeeklyActivityCounts,
+  formatReportDateLabel,
+  getPeriodicTypeLabel,
+  inferPeriodicType,
+  summarizeDailyReports,
+} from '../utils/reportsArchiveUtils';
 
 export default function Reports() {
-  const { schoolId, schoolName, directorate, commune } = useSchool();
+  const { schoolId, schoolName, directorate, commune, academicYear, jobTitle } = useSchool();
+  const { userProfile } = useUserRole();
+  const { openPrintPreview } = usePrintSettings();
   const navigate = useNavigate();
   const { notify } = useFeedback();
+
+  const activeLabRank = resolveActiveLabRank(userProfile?.grade, jobTitle);
+
   const [stats, setStats] = useState({
     chemicals: 0,
+    lowStock: 0,
     equipment: 0,
+    functionalEquip: 0,
+    brokenEquip: 0,
     teachers: 0,
-    incidents: 0
+    incidents: 0,
+    experiments: 0,
+    dailyReports: 0,
+    sessionsCount: 0,
   });
+  const [experimentLogs, setExperimentLogs] = useState<Array<{ subject?: string; category?: string; date?: unknown }>>([]);
+  const [dailyReports, setDailyReports] = useState<SavedReport[]>([]);
+  const [archivedPeriodic, setArchivedPeriodic] = useState<PeriodicReportRecord[]>([]);
+
+  const [periodType, setPeriodType] = useState<PeriodicReportType>('monthly');
+  const [selectedMonth, setSelectedMonth] = useState<number>(new Date().getMonth() + 1);
+  const [selectedTerm, setSelectedTerm] = useState<number>(1);
+  const [selectedYear] = useState<number>(new Date().getFullYear());
+  const [notes, setNotes] = useState('');
+
   const [loading, setLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
 
   useEffect(() => {
+    if (!auth.currentUser || !schoolId) {
+      setLoading(false);
+      return;
+    }
+
     const fetchData = async () => {
       try {
-        const chemSnap = await getDocs(getUserCollection(schoolId, 'chemicals'));
-        const equipSnap = await getDocs(getUserCollection(schoolId, 'equipment'));
-        const teacherSnap = await getDocs(getUserCollection(schoolId, 'teachers'));
-        const incidentSnap = await getDocs(getUserCollection(schoolId, 'safety_incidents'));
+        const [chemSnap, equipSnap, teacherSnap, incidentSnap, expSnap, dailySnap] =
+          await Promise.all([
+            getDocs(getUserCollection(schoolId, 'chemicals')),
+            getDocs(getUserCollection(schoolId, 'equipment')),
+            getDocs(getUserCollection(schoolId, 'teachers')),
+            getDocs(getUserCollection(schoolId, 'safety_incidents')),
+            getDocs(getUserCollection(schoolId, 'experiment_logs')),
+            getDocs(getUserCollection(schoolId, 'daily_reports')),
+          ]);
 
+        const equipItems = equipSnap.docs.map((d) => d.data() as { status?: string });
+        const brokenEquip = equipItems.filter((item) =>
+          ['broken', 'maintenance'].includes(item.status || '')
+        ).length;
+        const functionalEquip = Math.max(0, equipSnap.size - brokenEquip);
+        const lowStock = chemSnap.docs.filter((d) => Number(d.data().quantity || 0) < 10).length;
+
+        const logs = expSnap.docs.map(
+          (d) => d.data() as { subject?: string; category?: string; date?: unknown }
+        );
+        const dailies = dailySnap.docs.map((d) => ({ id: d.id, ...d.data() } as SavedReport));
+        const dailySummary = summarizeDailyReports(dailies);
+
+        setExperimentLogs(logs);
+        setDailyReports(dailies);
         setStats({
           chemicals: chemSnap.size,
+          lowStock,
           equipment: equipSnap.size,
+          functionalEquip,
+          brokenEquip,
           teachers: teacherSnap.size,
-          incidents: incidentSnap.size
+          incidents: incidentSnap.size,
+          experiments: expSnap.size,
+          dailyReports: dailySummary.totalCount,
+          sessionsCount: dailySummary.totalSessions,
         });
       } catch (error) {
-        console.error('Error fetching report stats:', error);
+        handleFirestoreError(error, OperationType.LIST, 'reports');
         notify('تعذر تحميل إحصائيات التقارير.', 'error');
       } finally {
         setLoading(false);
@@ -57,185 +126,449 @@ export default function Reports() {
     };
 
     fetchData();
+
+    const qArchive = query(
+      getUserCollection(schoolId, 'reports'),
+      orderBy('generatedAt', 'desc')
+    );
+    const unsubArchive = onSnapshot(
+      qArchive,
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...d.data(),
+          dateStr: formatReportDateLabel(d.data().generatedAt || d.data().createdAt),
+        })) as PeriodicReportRecord[];
+        setArchivedPeriodic(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'reports')
+    );
+
+    return () => unsubArchive();
   }, [schoolId, notify]);
 
+  const subjectBreakdown = useMemo(
+    () => computeSubjectBreakdownFromLogs(experimentLogs, dailyReports),
+    [experimentLogs, dailyReports]
+  );
+
+  const weeklyActivity = useMemo(
+    () => computeWeeklyActivityCounts(experimentLogs, dailyReports),
+    [experimentLogs, dailyReports]
+  );
+
+  const maxWeeklyCount = useMemo(
+    () => Math.max(1, ...weeklyActivity.map((w) => w.count)),
+    [weeklyActivity]
+  );
+
+  const draftTitle = useMemo(
+    () =>
+      buildPeriodicReportTitle({
+        periodType,
+        month: selectedMonth,
+        term: selectedTerm,
+        year: selectedYear,
+      }),
+    [periodType, selectedMonth, selectedTerm, selectedYear]
+  );
+
   const handleGenerateReport = async () => {
+    if (!auth.currentUser || !schoolId) {
+      notify('يرجى تسجيل الدخول لأرشفة التقرير.', 'error');
+      return;
+    }
     setIsGenerating(true);
     try {
       await addDoc(getUserCollection(schoolId, 'reports'), {
-        month: new Date().getMonth() + 1,
-        year: new Date().getFullYear(),
+        title: draftTitle,
+        periodType,
+        month: periodType === 'monthly' || periodType === 'inventory' ? selectedMonth : null,
+        term: periodType === 'quarterly' ? selectedTerm : null,
+        year: selectedYear,
         stats,
+        subjectBreakdown,
+        notes: notes.trim(),
+        generatedBy: activeLabRank,
         generatedAt: serverTimestamp(),
-        title: `تقرير شهر ${new Date().toLocaleString('ar-DZ', { month: 'long' })} ${new Date().getFullYear()}`
       });
-      notify('تم حفظ التقرير في الأرشيف بنجاح', 'success');
+      notify('تم حفظ التقرير في أرشيف التقارير الدورية بنجاح.', 'success');
+      setNotes('');
     } catch (error) {
-      console.error('Error generating report:', error);
+      handleFirestoreError(error, OperationType.CREATE, 'reports');
       notify('تعذر حفظ التقرير في الأرشيف.', 'error');
     } finally {
       setIsGenerating(false);
     }
   };
 
+  const handlePrintOfficialReport = () => {
+    const draftRecord: PeriodicReportRecord = {
+      id: `DRAFT-${selectedYear}`,
+      title: draftTitle,
+      periodType,
+      month: selectedMonth,
+      term: selectedTerm,
+      year: selectedYear,
+      stats,
+      subjectBreakdown,
+      notes: notes.trim(),
+      generatedBy: activeLabRank,
+      dateStr: new Date().toLocaleDateString('ar-DZ', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }),
+    };
+
+    const html = buildPeriodicReportHtml({
+      report: draftRecord,
+      schoolName: schoolName || 'المؤسسة التعليمية',
+      commune,
+      directorate: directorate || 'مديرية التربية الوطنية',
+      academicYear: academicYear || '2026/2027',
+      labRank: activeLabRank,
+    });
+
+    openPrintPreview({
+      title: draftTitle,
+      subtitle: `${getPeriodicTypeLabel(periodType)} · ${formatSchoolWithCommune(schoolName, commune)}`,
+      type: 'custom',
+      suggestedOrientation: 'portrait',
+      customHtml: html,
+      headers: ['المؤشر', 'القيمة'],
+      rows: [
+        ['التقارير اليومية', stats.dailyReports],
+        ['الحصص التطبيقية', stats.sessionsCount],
+        ['التجارب المخبرية', stats.experiments],
+        ['الكواشف الكيميائية', stats.chemicals],
+        ['الأجهزة والعتاد', stats.equipment],
+        ['الأساتذة المؤطرون', stats.teachers],
+        ['حوادث السلامة', stats.incidents],
+      ],
+    });
+  };
+
   const kpis = [
-    { label: 'إجمالي النشاطات', value: '42', trend: '+12%', icon: CheckCircle, color: 'bg-primary/10' },
-    { label: 'الأساتذة المسجلون', value: stats.teachers.toString(), trend: 'نشط', icon: Users, color: 'bg-primary/5' },
-    { label: 'المواد الكيميائية', value: stats.chemicals.toString(), trend: 'مستقر', icon: FlaskConical, color: 'bg-surface-container-low' },
-    { label: 'الحوادث المسجلة', value: stats.incidents.toString(), trend: 'منخفض', icon: Activity, color: 'bg-surface-container-low' },
+    {
+      label: 'التقارير اليومية والحصص',
+      value: stats.dailyReports,
+      sub: `${stats.sessionsCount} حصة موثقة`,
+      icon: CheckCircle,
+    },
+    {
+      label: 'التجارب المخبرية',
+      value: stats.experiments,
+      sub: `${subjectBreakdown.total} نشاط مصنف`,
+      icon: Activity,
+    },
+    {
+      label: 'الكواشف والمواد',
+      value: stats.chemicals,
+      sub: `${stats.lowStock} تحت الحد الأدنى`,
+      icon: FlaskConical,
+    },
+    {
+      label: 'الأجهزة والعتاد',
+      value: stats.equipment,
+      sub: `${stats.functionalEquip} سليم · ${stats.brokenEquip} صيانة`,
+      icon: Wrench,
+    },
   ];
 
-  const currentMonth = new Date().toLocaleString('ar-DZ', { month: 'long' });
-  const currentYear = new Date().getFullYear();
-
   return (
-    <div className="space-y-12 max-w-7xl mx-auto px-6 pb-24 rtl font-sans" dir="rtl">
+    <div className="space-y-8 max-w-7xl mx-auto px-4 sm:px-6 pb-24 rtl font-sans" dir="rtl">
+      <Helmet>
+        <title>التقارير الإحصائية الدورية | الأرضية الرقمية للمخابر</title>
+      </Helmet>
+
       {/* Header */}
-      <header className="relative overflow-hidden bg-surface p-12 rounded-[40px] border border-outline/10 shadow-2xl flex justify-between items-start">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-primary/5 rounded-bl-[200px] -mr-20 -mt-20" />
-        
-        <div className="relative z-10 flex flex-col gap-4 text-right">
-          <div className="inline-flex items-center gap-3 px-4 py-2 bg-primary/10 rounded-full text-primary text-xs font-black uppercase tracking-widest mb-2">
-            <BarChart3 size={14} />
-            التحليلات والتقارير
+      <header className="bg-surface-container-lowest p-6 sm:p-8 rounded-2xl border border-outline/15 shadow-xs flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6">
+        <div className="space-y-2 text-right">
+          <div className="flex items-center gap-2 text-xs font-bold text-primary">
+            <BarChart3 size={15} />
+            <span>التحليلات والتقارير الدورية</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums text-on-surface/60">
+              {archivedPeriodic.length} تقرير مؤرشف
+            </span>
           </div>
-          <h2 className="text-3xl font-black text-primary tracking-tight">تقرير النشاط الشهري</h2>
-          <p className="text-on-surface/60 font-bold text-lg">الفترة: <span className="text-primary">{currentMonth} {currentYear}</span></p>
-          
-          <div className="mt-8 grid grid-cols-2 gap-8 text-xs font-black text-on-surface/40 uppercase tracking-widest leading-loose">
-            <div className="space-y-1">
-              <p>الجمهورية الجزائرية الديمقراطية الشعبية</p>
-              <p>وزارة التربية الوطنية</p>
-            </div>
-            <div className="space-y-1">
-              <p>{formatSchoolWithCommune(schoolName, commune)}</p>
-              <p>{directorate} - الجزائر</p>
-            </div>
-          </div>
+          <h1 className="text-2xl sm:text-3xl font-black text-primary tracking-tight">
+            {draftTitle}
+          </h1>
+          <p className="text-xs sm:text-sm font-medium text-on-surface/70">
+            {formatSchoolWithCommune(schoolName, commune)} · {directorate}
+          </p>
         </div>
 
-        <div className="relative z-10 flex flex-col items-center gap-4">
-          <div className="p-4 bg-surface-container-low rounded-[32px] shadow-xl border border-outline/5">
-            <img 
-              className="h-28 w-28 object-contain" 
-              src="/ministry-logo.png" 
-              alt="Logo" 
-              referrerPolicy="no-referrer"
-            />
-          </div>
-          <span className="text-[10px] text-on-surface/30 font-black tracking-[0.3em] uppercase">LAB-ID: DZ-42-019</span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => navigate(`${ROUTES.ARCHIVE}?tab=periodic`)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-surface-container-low text-primary border border-outline/15 hover:border-primary/35 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <Archive size={15} />
+            <span>أرشيف التقارير الدورية ({archivedPeriodic.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(ROUTES.DAILY_REPORT)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-surface-container-low text-primary border border-outline/15 hover:border-primary/35 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <FileText size={15} />
+            <span>التقرير اليومي</span>
+          </button>
         </div>
       </header>
 
-      {/* KPIs */}
-      <section className="grid grid-cols-1 md:grid-cols-4 gap-8">
-        {kpis.map((kpi, i) => {
+      {/* Period Configuration Bar */}
+      <section className="bg-surface-container-lowest p-5 rounded-2xl border border-outline/10 grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+        <div className="md:col-span-3">
+          <label htmlFor="report-period-type" className="block text-xs font-bold text-on-surface/70 mb-1.5">
+            نوع التقرير الدوري
+          </label>
+          <select
+            id="report-period-type"
+            value={periodType}
+            onChange={(e) => setPeriodType(e.target.value as PeriodicReportType)}
+            className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-3 py-2.5 text-xs font-bold text-on-surface outline-none focus:border-primary"
+          >
+            <option value="monthly">تقرير شهري</option>
+            <option value="quarterly">تقرير فصلي</option>
+            <option value="annual">حصيلة سنوية</option>
+            <option value="inventory">تقرير جرد وإمداد</option>
+          </select>
+        </div>
+
+        {(periodType === 'monthly' || periodType === 'inventory') && (
+          <div className="md:col-span-2">
+            <label htmlFor="report-month-select" className="block text-xs font-bold text-on-surface/70 mb-1.5">
+              الشهر
+            </label>
+            <select
+              id="report-month-select"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(Number(e.target.value))}
+              className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-3 py-2.5 text-xs font-bold text-on-surface outline-none focus:border-primary"
+            >
+              {[
+                'جانفي', 'فيفري', 'مارس', 'أفريل', 'ماي', 'جوان',
+                'جويلية', 'أوت', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
+              ].map((mName, idx) => (
+                <option key={mName} value={idx + 1}>
+                  {mName}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {periodType === 'quarterly' && (
+          <div className="md:col-span-2">
+            <label htmlFor="report-term-select" className="block text-xs font-bold text-on-surface/70 mb-1.5">
+              الفصل
+            </label>
+            <select
+              id="report-term-select"
+              value={selectedTerm}
+              onChange={(e) => setSelectedTerm(Number(e.target.value))}
+              className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-3 py-2.5 text-xs font-bold text-on-surface outline-none focus:border-primary"
+            >
+              <option value={1}>الفصل الأول</option>
+              <option value={2}>الفصل الثاني</option>
+              <option value={3}>الفصل الثالث</option>
+            </select>
+          </div>
+        )}
+
+        <div className={cn(periodType === 'annual' ? 'md:col-span-5' : 'md:col-span-3')}>
+          <label htmlFor="report-notes-input" className="block text-xs font-bold text-on-surface/70 mb-1.5">
+            ملاحظات وتوصيات التقرير
+          </label>
+          <input
+            id="report-notes-input"
+            type="text"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="توصيات أو خلاصة للفترة..."
+            className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-3 py-2.5 text-xs font-medium text-on-surface outline-none focus:border-primary"
+          />
+        </div>
+
+        <div className="md:col-span-4 flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={handleGenerateReport}
+            disabled={isGenerating || loading}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
+          >
+            {isGenerating ? <Clock className="animate-spin" size={15} /> : <Save size={15} />}
+            <span>حفظ في الأرشيف الدوري</span>
+          </button>
+          <button
+            type="button"
+            onClick={handlePrintOfficialReport}
+            disabled={loading}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-on-primary text-xs font-bold transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
+          >
+            <Printer size={15} />
+            <span>طباعة التقرير الرسمي</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Live KPIs */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {kpis.map((kpi) => {
           const Icon = kpi.icon;
           return (
-            <motion.div
+            <div
               key={kpi.label}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.1 }}
-              className={cn(
-                "p-8 rounded-[32px] flex flex-col justify-between transition-all hover:scale-[1.02] border border-outline/5 shadow-xl group cursor-default", 
-                kpi.color
-              )}
+              className="bg-surface-container-lowest p-5 rounded-2xl border border-outline/10 flex flex-col justify-between gap-4"
             >
-              <div className="flex justify-between items-start mb-8">
-                <div className="p-4 bg-surface rounded-2xl shadow-sm text-primary group-hover:bg-primary group-hover:text-on-primary transition-colors">
-                  <Icon size={24} />
+              <div className="flex items-center justify-between">
+                <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+                  <Icon size={20} />
                 </div>
-                <span className="text-[10px] font-black text-primary uppercase tracking-[0.2em] bg-surface px-3 py-1 rounded-full shadow-sm">{kpi.trend}</span>
+                <span className="text-[11px] font-bold text-on-surface/55">{kpi.label}</span>
               </div>
               <div>
-                <p className="text-5xl font-black text-primary leading-none tracking-tighter mb-2">{loading ? '...' : kpi.value}</p>
-                <p className="text-sm font-black text-on-surface/60 uppercase tracking-widest">{kpi.label}</p>
+                <p className="text-3xl font-black text-primary font-mono tabular-nums leading-none">
+                  {loading ? '...' : kpi.value}
+                </p>
+                <p className="text-xs font-medium text-on-surface/65 mt-2 font-mono tabular-nums">
+                  {kpi.sub}
+                </p>
               </div>
-            </motion.div>
+            </div>
           );
         })}
       </section>
 
-      {/* Charts Row */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-10">
-        <div className="bg-surface p-10 rounded-[40px] flex flex-col gap-8 border border-outline/10 shadow-2xl relative overflow-hidden">
-          <div className="absolute top-0 left-0 w-32 h-32 bg-primary/5 rounded-br-[100px] -ml-10 -mt-10" />
-          <div className="relative z-10 flex justify-between items-center">
-            <h3 className="text-2xl font-black text-primary tracking-tight">توزيع النشاطات حسب المادة</h3>
-            <TrendingUp size={24} className="text-primary/30" />
+      {/* Real Data Analytics Row */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Subject Distribution */}
+        <div className="bg-surface-container-lowest p-6 rounded-2xl border border-outline/10 space-y-5">
+          <div className="flex items-center justify-between border-b border-outline/10 pb-3">
+            <div>
+              <h2 className="text-base font-black text-primary">توزيع النشاطات حسب المادة</h2>
+              <p className="text-xs text-on-surface/60">مستخرج آلياً من سجل التجارب والتقارير اليومية</p>
+            </div>
+            <span className="text-sm font-black text-primary font-mono tabular-nums">
+              {subjectBreakdown.total} نشاط
+            </span>
           </div>
-          <div className="relative z-10 flex items-center justify-center h-72">
-            <div className="w-56 h-56 rounded-full border-[32px] border-primary/10 flex items-center justify-center relative shadow-inner">
-              <div className="absolute inset-0 border-[32px] border-primary border-t-transparent border-l-transparent rounded-full rotate-45 shadow-lg"></div>
-              <div className="text-center">
-                <p className="text-4xl font-black text-primary tracking-tighter">42</p>
-                <p className="text-[10px] text-on-surface/40 font-black uppercase tracking-widest">إجمالي</p>
-              </div>
-            </div>
-          </div>
-          <div className="relative z-10 grid grid-cols-3 gap-4 text-center">
-            <div className="space-y-1">
-              <p className="text-xs font-black text-on-surface/40 uppercase tracking-widest">فيزياء</p>
-              <p className="text-lg font-black text-primary">18</p>
-            </div>
-            <div className="space-y-1">
-              <p className="text-xs font-black text-on-surface/40 uppercase tracking-widest">كيمياء</p>
-              <p className="text-lg font-black text-primary">14</p>
-            </div>
-            <div className="space-y-1">
-              <p className="text-xs font-black text-on-surface/40 uppercase tracking-widest">علوم</p>
-              <p className="text-lg font-black text-primary">10</p>
-            </div>
+
+          <div className="space-y-3">
+            {[
+              { label: 'العلوم الفيزيائية', count: subjectBreakdown.physics },
+              { label: 'الكيمياء وهندسة الطرائق', count: subjectBreakdown.chemistry },
+              { label: 'علوم الطبيعة والحياة', count: subjectBreakdown.biology },
+              { label: 'أنشطة أخرى', count: subjectBreakdown.other },
+            ].map((item) => {
+              const pct =
+                subjectBreakdown.total > 0
+                  ? Math.round((item.count / subjectBreakdown.total) * 100)
+                  : 0;
+              return (
+                <div key={item.label} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-on-surface">{item.label}</span>
+                    <span className="font-mono tabular-nums text-primary">
+                      {item.count} ({pct}%)
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-surface-container-low overflow-hidden">
+                    <div
+                      className="h-full bg-primary rounded-full transition-all"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
-        <div className="bg-surface p-10 rounded-[40px] flex flex-col gap-8 border border-outline/10 shadow-2xl relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-32 h-32 bg-primary/5 rounded-bl-[100px] -mr-10 -mt-10" />
-          <div className="relative z-10 flex justify-between items-center">
-            <h3 className="text-2xl font-black text-primary tracking-tight">حجم التجارب الأسبوعي</h3>
-            <Activity size={24} className="text-primary/30" />
+        {/* Weekly Activity Volume (Real Data for Current Month) */}
+        <div className="bg-surface-container-lowest p-6 rounded-2xl border border-outline/10 space-y-5">
+          <div className="flex items-center justify-between border-b border-outline/10 pb-3">
+            <div>
+              <h2 className="text-base font-black text-primary">حجم التجارب الأسبوعي للشهر الجاري</h2>
+              <p className="text-xs text-on-surface/60">توزيع الحصص والتجارب عبر أسابيع الشهر</p>
+            </div>
+            <Users size={18} className="text-primary/60" />
           </div>
-          <div className="relative z-10 flex items-end justify-between h-72 gap-6 px-4 pt-12">
-            {[40, 75, 90, 55].map((h, i) => (
-              <div key={i} className="flex-1 flex flex-col items-center gap-4 group">
-                <div 
-                  className="w-full bg-primary/10 rounded-2xl hover:bg-primary transition-all cursor-pointer relative shadow-inner" 
-                  style={{ height: `${h}%` }}
-                >
-                  <div className="absolute -top-10 left-1/2 -translate-x-1/2 bg-primary text-on-primary text-[10px] font-black px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity">
-                    {h}%
+
+          <div className="flex items-end justify-between h-48 gap-4 pt-4">
+            {weeklyActivity.map((week) => {
+              const pct = Math.round((week.count / maxWeeklyCount) * 100);
+              return (
+                <div key={week.label} className="flex-1 flex flex-col items-center gap-2 h-full justify-end">
+                  <span className="text-xs font-black font-mono tabular-nums text-primary">
+                    {week.count}
+                  </span>
+                  <div className="w-full bg-surface-container-low rounded-xl h-32 flex items-end overflow-hidden p-1">
+                    <div
+                      className="w-full bg-primary/80 hover:bg-primary rounded-lg transition-all"
+                      style={{ height: `${Math.max(week.count > 0 ? 12 : 4, pct)}%` }}
+                    />
                   </div>
+                  <span className="text-[11px] font-bold text-on-surface/65">{week.label}</span>
                 </div>
-                <span className="text-[10px] font-black text-on-surface/40 uppercase tracking-widest">أسبوع {i+1}</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>
 
-      {/* Actions */}
-      <div className="flex justify-center gap-8 pb-12">
-        <button 
-          onClick={() => navigate(ROUTES.DAILY_REPORT)}
-          className="bg-surface text-primary border-2 border-primary/20 font-black py-5 px-10 rounded-full shadow-xl hover:bg-primary/5 hover:border-primary transition-all flex items-center gap-4 active:scale-95"
-        >
-          <FileText size={22} />
-          التقرير اليومي
-        </button>
-        <button 
-          onClick={handleGenerateReport}
-          disabled={isGenerating}
-          className="bg-surface-container-low text-primary font-black py-5 px-10 rounded-full shadow-xl hover:bg-surface-container transition-all flex items-center gap-4 disabled:opacity-50 active:scale-95 border border-outline/5"
-        >
-          {isGenerating ? <Clock className="animate-spin" size={22} /> : <Save size={22} />}
-          حفظ في الأرشيف
-        </button>
-        <button className="bg-primary text-on-primary font-black py-5 px-12 rounded-full shadow-2xl shadow-primary/30 hover:bg-primary-container transition-all flex items-center gap-4 active:scale-95">
-          <Printer size={22} />
-          طباعة التقرير الرسمي
-        </button>
-      </div>
+      {/* Recent Periodic Reports Strip */}
+      <section className="bg-surface-container-lowest p-6 rounded-2xl border border-outline/10 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-black text-primary">أحدث التقارير الدورية المؤرشفة</h2>
+            <p className="text-xs text-on-surface/60">معاينة سريعة للوثائق المحفوظة في الأرشيف الدوري</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate(`${ROUTES.ARCHIVE}?tab=periodic`)}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-primary hover:underline cursor-pointer"
+          >
+            <span>فتح الأرشيف الكامل</span>
+            <ArrowLeft size={14} />
+          </button>
+        </div>
+
+        {archivedPeriodic.length === 0 ? (
+          <p className="text-xs text-on-surface/60 py-4 text-center">
+            لم يتم أرشفة أي تقرير دوري بعد. اضغط على «حفظ في الأرشيف الدوري» أعلاه لتسجيل أول تقرير.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {archivedPeriodic.slice(0, 3).map((rep) => (
+              <div
+                key={rep.id}
+                className="p-4 rounded-xl bg-surface-container-low/60 border border-outline/10 flex flex-col justify-between gap-2"
+              >
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  <span className="text-primary">{getPeriodicTypeLabel(inferPeriodicType(rep))}</span>
+                  <span className="text-on-surface/55 font-mono tabular-nums flex items-center gap-1">
+                    <Calendar size={11} />
+                    {rep.dateStr}
+                  </span>
+                </div>
+                <p className="text-sm font-black text-primary line-clamp-1">
+                  {rep.title || getPeriodicTypeLabel(inferPeriodicType(rep))}
+                </p>
+                <p className="text-[11px] text-on-surface/65 font-mono tabular-nums">
+                  مواد: {rep.stats?.chemicals ?? 0} · عتاد: {rep.stats?.equipment ?? 0} · أساتذة:{' '}
+                  {rep.stats?.teachers ?? 0}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

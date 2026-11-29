@@ -157,6 +157,11 @@ test('renderGlasswareStockCardsHtml supports accentTheme, copies, monochrome, do
   assert.ok(html.includes('طُبع بتاريخ:'));
   assert.ok(html.includes('السيدة المديرة'));
   assert.equal(html.includes('ملحق رئيس بالمخابر'), false);
+  assert.ok(html.includes('padding-right: 14mm;'));
+  assert.ok(html.includes('padding-left: 14mm;'));
+  assert.ok(html.includes('padding-left: 14mm !important;'));
+  assert.ok(html.includes('margin: -6mm -6mm 1.5mm -14mm;'));
+  assert.ok(html.includes('margin: -6mm -6mm 2.5mm -14mm;'));
 
   const blueColorHtml = renderGlasswareStockCardsHtml([SAMPLE_ENTRY], SCHOOL_INFO, {
     cardOptions: { accentTheme: 'chemical_blue' },

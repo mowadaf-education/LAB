@@ -75,8 +75,28 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
   const [address, setAddress] = useState('');
   const [jobTitle, setJobTitle] = useState(() => {
     if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('algeria_lab_job_title') || localStorage.getItem('algeria_lab_statutory_grade');
-      if (stored && !stored.includes('مدير')) return stored;
+      try {
+        const profileRaw = localStorage.getItem('current_user_profile');
+        const profileGrade = profileRaw ? (JSON.parse(profileRaw)?.grade || '') : '';
+        const candidates = [
+          profileGrade,
+          localStorage.getItem('algeria_lab_grade_name'),
+          localStorage.getItem('algeria_lab_job_title'),
+          localStorage.getItem('algeria_lab_statutory_grade'),
+        ];
+        for (const candidate of candidates) {
+          const trimmed = (candidate || '').replace(/\s*\(في طريق الزوال\)\s*/g, '').trim();
+          if (
+            trimmed &&
+            !isGenericLabRolePlaceholder(trimmed) &&
+            (trimmed.includes('ملحق') || trimmed.includes('عون') || trimmed.includes('معاون') || trimmed.includes('مخبر'))
+          ) {
+            return trimmed;
+          }
+        }
+      } catch {
+        // fallback below
+      }
     }
     return 'ملحق بالمخابر';
   });
@@ -126,7 +146,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
 
   const [loading, setLoading] = useState(true);
 
-  const syncStateFromData = useCallback((data: any, resolvedId?: string) => {
+  const syncStateFromData = useCallback((data: any, resolvedId?: string, options?: { syncPersonalRank?: boolean }) => {
     if (!data) return;
     if (resolvedId && resolvedId !== schoolId) {
       setSchoolIdState(resolvedId);
@@ -150,11 +170,17 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
     setSchoolName(sName);
     setDirectorate(dName);
     setCommune(cName);
-    const jTitle = (data.jobTitle || data.grade || '').trim();
-    if (jTitle && !isGenericLabRolePlaceholder(jTitle)) {
-      setJobTitle(jTitle);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('algeria_lab_job_title', jTitle);
+    if (options?.syncPersonalRank !== false) {
+      const jTitle = (data.jobTitle || data.grade || '').replace(/\s*\(في طريق الزوال\)\s*/g, '').trim();
+      if (
+        jTitle &&
+        !isGenericLabRolePlaceholder(jTitle) &&
+        (jTitle.includes('ملحق') || jTitle.includes('عون') || jTitle.includes('معاون') || jTitle.includes('مخبر'))
+      ) {
+        setJobTitle(jTitle);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('algeria_lab_job_title', jTitle);
+        }
       }
     }
     setAcademicYearModeState(aMode);
@@ -251,7 +277,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
       try {
         const regSnap = await getDoc(doc(db, 'registered_schools', targetSchoolId));
         if (regSnap.exists()) {
-          syncStateFromData(regSnap.data(), targetSchoolId);
+          syncStateFromData(regSnap.data(), targetSchoolId, { syncPersonalRank: false });
           loaded = true;
         }
       } catch (rErr) {
@@ -262,7 +288,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
         try {
           const settingsSnap = await getDoc(doc(db, 'settings', targetSchoolId));
           if (settingsSnap.exists()) {
-            syncStateFromData(settingsSnap.data(), targetSchoolId);
+            syncStateFromData(settingsSnap.data(), targetSchoolId, { syncPersonalRank: targetSchoolId === user.uid });
             loaded = true;
           }
         } catch (sErr) {
@@ -273,39 +299,46 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
       // Always hydrate user's personal rank & cycle from settings/{uid} and users/{uid}
       try {
         const userSettingsSnap = await getDoc(doc(db, 'settings', user.uid));
+        const userGradeClean = String(userData?.grade || '').replace(/\s*\(في طريق الزوال\)\s*/g, '').trim();
+        const isUserGradeLab =
+          Boolean(userGradeClean) &&
+          !isGenericLabRolePlaceholder(userGradeClean) &&
+          (userGradeClean.includes('ملحق') || userGradeClean.includes('عون') || userGradeClean.includes('معاون') || userGradeClean.includes('مخبر'));
+
         if (userSettingsSnap.exists()) {
           const uSettings = userSettingsSnap.data();
           if (!loaded) {
-            syncStateFromData(uSettings, targetSchoolId);
-          } else {
-            const personalRank = (uSettings.jobTitle || userData?.grade || '').trim();
-            if (personalRank && !isGenericLabRolePlaceholder(personalRank)) {
-              setJobTitle(personalRank);
-              if (typeof window !== 'undefined') {
-                localStorage.setItem('algeria_lab_job_title', personalRank);
-              }
-            }
-            const personalCycle = (uSettings.cycle || userData?.educationLevel || '').trim();
-            if (personalCycle) {
-              const mappedLevel: 'CEM' | 'Lycée' | 'Autre' =
-                personalCycle === 'CEM' || personalCycle.includes('متوسط')
-                  ? 'CEM'
-                  : personalCycle === 'Lycée' || personalCycle.includes('ثانوي')
-                  ? 'Lycée'
-                  : 'Autre';
-              setEducationLevel(mappedLevel);
-              if (typeof window !== 'undefined') {
-                localStorage.setItem('algeria_lab_education_level', personalCycle);
-              }
+            syncStateFromData(uSettings, targetSchoolId, { syncPersonalRank: true });
+          }
+          const settingsJobClean = String(uSettings.jobTitle || '').replace(/\s*\(في طريق الزوال\)\s*/g, '').trim();
+          const personalRank = (isUserGradeLab ? userGradeClean : '') || settingsJobClean;
+          if (
+            personalRank &&
+            !isGenericLabRolePlaceholder(personalRank) &&
+            (personalRank.includes('ملحق') || personalRank.includes('عون') || personalRank.includes('معاون') || personalRank.includes('مخبر'))
+          ) {
+            setJobTitle(personalRank);
+            if (typeof window !== 'undefined') {
+              localStorage.setItem('algeria_lab_job_title', personalRank);
             }
           }
-        } else if (userData?.grade) {
-          const userGrade = String(userData.grade).trim();
-          if (userGrade && !isGenericLabRolePlaceholder(userGrade)) {
-            setJobTitle(userGrade);
+          const personalCycle = (uSettings.cycle || userData?.educationLevel || '').trim();
+          if (personalCycle) {
+            const mappedLevel: 'CEM' | 'Lycée' | 'Autre' =
+              personalCycle === 'CEM' || personalCycle.includes('متوسط')
+                ? 'CEM'
+                : personalCycle === 'Lycée' || personalCycle.includes('ثانوي')
+                ? 'Lycée'
+                : 'Autre';
+            setEducationLevel(mappedLevel);
             if (typeof window !== 'undefined') {
-              localStorage.setItem('algeria_lab_job_title', userGrade);
+              localStorage.setItem('algeria_lab_education_level', personalCycle);
             }
+          }
+        } else if (isUserGradeLab) {
+          setJobTitle(userGradeClean);
+          if (typeof window !== 'undefined') {
+            localStorage.setItem('algeria_lab_job_title', userGradeClean);
           }
         }
       } catch (usErr) {
@@ -334,11 +367,12 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!auth.currentUser || !schoolId || schoolId === DEFAULT_SCHOOL_ID) return;
+    const isPersonalSettings = schoolId === auth.currentUser.uid;
     const unsubSnapshot = onSnapshot(
       doc(db, 'settings', schoolId),
       (snap) => {
         if (snap.exists()) {
-          syncStateFromData(snap.data(), schoolId);
+          syncStateFromData(snap.data(), schoolId, { syncPersonalRank: isPersonalSettings });
         }
       },
       (err) => {
@@ -349,16 +383,39 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
   }, [schoolId, syncStateFromData]);
 
   useEffect(() => {
+    const syncLocalFallback = () => {
+      if (typeof window === 'undefined') return;
+      try {
+        const profileRaw = localStorage.getItem('current_user_profile');
+        const profileGrade = profileRaw ? (JSON.parse(profileRaw)?.grade || '') : '';
+        const candidate = (profileGrade || localStorage.getItem('algeria_lab_job_title') || localStorage.getItem('algeria_lab_grade_name') || '')
+          .replace(/\s*\(في طريق الزوال\)\s*/g, '')
+          .trim();
+        if (
+          candidate &&
+          !isGenericLabRolePlaceholder(candidate) &&
+          (candidate.includes('ملحق') || candidate.includes('عون') || candidate.includes('معاون') || candidate.includes('مخبر'))
+        ) {
+          setJobTitle(candidate);
+        }
+      } catch {
+        // ignore
+      }
+    };
+
     const handleSchoolChanged = () => {
+      syncLocalFallback();
       if (auth.currentUser) {
         loadSchoolData(auth.currentUser);
       }
     };
 
     window.addEventListener('school_changed', handleSchoolChanged);
+    window.addEventListener('role_changed', handleSchoolChanged);
     window.addEventListener('storage', handleSchoolChanged);
     return () => {
       window.removeEventListener('school_changed', handleSchoolChanged);
+      window.removeEventListener('role_changed', handleSchoolChanged);
       window.removeEventListener('storage', handleSchoolChanged);
     };
   }, [loadSchoolData]);

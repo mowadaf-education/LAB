@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { doc, getDoc, setDoc, query, where, getDocs, serverTimestamp, orderBy, onSnapshot, deleteDoc, limit } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
 import { useTimeSlots } from './useTimeSlots';
@@ -11,11 +11,22 @@ import { cleanSchoolName, formatSchoolWithCommune, formatOfficialRankTitle, getN
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { ExperimentPreset } from '../data/labExperimentPresets';
+import {
+  buildDailyReportArchiveHtml,
+  normalizeDailyReportRows,
+  selectPreferredDailyReport,
+} from '../utils/reportsArchiveUtils';
 import * as XLSX from 'xlsx';
 
 export function useDailyReport() {
   const { schoolId, academicYear, jobTitle } = useSchool();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const initialTabParam = searchParams.get('tab');
+  const initialDateParam = searchParams.get('date');
+  const initialIdParam = searchParams.get('id');
+  const initialStateReport = ((location.state as { reportData?: SavedReport } | null)?.reportData) || null;
   const { openPdfPreview } = usePdfPreview();
   const { openPrintPreview } = usePrintSettings();
   const { timeSlots, loading: loadingTimeSlots } = useTimeSlots();
@@ -32,8 +43,19 @@ export function useDailyReport() {
   const [presetTargetRowId, setPresetTargetRowId] = useState<number | null>(null);
 
   const [teachers, setTeachers] = useState<Teacher[]>([]);
-  const [activeTab, setActiveTab] = useState<'new' | 'history'>('new');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [activeTab, setActiveTab] = useState<'new' | 'history'>(() =>
+    initialTabParam === 'history' ? 'history' : 'new'
+  );
+  const [date, setDate] = useState(() =>
+    initialStateReport?.date ||
+    (initialDateParam && /^\d{4}-\d{2}-\d{2}$/.test(initialDateParam)
+      ? initialDateParam
+      : new Date().toISOString().split('T')[0])
+  );
+  const [loadedReportId, setLoadedReportId] = useState<string | null>(
+    () => initialStateReport?.id || initialIdParam || null
+  );
+  const loadedReportDateRef = useRef<string | null>(initialStateReport?.date || initialDateParam || null);
   const [reportNumber, setReportNumber] = useState<string>('');
 
   // Routing ladder and administrative metadata
@@ -46,6 +68,41 @@ export function useDailyReport() {
       setDocAcademicYear(academicYear);
     }
   }, [academicYear]);
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam === 'history' || tabParam === 'new') {
+      setActiveTab(tabParam);
+    }
+    const dateParam = searchParams.get('date');
+    const idParam = searchParams.get('id');
+    const stateReport = ((location.state as { reportData?: SavedReport } | null)?.reportData) || null;
+
+    if (stateReport && stateReport.date) {
+      applyLoadedReportData(stateReport, stateReport.id);
+      setDate(stateReport.date);
+      setActiveTab('new');
+      setIsLoading(false);
+      return;
+    }
+
+    if (idParam && idParam !== loadedReportId) {
+      if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
+        setDate(dateParam);
+      }
+      setActiveTab('new');
+      setIsLoading(true);
+      void fetchReportForDate(dateParam || date, idParam).finally(() => setIsLoading(false));
+      return;
+    }
+
+    if (dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && dateParam !== date) {
+      setDate(dateParam);
+      setActiveTab('new');
+      setIsLoading(true);
+      void fetchReportForDate(dateParam, idParam).finally(() => setIsLoading(false));
+    }
+  }, [searchParams, location.state]);
   const [docLocation, setDocLocation] = useState('عين كرشة');
   const [docSender, setDocSender] = useState(() => resolveActiveLabRank(jobTitle));
   const [docRecipient, setDocRecipient] = useState('السيد: مدير المؤسسة — تحت إشراف السيد: الناظر');
@@ -261,7 +318,11 @@ export function useDailyReport() {
           setDocSigners([activeSettingsRank, 'الناظر', 'مدير المؤسسة']);
         }
 
-        await fetchReportForDate(date);
+        if (initialStateReport && (!initialDateParam || initialStateReport.date === initialDateParam)) {
+          applyLoadedReportData(initialStateReport, initialStateReport.id);
+        } else {
+          await fetchReportForDate(date, initialIdParam);
+        }
       } catch (error) {
         console.error('Error fetching initial data:', error);
       } finally {
@@ -289,12 +350,13 @@ export function useDailyReport() {
     return () => unsubscribe();
   }, [schoolId]);
 
+  const historyRef = useRef<SavedReport[]>([]);
+
   useEffect(() => {
     if (auth.currentUser && schoolId) {
       setIsLoadingHistory(true);
       const q = query(
         getUserCollection(schoolId, 'daily_reports'),
-        where('createdBy', '==', auth.currentUser.uid),
         orderBy('date', 'desc')
       );
 
@@ -303,6 +365,7 @@ export function useDailyReport() {
           id: doc.id,
           ...doc.data()
         })) as SavedReport[];
+        historyRef.current = reports;
         setHistory(reports);
         setIsLoadingHistory(false);
 
@@ -403,70 +466,123 @@ export function useDailyReport() {
     return isNaN(d.getTime()) ? '' : (days[d.getDay()] || '');
   };
 
-  const fetchReportForDate = async (selectedDate: string) => {
-    if (!auth.currentUser) return;
-    
+  const applyLoadedReportData = (
+    reportData: Partial<SavedReport> & { signature?: string | null },
+    reportDocId?: string | null
+  ) => {
+    if (reportData.date) {
+      setDate(reportData.date);
+      loadedReportDateRef.current = reportData.date;
+    }
+    setLoadedReportId(reportDocId || reportData.id || null);
+    setReportNumber(reportData.reportNumber || '');
+    if (reportData.routing) setDocRouting(reportData.routing);
+    if (reportData.department) setDocDepartment(reportData.department);
+    if (reportData.academicYear) setDocAcademicYear(reportData.academicYear);
+    if (reportData.location) setDocLocation(reportData.location);
+    if (reportData.sender) setDocSender(formatOfficialRankTitle(reportData.sender));
+    if (reportData.recipient) setDocRecipient(String(reportData.recipient).replace(/ناظر\s*الدروس/g, 'الناظر'));
+
+    if (reportData.signers) {
+      const sanitizedSigners = reportData.signers.map((s: string, idx: number) => {
+        if (idx === 0) return formatOfficialRankTitle(s);
+        if (s.includes('تحت إشراف ناظر') || s.includes('ناظر')) return 'الناظر';
+        if (s.includes('مدير المؤسسة') || s.includes('المدير')) return 'مدير المؤسسة';
+        return s;
+      });
+      setDocSigners(sanitizedSigners);
+    } else {
+      handleSetRouting(reportData.routing || 'hierarchical_nazir');
+    }
+
+    if (reportData.noActivities !== undefined) {
+      setNoActivities(Boolean(reportData.noActivities));
+      if (reportData.noActivitiesReason) {
+        setNoActivitiesReason(reportData.noActivitiesReason);
+      }
+    } else {
+      setNoActivities(false);
+    }
+
+    if (reportData.signature !== undefined) {
+      setSignature(reportData.signature || null);
+    }
+
+    const fetchedRows = normalizeDailyReportRows(reportData.rows);
+    setRows(
+      fetchedRows.length > 0
+        ? fetchedRows
+        : [
+            { id: 1, teacher: '', teacherSubject: '', time: '', class: '', activityType: 'عملي', activityTitle: '', equipment: '', notes: '' },
+            { id: 2, teacher: '', teacherSubject: '', time: '', class: '', activityType: 'عملي', activityTitle: '', equipment: '', notes: '' }
+          ]
+    );
+    setLabNotes(reportData.labNotes || '');
+    setSupervisorNotes(reportData.supervisorNotes || '');
+    setDirectorNotes(reportData.directorNotes || '');
+  };
+
+  const fetchReportForDate = async (selectedDate: string, preferredReportId?: string | null) => {
+    if (!auth.currentUser || !schoolId) return;
+
     try {
       const reportsRef = getUserCollection(schoolId, 'daily_reports');
-      const q = query(
-        reportsRef, 
-        where('date', '==', selectedDate), 
-        where('createdBy', '==', auth.currentUser.uid)
-      );
-      const querySnapshot = await getDocs(q);
-      
-      if (!querySnapshot.empty) {
-        const reportData = querySnapshot.docs[0].data();
-        setReportNumber(reportData.reportNumber || '');
-        if (reportData.routing) setDocRouting(reportData.routing);
-        if (reportData.department) setDocDepartment(reportData.department);
-        if (reportData.academicYear) setDocAcademicYear(reportData.academicYear);
-        if (reportData.location) setDocLocation(reportData.location);
-        if (reportData.sender) setDocSender(formatOfficialRankTitle(reportData.sender));
-        if (reportData.recipient) setDocRecipient(String(reportData.recipient).replace(/ناظر\s*الدروس/g, 'الناظر'));
+      let matchedReport: SavedReport | null = null;
 
-        // Restore signers ensuring "الناظر" format and formatted lab rank with "ال"
-        if (reportData.signers) {
-          const sanitizedSigners = reportData.signers.map((s: string, idx: number) => {
-            if (idx === 0) return formatOfficialRankTitle(s);
-            if (s.includes('تحت إشراف ناظر') || s.includes('ناظر')) return 'الناظر';
-            if (s.includes('مدير المؤسسة') || s.includes('المدير')) return 'مدير المؤسسة';
-            return s;
-          });
-          setDocSigners(sanitizedSigners);
-        } else {
-          handleSetRouting(reportData.routing || 'hierarchical_nazir');
-        }
-
-        // Restore noActivities mode
-        if (reportData.noActivities !== undefined) {
-          setNoActivities(Boolean(reportData.noActivities));
-          if (reportData.noActivitiesReason) {
-            setNoActivitiesReason(reportData.noActivitiesReason);
+      // 1. Direct lookup by document ID if provided (most exact)
+      if (preferredReportId) {
+        try {
+          const directSnap = await getDoc(doc(reportsRef, preferredReportId));
+          if (directSnap.exists()) {
+            matchedReport = { id: directSnap.id, ...directSnap.data() } as SavedReport;
           }
-        } else {
-          setNoActivities(false);
+        } catch (err) {
+          console.warn('Direct report ID lookup fallback:', err);
         }
+      }
 
-        const fetchedRows = (reportData.rows || []).map((row: any, i: number) => ({
-          id: i + 1,
-          teacher: row.teacher || '',
-          teacherSubject: row.teacherSubject || '',
-          time: row.time || '',
-          class: row.class || '',
-          activityType: row.activityType || 'عملي',
-          activityTitle: row.activityTitle || row.activity || '',
-          equipment: row.equipment || '',
-          notes: row.notes || ''
-        }));
-        setRows(fetchedRows.length > 0 ? fetchedRows : [
-          { id: 1, teacher: '', teacherSubject: '', time: '', class: '', activityType: 'عملي', activityTitle: '', equipment: '', notes: '' },
-          { id: 2, teacher: '', teacherSubject: '', time: '', class: '', activityType: 'عملي', activityTitle: '', equipment: '', notes: '' }
-        ]);
-        setLabNotes(reportData.labNotes || '');
-        setSupervisorNotes(reportData.supervisorNotes || '');
-        setDirectorNotes(reportData.directorNotes || '');
+      // 2. Single-field equality query on date (avoids composite index issues and works across school members)
+      if (!matchedReport && selectedDate) {
+        const q = query(reportsRef, where('date', '==', selectedDate));
+        const querySnapshot = await getDocs(q);
+        if (!querySnapshot.empty) {
+          const candidates = querySnapshot.docs.map(d => ({ id: d.id, ...d.data() } as SavedReport));
+          matchedReport = selectPreferredDailyReport(
+            candidates,
+            selectedDate,
+            auth.currentUser.uid,
+            preferredReportId
+          );
+        }
+      }
+
+      // 3. Deterministic ID fallback (${uid}_${date})
+      if (!matchedReport && selectedDate) {
+        try {
+          const fallbackSnap = await getDoc(doc(reportsRef, `${auth.currentUser.uid}_${selectedDate}`));
+          if (fallbackSnap.exists()) {
+            matchedReport = { id: fallbackSnap.id, ...fallbackSnap.data() } as SavedReport;
+          }
+        } catch (err) {
+          console.warn('Deterministic ID fallback check:', err);
+        }
+      }
+
+      // 4. In-memory history fallback
+      if (!matchedReport && historyRef.current.length > 0) {
+        matchedReport = selectPreferredDailyReport(
+          historyRef.current,
+          selectedDate,
+          auth.currentUser.uid,
+          preferredReportId
+        );
+      }
+
+      if (matchedReport) {
+        applyLoadedReportData(matchedReport, matchedReport.id);
       } else {
+        loadedReportDateRef.current = null;
+        setLoadedReportId(null);
         const nextNum = await generateNextReportNumber();
         setReportNumber(nextNum);
         setNoActivities(false);
@@ -488,8 +604,11 @@ export function useDailyReport() {
   const handleDateChange = async (newDate: string) => {
     setDate(newDate);
     setIsLoading(true);
-    await fetchReportForDate(newDate);
-    setIsLoading(false);
+    try {
+      await fetchReportForDate(newDate);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const goToToday = () => {
@@ -584,12 +703,13 @@ export function useDailyReport() {
     try {
       const q = query(
         getUserCollection(schoolId, 'daily_reports'),
-        where('createdBy', '==', auth.currentUser.uid),
         orderBy('date', 'desc'),
-        limit(5)
+        limit(10)
       );
       const snap = await getDocs(q);
-      const otherDoc = snap.docs.find(d => d.data().date !== date);
+      const otherDocs = snap.docs.filter(d => d.data().date !== date);
+      const otherDoc =
+        otherDocs.find(d => d.data().createdBy === auth.currentUser?.uid) || otherDocs[0];
       if (!otherDoc) {
         setCopySuccessMessage('لم يتم العثور على تقرير سابق لنسخه.');
         setTimeout(() => setCopySuccessMessage(null), 3500);
@@ -732,7 +852,10 @@ export function useDailyReport() {
         activeNum = await generateNextReportNumber();
         setReportNumber(activeNum);
       }
-      const reportId = `${auth.currentUser.uid}_${date}`;
+      const reportId =
+        loadedReportId && loadedReportDateRef.current === date
+          ? loadedReportId
+          : `${auth.currentUser.uid}_${date}`;
       const defaultReason = 'لا توجد أنشطة تطبيقية مبرمجة لهذا اليوم بالمخبر';
       const reasonToSave = isNoAct ? (noActivitiesReason?.trim() || defaultReason) : '';
 
@@ -757,7 +880,9 @@ export function useDailyReport() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       }, { merge: true });
-      
+
+      loadedReportDateRef.current = date;
+      setLoadedReportId(reportId);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (error) {
@@ -772,9 +897,14 @@ export function useDailyReport() {
     if (!auth.currentUser) return;
     setIsDeleting(true);
     try {
-      const reportId = `${auth.currentUser.uid}_${date}`;
+      const reportId =
+        loadedReportId && loadedReportDateRef.current === date
+          ? loadedReportId
+          : `${auth.currentUser.uid}_${date}`;
       await deleteDoc(doc(getUserCollection(schoolId, 'daily_reports'), reportId));
-      
+
+      loadedReportDateRef.current = null;
+      setLoadedReportId(null);
       setRows([
         { id: 1, teacher: '', teacherSubject: '', time: '', class: '', activityType: 'عملي', activityTitle: '', equipment: '', notes: '' },
       ]);
@@ -804,455 +934,34 @@ export function useDailyReport() {
   };
 
   // Generates pure, enhanced official HTML matching the PDF model exactly
-  const generateDailyReportHtml = (options?: { 
-    isBlank?: boolean; 
+  const generateDailyReportHtml = (options?: {
+    isBlank?: boolean;
     overrideNoActivities?: boolean;
     reportData?: SavedReport;
   }) => {
-    const isBlank = Boolean(options?.isBlank);
-    const sourceReport = options?.reportData;
-    const isNoAct = options?.overrideNoActivities !== undefined 
-      ? options.overrideNoActivities 
-      : Boolean(sourceReport ? sourceReport.noActivities : noActivities);
-
-    const activeDate = sourceReport?.date || date;
-    const activeRows = isBlank ? [] : (sourceReport?.rows || (isNoAct ? [] : rows));
-    const activeDept = sourceReport?.department || docDepartment || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
-    const activeYear = sourceReport?.academicYear || docAcademicYear || '2026 / 2027';
-    const activeLocation = sourceReport?.location || docLocation || institution?.commune || 'عين كرشة';
-    const activeNum = sourceReport?.reportNumber || reportNumber || '01';
-    const activeReason = sourceReport?.noActivitiesReason || noActivitiesReason || 'أعمال الصيانة الدورية وتنظيم وتصنيف عتاد المخبر وتحضير المحاليل والتجارب';
-
-    // Strict user rule: Leave notes completely empty if not provided, never insert any default placeholder
-    const rawLabNotes = isBlank ? '' : (sourceReport?.labNotes ?? labNotes);
-    const rawSupervisorNotes = isBlank ? '' : (sourceReport?.supervisorNotes ?? supervisorNotes);
-    const rawDirectorNotes = isBlank ? '' : (sourceReport?.directorNotes ?? directorNotes);
-
-    const cleanLabNotes = rawLabNotes?.trim() ? rawLabNotes.trim().replace(/\n/g, '<br>') : '';
-    const cleanSupervisorNotes = rawSupervisorNotes?.trim() ? rawSupervisorNotes.trim().replace(/\n/g, '<br>') : '';
-    const cleanDirectorNotes = rawDirectorNotes?.trim() ? rawDirectorNotes.trim().replace(/\n/g, '<br>') : '';
-
-    const country = 'الجمهورية الجزائرية الديمقراطية الشعبية';
-    const ministry = 'وزارة التربية الوطنية';
-    const directorate = institution?.directorate || 'مديرية التربية لولاية أم البواقي';
-    const school = institution?.school || 'متوسطة قطاف الطاهر - عين كرشة';
-    const formattedSchool = formatSchoolWithCommune(school, institution?.commune || activeLocation);
-
-    // Official Lab Officer title resolved with Settings rank taking precedence over default placeholders
-    const labOfficerTitle = resolveActiveLabRank(
-      jobTitle,
-      institution?.jobTitle,
-      sourceReport?.sender,
-      sourceReport?.signers && sourceReport.signers[0],
-      docSigners[0],
-      docSender
-    );
-
-    const supervisorTitle = 'الناظر';
-    const principalTitle = 'مدير المؤسسة';
-
-    const formatIsoDate = (d?: string | Date | null): string => {
-      if (!d) return '';
-      if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.trim())) {
-        return d.trim();
-      }
-      const dateObj = new Date(d);
-      if (isNaN(dateObj.getTime())) return String(d);
-      const year = dateObj.getFullYear();
-      const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-      const day = String(dateObj.getDate()).padStart(2, '0');
-      return `${year}-${month}-${day}`;
-    };
-
-    const activeDateIso = formatIsoDate(sourceReport?.date || date);
-    const activeDateLtrSpan = `<span dir="ltr" style="direction: ltr; unicode-bidi: isolate; display: inline-block; font-family: 'Cairo', Arial, sans-serif;">${activeDateIso}</span>`;
-
-    // Release date is the next working day (Sun-Thu work week; Thu report -> Sun release)
-    const releaseDateIso = getNextWorkingDay(activeDateIso);
-    const releaseDateLtrSpan = `<span dir="ltr" style="direction: ltr; unicode-bidi: isolate; display: inline-block; font-family: 'Cairo', Arial, sans-serif;">${releaseDateIso}</span>`;
-
-    // Document Title Banner (matching PDF)
-    const docTitle = isBlank 
-      ? 'استمارة التقرير اليومي للمخبر (نموذج رسمي فارغ)' 
-      : 'التقرير اليومي للمخبر';
-    
-    const docSubtitle = isBlank 
-      ? 'استمارة رسمية جاهزة للطباعة والملء اليدوي المباشر أثناء اليوم الدراسي' 
-      : isNoAct 
-        ? `سجل الحصص المخبرية ليوم: ${activeDateLtrSpan} (يوم بدون أنشطة تطبيقية)` 
-        : `سجل الحصص المخبرية المنجزة ليوم: ${activeDateLtrSpan}`;
-
-    const reportNumSpan = `<span dir="ltr" style="direction: ltr; unicode-bidi: isolate; display: inline-block; font-family: 'Cairo', Arial, sans-serif;">${activeNum}</span>`;
-
-    // Summary Cards (Key Metrics) - matching PDF exactly with YYYY-MM-DD LTR and report number
-    const summaryCards = isBlank ? [
-      { label: 'رقم التقرير', value: reportNumSpan },
-      { label: 'النوع', value: 'استمارة بيضاء للتحرير اليدوي' },
-      { label: 'تاريخ الاستخراج', value: activeDateLtrSpan }
-    ] : isNoAct ? [
-      { label: 'رقم التقرير', value: reportNumSpan },
-      { label: 'الوضعية', value: 'لا توجد نشاطات تطبيقية' },
-      { label: 'تاريخ اليوم', value: activeDateLtrSpan }
-    ] : [
-      { label: 'رقم التقرير', value: reportNumSpan },
-      { label: 'إجمالي الحصص المسجلة', value: String(activeRows.length) },
-      { label: 'تاريخ النشاط', value: activeDateLtrSpan }
-    ];
-
-    // Main Table Rows (matching PDF)
-    let tableRowsHtml = '';
-    if (isBlank) {
-      tableRowsHtml = Array.from({ length: 7 }, (_, i) => `
-        <tr style="height: 38px;">
-          <td style="border: 1px solid #d2d7cd; padding: 6px 4px; font-weight: bold; text-align: center; color: #2b3d22;">${i + 1}</td>
-          <td style="border: 1px solid #d2d7cd; padding: 6px 8px; color: #94a3b8; font-size: 11px;">........................................</td>
-          <td style="border: 1px solid #d2d7cd; padding: 6px 8px; text-align: center; color: #94a3b8; font-size: 11px;">...... : ......</td>
-          <td style="border: 1px solid #d2d7cd; padding: 6px 8px; text-align: center; color: #94a3b8; font-size: 11px;">....................</td>
-          <td style="border: 1px solid #d2d7cd; padding: 6px 8px; color: #94a3b8; font-size: 11px;">................................................................</td>
-          <td style="border: 1px solid #d2d7cd; padding: 6px 8px; color: #94a3b8; font-size: 11px;">................................................................</td>
-          <td style="border: 1px solid #d2d7cd; padding: 6px 8px; color: #94a3b8; font-size: 11px;">..............................</td>
-        </tr>
-      `).join('');
-    } else if (isNoAct) {
-      tableRowsHtml = `
-        <tr style="background-color: #fafbf9;">
-          <td style="border: 1px solid #d2d7cd; padding: 10px 6px; font-weight: bold; text-align: center; color: #64735f;">-</td>
-          <td style="border: 1px solid #d2d7cd; padding: 10px 8px; text-align: center; color: #94a3b8;">---</td>
-          <td style="border: 1px solid #d2d7cd; padding: 10px 8px; text-align: center; color: #94a3b8;">---</td>
-          <td style="border: 1px solid #d2d7cd; padding: 10px 8px; text-align: center; color: #94a3b8;">---</td>
-          <td style="border: 1px solid #d2d7cd; padding: 10px 8px; text-align: right; font-weight: bold; color: #2b3d22;">
-            لا توجد نشاطات تطبيقية لهذا اليوم (${activeReason})
-          </td>
-          <td style="border: 1px solid #d2d7cd; padding: 10px 8px; text-align: center; color: #94a3b8;">---</td>
-          <td style="border: 1px solid #d2d7cd; padding: 10px 8px; text-align: center; font-weight: bold; color: #64735f; font-size: 11px;">يوم بدون حصص مخبرية</td>
-        </tr>
-      `;
-    } else if (activeRows.length === 0) {
-      tableRowsHtml = `
-        <tr>
-          <td colspan="7" style="border: 1px solid #d2d7cd; padding: 16px; text-align: center; color: #64735f; font-weight: bold;">
-            لا توجد حصص مسجلة في هذا التقرير
-          </td>
-        </tr>
-      `;
-    } else {
-      tableRowsHtml = activeRows.map((r: any, i: number) => `
-        <tr style="background-color: ${i % 2 === 0 ? '#ffffff' : '#fcfaf6'};">
-          <td style="border: 1px solid #e1e6d7; padding: 6px 4px; font-weight: bold; text-align: center; color: #2b3d22;">${i + 1}</td>
-          <td style="border: 1px solid #e1e6d7; padding: 6px 8px; font-weight: bold; text-align: right; color: #1e293b;">
-            ${r.teacher || '---'}
-            ${r.teacherSubject ? `<span style="font-size: 10px; color: #64748b; font-weight: normal; margin-right: 4px;">(${r.teacherSubject})</span>` : ''}
-          </td>
-          <td style="border: 1px solid #e1e6d7; padding: 6px 8px; text-align: center; font-weight: bold; color: #2b3d22;">${r.time || '---'}</td>
-          <td style="border: 1px solid #e1e6d7; padding: 6px 8px; text-align: center; font-weight: bold; color: #1e293b;">${r.class || '---'}</td>
-          <td style="border: 1px solid #e1e6d7; padding: 6px 8px; text-align: right;">
-            ${r.activityType ? `<span style="display: inline-block; background-color: #eaf0e6; color: #2b3d22; font-size: 10px; font-weight: bold; padding: 1px 6px; border-radius: 4px; margin-left: 5px;">[${r.activityType}]</span>` : ''}
-            <strong style="color: #0f172a;">${r.activityTitle || '---'}</strong>
-          </td>
-          <td style="border: 1px solid #e1e6d7; padding: 6px 8px; text-align: right; font-size: 11px; color: #334155; line-height: 1.4;">${r.equipment || '---'}</td>
-          <td style="border: 1px solid #e1e6d7; padding: 6px 8px; font-size: 10.5px; text-align: right; color: #475569;">${r.notes || '---'}</td>
-        </tr>
-      `).join('');
-    }
-
-    return `
-      <!DOCTYPE html>
-      <html dir="rtl" lang="ar">
-      <head>
-        <meta charset="utf-8">
-        <title>${docTitle} - ${activeDate}</title>
-        <link rel="preconnect" href="https://fonts.googleapis.com">
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400;1,700&family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-        <style>
-          @page {
-            size: A4 portrait;
-            margin: 8mm 10mm 8mm 10mm;
-          }
-          * {
-            box-sizing: border-box;
-          }
-          body {
-            font-family: 'Amiri', 'Traditional Arabic', serif;
-            margin: 0;
-            padding: 4px;
-            color: #282d23;
-            line-height: 1.35;
-            direction: rtl;
-            background: #fff;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-          }
-          .republic-header {
-            text-align: center;
-            font-size: 14.5px;
-            font-weight: 900;
-            color: #1e2819;
-            margin-bottom: 2px;
-            font-family: 'Amiri', serif;
-            letter-spacing: 0.3px;
-          }
-          .ministry-header {
-            text-align: center;
-            font-size: 12.5px;
-            font-weight: 700;
-            color: #3c4632;
-            margin-bottom: 5px;
-            font-family: 'Amiri', serif;
-          }
-          .institution-bar {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            font-size: 11px;
-            font-weight: bold;
-            color: #32382c;
-            border-bottom: 1.5px solid #c8d2c3;
-            padding-bottom: 6px;
-            margin-bottom: 8px;
-            line-height: 1.5;
-            font-family: 'Amiri', serif;
-          }
-          .title-banner {
-            background-color: #2b3d22;
-            color: #ffffff;
-            border-radius: 5px;
-            padding: 7px 14px;
-            text-align: center;
-            margin: 6px 0 8px;
-            box-shadow: 0 1px 3px rgba(43,61,34,0.2);
-          }
-          .title-banner h1 {
-            margin: 0;
-            font-size: 16px;
-            font-weight: 800;
-            color: #ffffff;
-            font-family: 'Cairo', sans-serif;
-            letter-spacing: 0.4px;
-          }
-          .title-banner .subtitle {
-            margin: 2px 0 0;
-            font-size: 10.5px;
-            color: #e6f0dc;
-            font-family: 'Amiri', serif;
-          }
-          .summary-cards {
-            display: flex;
-            gap: 8px;
-            margin-bottom: 8px;
-          }
-          .summary-card {
-            flex: 1;
-            background: #f5f8f2;
-            border: 1px solid #d7e1cd;
-            border-radius: 4px;
-            padding: 5px 8px;
-            text-align: center;
-          }
-          .summary-card .label {
-            font-size: 9px;
-            color: #64735f;
-            font-family: 'Amiri', serif;
-            margin-bottom: 1px;
-          }
-          .summary-card .value {
-            font-size: 12px;
-            font-weight: bold;
-            color: #2b3d22;
-            font-family: 'Cairo', sans-serif;
-          }
-          table.data-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 6px 0;
-            font-size: 11.5px;
-          }
-          table.data-table th {
-            background-color: #2b3d22;
-            color: #ffffff;
-            font-weight: bold;
-            border: 1px solid #2b3d22;
-            padding: 6px 7px;
-            text-align: right;
-            font-family: 'Cairo', sans-serif;
-            font-size: 10.5px;
-          }
-          table.data-table td {
-            border: 1px solid #e1e6d7;
-            padding: 5px 7px;
-            vertical-align: middle;
-          }
-          table.observations-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 6px 0 4px;
-            font-size: 11px;
-          }
-          table.observations-table th {
-            background-color: #f5f8f2;
-            color: #2b3d22;
-            font-weight: bold;
-            border: 1px solid #d7e1cd;
-            padding: 4px 6px;
-            text-align: center;
-            font-family: 'Cairo', sans-serif;
-            font-size: 10.5px;
-          }
-          table.observations-table td {
-            border: 1px solid #d7e1cd;
-            padding: 6px 8px;
-            vertical-align: top;
-            height: 48px;
-            line-height: 1.4;
-            background: #ffffff;
-          }
-          .release-line {
-            text-align: left;
-            margin: 6px 0 6px;
-            font-weight: bold;
-            font-size: 11.5px;
-            color: #2b3d22;
-            font-family: 'Cairo', sans-serif;
-          }
-          .signatures-grid {
-            display: flex;
-            justify-content: space-between;
-            gap: 12px;
-            margin-top: 6px;
-            text-align: center;
-          }
-          .sig-box {
-            flex: 1;
-            border: 1px solid #d2d7cd;
-            border-radius: 4px;
-            padding: 6px 8px;
-            background: #fefefd;
-            height: 72px;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-          }
-          .sig-title {
-            font-weight: bold;
-            font-size: 12px;
-            color: #2b3d22;
-            font-family: 'Cairo', sans-serif;
-          }
-          .sig-content {
-            height: 46px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-          }
-          .sig-placeholder {
-            color: #828c7d;
-            font-size: 10px;
-            font-family: 'Amiri', serif;
-          }
-          @media print {
-            body {
-              padding: 0;
-            }
-          }
-        </style>
-      </head>
-      <body>
-        <!-- Official Header (Algerian Institution Standard) -->
-        <div class="republic-header">${country}</div>
-        <div class="ministry-header">${ministry}</div>
-
-        <div class="institution-bar">
-          <div style="text-align: right;">
-            <div>${directorate}</div>
-            <div>${formattedSchool}</div>
-          </div>
-          <div style="text-align: left;">
-            <div><strong>السنة الدراسية:</strong> ${activeYear}</div>
-            <div><strong>المخبر:</strong> ${activeDept}</div>
-          </div>
-        </div>
-
-        <!-- Document Title Banner -->
-        <div class="title-banner">
-          <h1>${docTitle}</h1>
-          <div class="subtitle">${docSubtitle}</div>
-        </div>
-
-        <!-- Summary Cards (Key Metrics) -->
-        <div class="summary-cards">
-          ${summaryCards.map(c => `
-            <div class="summary-card">
-              <div class="label">${c.label}</div>
-              <div class="value">${c.value}</div>
-            </div>
-          `).join('')}
-        </div>
-
-        <!-- Main Data Table -->
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th style="width: 35px; text-align: center;">#</th>
-              <th style="width: 170px;">الأستاذ(ة) والمادة</th>
-              <th style="width: 85px; text-align: center;">التوقيت</th>
-              <th style="width: 70px; text-align: center;">القسم</th>
-              <th>عنوان النشاط البيداغوجي والنوع</th>
-              <th style="width: 230px;">الأدوات والمواد المستعملة</th>
-              <th style="width: 120px;">ملاحظات</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${tableRowsHtml}
-          </tbody>
-        </table>
-
-        <!-- Observations Table (Clean and empty if no notes are provided) -->
-        <table class="observations-table">
-          <thead>
-            <tr>
-              <th style="width: 33.33%;">ملاحظات ${labOfficerTitle}</th>
-              <th style="width: 33.33%;">ملاحظات الناظر</th>
-              <th style="width: 33.33%;">ملاحظات السيد المدير</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>${cleanLabNotes}</td>
-              <td>${cleanSupervisorNotes}</td>
-              <td>${cleanDirectorNotes}</td>
-            </tr>
-          </tbody>
-        </table>
-
-        <!-- Release Formula -->
-        <div class="release-line">
-          حرر بـ : ${activeLocation} في : ${releaseDateLtrSpan}
-        </div>
-
-        <!-- Official Signatures Block (Matching PDF exactly) -->
-        <div class="signatures-grid">
-          <div class="sig-box sig-box-manager">
-            <div class="sig-title">${labOfficerTitle}</div>
-            <div class="sig-content">
-              ${signature ? `<img src="${signature}" style="max-height: 48px; max-width: 130px; object-fit: contain;" alt="Signature" />` : `<span class="sig-placeholder">(الختم والإمضاء)</span>`}
-            </div>
-          </div>
-          <div class="sig-box sig-box-nazir">
-            <div class="sig-title">الناظر</div>
-            <div class="sig-content">
-              <span class="sig-placeholder">(الختم والإمضاء)</span>
-            </div>
-          </div>
-          <div class="sig-box sig-box-principal">
-            <div class="sig-title">${principalTitle}</div>
-            <div class="sig-content">
-              <span class="sig-placeholder">(الختم والإمضاء)</span>
-            </div>
-          </div>
-        </div>
-      </body>
-      </html>
-    `;
+    return buildDailyReportArchiveHtml({
+      report: options?.reportData,
+      isBlank: options?.isBlank,
+      overrideNoActivities: options?.overrideNoActivities,
+      date,
+      reportNumber,
+      department: docDepartment,
+      academicYear: docAcademicYear,
+      location: docLocation,
+      sender: docSender,
+      signers: docSigners,
+      noActivities,
+      noActivitiesReason,
+      rows,
+      labNotes,
+      supervisorNotes,
+      directorNotes,
+      directorate: institution?.directorate,
+      schoolName: institution?.school,
+      commune: institution?.commune || docLocation,
+      jobTitle: jobTitle || institution?.jobTitle,
+      signature,
+    });
   };
 
   // Printing & Exporting handlers - opening in the Unified In-App Preview Modal
@@ -1541,50 +1250,7 @@ export function useDailyReport() {
 
   // History operations
   const loadReport = (report: SavedReport) => {
-    const activeRank = resolveActiveLabRank(jobTitle, institution?.jobTitle);
-    setDate(report.date);
-    setReportNumber(report.reportNumber || '');
-    if (report.routing) handleSetRouting(report.routing, replaceDefaultAndLegacyLabRanks(report.sender || '', activeRank));
-    if (report.department) setDocDepartment(report.department);
-    if (report.academicYear) setDocAcademicYear(report.academicYear);
-    if (report.location) setDocLocation(report.location);
-    if (report.sender) setDocSender(replaceDefaultAndLegacyLabRanks(report.sender, activeRank));
-    if (report.recipient) setDocRecipient(String(report.recipient).replace(/ناظر\s*الدروس/g, 'الناظر'));
-
-    // Ensure "الناظر" and active Settings lab rank in signers
-    if (report.signers) {
-      setDocSigners(
-        normalizeLabSignersList(
-          report.signers.map(s => (s.includes('تحت إشراف ناظر') || s.includes('ناظر')) ? 'الناظر' : (s.includes('مدير المؤسسة') ? 'المدير' : s)),
-          activeRank
-        )
-      );
-    } else {
-      handleSetRouting(report.routing || 'hierarchical_nazir');
-    }
-
-    if (report.noActivities !== undefined) {
-      setNoActivities(Boolean(report.noActivities));
-      if (report.noActivitiesReason) setNoActivitiesReason(report.noActivitiesReason);
-    } else {
-      setNoActivities(false);
-    }
-
-    const fetchedRows = (report.rows || []).map((row: any, i: number) => ({
-      id: i + 1,
-      teacher: row.teacher || '',
-      teacherSubject: row.teacherSubject || '',
-      time: row.time || '',
-      class: row.class || '',
-      activityType: row.activityType || 'عملي',
-      activityTitle: row.activityTitle || row.activity || '',
-      equipment: row.equipment || '',
-      notes: row.notes || ''
-    }));
-    setRows(fetchedRows);
-    setLabNotes(report.labNotes || '');
-    setSupervisorNotes(report.supervisorNotes || '');
-    setDirectorNotes(report.directorNotes || '');
+    applyLoadedReportData(report, report.id);
     setActiveTab('new');
   };
 

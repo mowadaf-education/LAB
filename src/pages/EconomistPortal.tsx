@@ -483,7 +483,7 @@ export default function EconomistPortal() {
                 className="p-5 rounded-2xl bg-surface-container-lowest border border-outline/10 hover:border-purple-500/40 hover:shadow-md transition-all cursor-pointer group"
               >
                 <Package size={24} className="text-emerald-600 mb-2 group-hover:scale-110 transition-transform" />
-                <h4 className="text-sm font-bold text-primary mb-1">سجل العتاد والأدوات المخبرية</h4>
+                <h4 className="text-sm font-bold text-primary mb-1">سجل الوسائل التعليمية والأدوات المخبرية</h4>
                 <p className="text-xs text-on-surface/70">
                   معاينة إجمالي عتاد الفيزياء، الكيمياء، وعلوم الحياة والتوزيع في القاعات.
                 </p>

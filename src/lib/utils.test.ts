@@ -13,6 +13,7 @@ import {
   resolveActiveAcademicYear,
   resolveActiveFiscalYear,
   resolveActiveLabRank,
+  resolveProfileLabRank,
 } from './utils';
 
 test('formatOfficialRankTitle normalizes laboratory corps ranks accurately', () => {
@@ -125,4 +126,26 @@ test('resolveActiveAcademicYear and resolveActiveFiscalYear default to automatic
   assert.equal(resolveActiveFiscalYear('2025', 'manual', nov2026), '2025');
 });
 
-
+test('resolveProfileLabRank honors explicit profile lab rank including رئيس/رئيسي over stale print settings', () => {
+  assert.equal(
+    resolveProfileLabRank('ملحق رئيسي بالمخابر', 'الملحق المشرف بالمخابر'),
+    'الملحق الرئيس بالمخابر'
+  );
+  assert.equal(
+    resolveProfileLabRank('ملحق مشرف بالمخابر', 'الملحق الرئيس بالمخابر'),
+    'الملحق المشرف بالمخابر'
+  );
+  assert.equal(
+    resolveProfileLabRank('عون تقني للمخابر (في طريق الزوال)', 'الملحق المشرف بالمخابر'),
+    'العون التقني للمخابر'
+  );
+  // Non-lab profile ranks and generic placeholders should fall through to valid lab fallback
+  assert.equal(
+    resolveProfileLabRank(['مدير ثانوية', 'ملحق مشرف بالمخابر'], 'الملحق الرئيس بالمخابر'),
+    'الملحق المشرف بالمخابر'
+  );
+  assert.equal(
+    resolveProfileLabRank(['ناظر في التعليم الثانوي', 'أستاذ التعليم الثانوي', 'ملحق بالمخابر'], 'الملحق المشرف بالمخابر'),
+    'الملحق بالمخابر'
+  );
+});

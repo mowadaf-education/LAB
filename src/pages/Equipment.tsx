@@ -1,22 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useSchool } from '../context/SchoolContext';
-import { useUserRole } from '../context/UserRoleContext';
-import { onSnapshot, query, addDoc, serverTimestamp, deleteDoc, doc, updateDoc, orderBy, limit, getDocs, writeBatch } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
-import * as XLSX from 'xlsx';
-import { useSearchParams, useNavigate } from 'react-router-dom';
-import { ROUTES } from '../config/routes';
-import { 
-  Beaker, 
-  Plus, 
-  Search, 
-  Filter, 
-  Download, 
+import { Helmet } from 'react-helmet-async';
+import {
+  Beaker,
+  Plus,
+  Search,
+  Filter,
+  Download,
   FileUp,
-  History, 
+  History,
   AlertTriangle,
   CheckCircle,
-  Wrench,
   Monitor,
   Trash2,
   Edit,
@@ -24,13 +17,12 @@ import {
   Printer,
   Package,
   Database,
-  ArrowLeft,
   Sparkles,
-  MoreHorizontal,
   Map,
   FileText,
   RefreshCw,
   FileDown,
+  FileSpreadsheet,
   ArrowUpDown,
   ArrowUp,
   ArrowDown,
@@ -39,18 +31,17 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Save,
-  Eye,
   SlidersHorizontal,
   Table as TableIcon,
   Coins,
   Tag,
-  ShieldCheck
+  ShieldCheck,
+  ChevronDown,
+  ExternalLink,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { QRCodeSVG } from 'qrcode.react';
 import { cn, formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
-import { getEquipmentIntelligence, ensureApiKey } from '../services/geminiService';
-import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import QRScanner from '../components/QRScanner';
 import EquipmentStickerModal from '../components/EquipmentStickerModal';
 import {
@@ -58,81 +49,95 @@ import {
   resolveGlasswareCardSchoolInfo,
 } from '../services/glasswareStockCardPrintService';
 import { findGlasswareCatalogMatch } from '../data/glasswareCatalog';
-
-import { Equipment as EquipmentType, MaintenanceLog, EQUIPMENT_STATUS_OPTIONS, getEquipmentStatusLabel } from '../types/equipment';
+import {
+  Equipment as EquipmentType,
+  EQUIPMENT_STATUS_OPTIONS,
+  getEquipmentStatusLabel,
+} from '../types/equipment';
 import type { Equipment } from '../types/equipment';
 import { useEquipmentLogic } from '../hooks/useEquipmentLogic';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { useSchool } from '../context/SchoolContext';
+import { useUserRole } from '../context/UserRoleContext';
 import { useTranslation } from 'react-i18next';
 import { notifyGlobal } from '../context/FeedbackContext';
+import { ROUTES } from '../config/routes';
+import { formatMaintenanceTimestamp } from '../utils/equipmentSort';
+import * as XLSX from 'xlsx';
+
+type HeaderMenuKind = 'print' | 'export' | null;
 
 export default function Equipment({ isNested = false }: { isNested?: boolean }) {
   const { t, i18n } = useTranslation();
   const {
-    schoolId,
     schoolName,
     directorate,
     commune,
-    searchParams,
     navigate,
     equipment,
     loading,
-    searchTerm, setSearchTerm,
-    filterType, setFilterType,
-    filterStatus, setFilterStatus,
-    filterExitStatus, setFilterExitStatus,
-    isAddModalOpen, setIsAddModalOpen,
-    editingEquipment, setEditingEquipment,
-    isSmartUpdating,
-    isSmartUpdateConfirmOpen, setIsSmartUpdateConfirmOpen,
+    searchTerm,
+    setSearchTerm,
+    filterType,
+    setFilterType,
+    filterStatus,
+    setFilterStatus,
+    filterExitStatus,
+    setFilterExitStatus,
+    isAddModalOpen,
+    setIsAddModalOpen,
+    editingEquipment,
+    setEditingEquipment,
     bulkProgress,
     sortField,
     setSortField,
     sortDirection,
     setSortDirection,
-    qrCodeItem, setQrCodeItem,
-    isQRModalOpen, setIsQRModalOpen,
-    isQRScannerOpen, setIsQRScannerOpen,
-    selectedIds, setSelectedIds,
+    qrCodeItem,
+    setQrCodeItem,
+    isQRModalOpen,
+    setIsQRModalOpen,
+    isQRScannerOpen,
+    setIsQRScannerOpen,
+    selectedIds,
+    setSelectedIds,
     fileInputRef,
     isImporting,
-    isHistoryModalOpen, setIsHistoryModalOpen,
+    isHistoryModalOpen,
+    setIsHistoryModalOpen,
     selectedEquipHistory,
     currentEquipName,
-    isAnalyzing,
     isBulkUpdating,
-    suggestedUpdate, setSuggestedUpdate,
-    isReviewModalOpen, setIsReviewModalOpen,
-    isBulkConfirmOpen, setIsBulkConfirmOpen,
-    selectedEquipment,
-    newEquipment, setNewEquipment,
+    suggestedUpdate,
+    setSuggestedUpdate,
+    isReviewModalOpen,
+    setIsReviewModalOpen,
+    isBulkConfirmOpen,
+    setIsBulkConfirmOpen,
+    newEquipment,
+    setNewEquipment,
     handleAddEquipment,
     handleDeleteEquipment,
     handleImportXLS,
     handleDownloadGeneralInventoryTemplate,
     handleExportGeneralInventoryXLS,
-    handleUpdateStatus,
     handleInlineUpdate,
     handleQuickAddRow,
     handleDuplicateEquipment,
     fetchHistory,
-    handleExportXLS,
     handlePrintList,
     handlePrintInventoryCards,
     isStickerModalOpen,
     setIsStickerModalOpen,
     stickerModalItem,
-    setStickerModalItem,
     handleExportPDF,
     handleExportWord,
-    handleSmartUpdate,
     handlePrint,
     handleSort,
     handleToggleSelect,
     handleSelectAll,
     handleBulkDelete,
     handleBulkStatusUpdate,
-    handleRequestSmartUpdate,
     handleApproveUpdate,
     handleBulkSmartUpdate,
     filteredEquipment,
@@ -142,33 +147,129 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     totalAvailable,
     totalBroken,
     totalTypes,
-    totalEstimatedValue
+    totalEstimatedValue,
   } = useEquipmentLogic(isNested);
 
   const { academicYear, jobTitle, educationLevel } = useSchool();
   const { userProfile } = useUserRole();
   const { openPrintPreview } = usePrintSettings();
+
   const [isInlineEditMode, setIsInlineEditMode] = useState<boolean>(true);
   const [saveIndicator, setSaveIndicator] = useState<{ [key: string]: boolean }>({});
   const [isOfficialRegistryModalOpen, setIsOfficialRegistryModalOpen] = useState<boolean>(false);
   const [isFitScreen, setIsFitScreen] = useState<boolean>(true);
+  const [openMenu, setOpenMenu] = useState<HeaderMenuKind>(null);
+  const menusRef = useRef<HTMLDivElement>(null);
 
-  const triggerInlineEdit = (id: string, field: keyof Equipment, val: any) => {
+  useEffect(() => {
+    if (!openMenu) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (menusRef.current && !menusRef.current.contains(event.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenMenu(null);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openMenu]);
+
+  const resetEquipmentForm = () => {
+    setIsAddModalOpen(false);
+    setEditingEquipment(null);
+    setNewEquipment({
+      name: '',
+      type: 'glassware',
+      serialNumber: '',
+      status: 'functional',
+      totalQuantity: 0,
+      availableQuantity: 0,
+      brokenQuantity: 0,
+      supplier: '',
+      location: '',
+      notes: '',
+      source: '',
+      price: '',
+      registrationDate: '',
+      exitDate: '',
+      foundationalInventory: '',
+      decennialReview: '',
+    });
+  };
+
+  const triggerInlineEdit = (id: string, field: keyof Equipment, val: unknown) => {
     handleInlineUpdate(id, field, val);
     const key = `${id}_${String(field)}`;
-    setSaveIndicator(prev => ({ ...prev, [key]: true }));
+    setSaveIndicator((prev) => ({ ...prev, [key]: true }));
     setTimeout(() => {
-      setSaveIndicator(prev => {
+      setSaveIndicator((prev) => {
         const copy = { ...prev };
         delete copy[key];
         return copy;
       });
-    }, 1500);
+    }, 1400);
   };
 
+  const openEditModal = (item: Equipment) => {
+    setEditingEquipment(item);
+    setNewEquipment({
+      name: item.name,
+      type: item.type,
+      serialNumber: item.serialNumber,
+      status: item.status,
+      totalQuantity: item.totalQuantity,
+      availableQuantity: item.availableQuantity,
+      brokenQuantity: item.brokenQuantity,
+      supplier: item.source || item.supplier || '',
+      location: item.location || '',
+      notes: item.notes || '',
+      source: item.source || item.supplier || '',
+      price: item.price || '',
+      registrationDate: item.registrationDate || item.foundationalInventory || '',
+      exitDate: item.exitDate || '',
+      foundationalInventory: item.foundationalInventory || '',
+      decennialReview: item.decennialReview || '',
+    });
+    setIsAddModalOpen(true);
+  };
+
+  const complementaryModules = [
+    { label: 'سجل بطاقات الجرد', path: ROUTES.INVENTORY_CARDS, icon: Database },
+    { label: 'الأجهزة التقنية', path: ROUTES.TECH_INVENTORY, icon: Monitor },
+    { label: 'الزجاجيات والكسور', path: ROUTES.GLASSWARE_BREAKAGE, icon: AlertTriangle },
+    { label: 'المستهلكات و SDS', path: ROUTES.CONSUMABLES_SDS, icon: Package },
+    { label: 'النفايات الكيميائية', path: ROUTES.CHEMICAL_WASTE, icon: Trash2 },
+    { label: 'الخريطة التربوية', path: ROUTES.EDUCATIONAL_MAP, icon: Map },
+  ];
+
+  const activeOfficerRank = resolveActiveLabRank(jobTitle, userProfile?.grade);
+
   return (
-    <div className={cn("space-y-12 max-w-7xl mx-auto pb-24 font-sans", !isNested && "px-6")} dir={i18n.language === 'ar' ? 'rtl' : 'ltr'}>
-      {/* Official Algerian Header (Print Only or Toggle) */}
+    <div
+      className={cn('space-y-6 max-w-7xl mx-auto pb-24 font-sans', !isNested && 'px-4 sm:px-6')}
+      dir={i18n.language === 'ar' ? 'rtl' : 'ltr'}
+    >
+      {!isNested && (
+        <Helmet>
+          <title>سجل الوسائل التعليمية — نظام تسيير المخابر</title>
+        </Helmet>
+      )}
+
+      {/* Hidden Excel File Input */}
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleImportXLS}
+        className="hidden"
+        accept=".xls,.xlsx"
+      />
+
+      {/* Print-Only Header */}
       <div className="hidden print:block mb-8 border-b-2 border-black pb-6">
         <div className="flex justify-between items-start mb-4">
           <div className="text-right text-sm font-bold">
@@ -180,250 +281,354 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
             <p className="font-bold text-sm">وزارة التربية الوطنية</p>
           </div>
           <div className="text-left text-sm font-bold">
-            <p>السنة الدراسية: 2027/2026</p>
+            <p>
+              السنة الدراسية: <span dir="ltr">{academicYear || '2026/2027'}</span>
+            </p>
           </div>
         </div>
-        <h2 className="text-center text-2xl font-black underline mt-6">{t('equipment.title', 'جرد مخزون الزجاجيات والعتاد — مخبر الوسائل التعليمية')}</h2>
+        <h2 className="text-center text-2xl font-black underline mt-6">
+          {t('equipment.title', 'سجل الوسائل التعليمية')}
+        </h2>
       </div>
 
-      {/* Header */}
+      {/* Workspace Header & Grouped Action Menus */}
       {!isNested && (
-        <header className="relative flex flex-col md:flex-row justify-between items-start md:items-end gap-8 mb-4">
-          <div className="space-y-3 relative z-10">
-            <div className="inline-flex items-center gap-3 px-4 py-2 bg-primary/10 rounded-full text-primary text-xs font-black uppercase tracking-widest mb-2">
-              <Package size={14} />
-              {t('equipment.badge', 'إدارة المخزون والعتاد')}
-            </div>
-            <h1 className="text-4xl font-black text-primary tracking-tighter">{t('equipment.title', 'جرد الزجاجيات والعتاد')}</h1>
-            <p className="text-on-surface/60 text-lg font-bold">{t('equipment.subtitle', 'إدارة وتتبع الأدوات الزجاجية والأجهزة التكنولوجية')}</p>
-          </div>
-          
-          <div className="flex flex-wrap gap-4 relative z-10">
-            <input 
-              type="file" 
-              ref={fileInputRef} 
-              onChange={handleImportXLS} 
-              className="hidden" 
-              accept=".xls,.xlsx"
-            />
-            <button 
-              onClick={() => navigate(ROUTES.INVENTORY_CARDS)}
-              className="bg-primary text-white px-6 py-3.5 rounded-full font-black flex items-center gap-2 hover:bg-primary/90 transition-all shadow-xl active:scale-95"
-            >
-              <Database size={20} />
-              {t('equipment.btn_inventory_cards', 'سجل بطاقات الجرد')}
-            </button>
-            <button
-              onClick={() => navigate(ROUTES.GLASSWARE_STORE)}
-              className="bg-sky-600 text-white px-6 py-3.5 rounded-full font-black flex items-center gap-2 hover:bg-sky-700 transition-all shadow-xl active:scale-95"
-              title="فتح مخزن الزجاجيات وبطاقات المخزون والنماذج المصورة (الزجاجيات لا تخضع لبطاقات الجرد)"
-            >
-              <Beaker size={20} />
-              مخزن الزجاجيات (بطاقات المخزون)
-            </button>
-            <button 
-              onClick={() => handlePrintInventoryCards()}
-              className="bg-surface text-primary border-2 border-primary/10 px-6 py-3.5 rounded-full font-black flex items-center gap-2 hover:bg-primary/5 hover:border-primary transition-all shadow-xl active:scale-95"
-              title="طباعة بطاقات وملصقات الجرد للصقها فوق الأجهزة لتعريفها وجردها (باستثناء الزجاجيات)"
-            >
-              <Tag size={20} />
-              {t('equipment.btn_print_cards', 'طباعة بطاقات / ملصقات الجرد')}
-            </button>
-            <button 
-              onClick={handlePrintList}
-              className="bg-surface text-primary border-2 border-primary/10 px-6 py-3.5 rounded-full font-black flex items-center gap-2 hover:bg-primary/5 hover:border-primary transition-all shadow-xl active:scale-95"
-            >
-              <Printer size={20} />
-              {t('equipment.btn_print_list', 'طباعة القائمة')}
-            </button>
-            <button 
-              onClick={handleExportWord}
-              className="bg-blue-500/10 text-blue-700 dark:text-blue-300 border-2 border-blue-500/30 px-6 py-3.5 rounded-full font-black flex items-center gap-2 hover:bg-blue-500 hover:text-white transition-all shadow-xl active:scale-95"
-              title="تصدير كملف Word (.doc) رسمي بنفس تفاصيل الـ PDF"
-            >
-              <FileDown size={20} />
-              {t('common.export_word', 'تصدير Word')}
-            </button>
-            <button 
-              onClick={handleExportPDF}
-              className="bg-surface text-primary border-2 border-primary/10 px-6 py-3.5 rounded-full font-black flex items-center gap-2 hover:bg-primary/5 hover:border-primary transition-all shadow-xl active:scale-95"
-            >
-              <FileText size={20} />
-              {t('common.export_pdf', 'تصدير PDF')}
-            </button>
-            <button 
-              onClick={() => setIsBulkConfirmOpen(true)}
-              disabled={isBulkUpdating}
-              className="bg-surface text-primary border-2 border-primary/10 px-6 py-3.5 rounded-full font-black flex items-center gap-2 hover:bg-primary/5 hover:border-primary transition-all shadow-xl active:scale-95 disabled:opacity-50"
-            >
-              {isBulkUpdating ? (
-                <RefreshCw size={20} className="animate-spin" />
-              ) : (
-                <Sparkles size={20} />
+        <header className="bg-surface-container-lowest rounded-2xl border border-outline/15 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-1 min-w-0">
+            <p className="text-xs font-bold text-primary/75">
+              {t('equipment.badge', 'الجرد والمخزون · مخبر الوسائل التعليمية')}
+            </p>
+            <h1 className="text-2xl sm:text-3xl font-black text-primary tracking-tight">
+              {t('equipment.title', 'سجل الوسائل التعليمية')}
+            </h1>
+            <p className="text-xs sm:text-sm font-medium text-on-surface/65 max-w-2xl">
+              {t(
+                'equipment.subtitle',
+                'إدارة وتتبع الوسائل التعليمية والأجهزة التقنية والزجاجيات وفق سجل الجرد العام'
               )}
-              {t('equipment.btn_smart_update', 'تحديث ذكي للكل')}
-            </button>
-            <button 
-              onClick={() => setIsQRScannerOpen(true)}
-              className="bg-surface text-primary border-2 border-primary/10 px-6 py-3.5 rounded-full font-black flex items-center gap-2 hover:bg-primary/5 hover:border-primary transition-all shadow-xl active:scale-95"
-            >
-              <QrCode size={20} />
-              {t('common.scan_qr', 'مسح QR')}
-            </button>
-            <button 
-              onClick={handleDownloadGeneralInventoryTemplate}
-              className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-2 border-emerald-500/30 px-5 py-3.5 rounded-full font-black flex items-center gap-2 hover:bg-emerald-500 hover:text-white transition-all shadow-xl active:scale-95"
-              title="تحميل نموذج Excel فارغ يطابق تماماً أعمدة سجل الجرد العام الخاص بالمؤسسة (8 أعمدة رسمية)"
-            >
-              <Download size={20} />
-              نموذج سجل الجرد (Excel)
-            </button>
-            <button 
-              onClick={handleExportGeneralInventoryXLS}
-              className="bg-teal-500/10 text-teal-700 dark:text-teal-300 border-2 border-teal-500/30 px-5 py-3.5 rounded-full font-black flex items-center gap-2 hover:bg-teal-500 hover:text-white transition-all shadow-xl active:scale-95"
-              title="تصدير بيانات الجرد الحالية إلى ملف Excel بنفس أعمدة سجل الجرد العام الرسمي للمؤسسة"
-            >
-              <FileDown size={20} />
-              تصدير سجل الجرد العام
-            </button>
-            <button 
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isImporting}
-              className="bg-surface text-primary border-2 border-primary/20 px-6 py-3.5 rounded-full font-black flex items-center gap-2 hover:bg-primary/5 hover:border-primary transition-all shadow-xl active:scale-95 disabled:opacity-50"
-              title="استيراد ملف Excel مطابق لسجل الجرد العام: رقم التسجيل | تاريخ التكفل بالتسجيل | تعيين الشيء | مصدره | قیمته | التعيين | خروجه | ملاحظات"
-            >
-              {isImporting ? (
-                <div className="w-5 h-5 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-              ) : (
-                <FileUp size={20} />
-              )}
-              {t('common.import_xls', 'استيراد سجل الجرد (Excel)')}
-            </button>
-            <button 
-              onClick={() => setIsAddModalOpen(true)}
-              className="bg-primary text-on-primary px-8 py-3.5 rounded-full font-black flex items-center gap-2 shadow-2xl shadow-primary/30 hover:bg-primary-container hover:shadow-primary/40 transition-all active:scale-95"
-            >
-              <Plus size={22} />
-              {t('equipment.btn_add', 'إضافة صنف')}
-            </button>
+            </p>
           </div>
 
-          {/* Decorative elements */}
-          <div className="absolute -top-20 -right-20 w-96 h-96 bg-primary/5 rounded-full blur-[120px] pointer-events-none" />
+          <div ref={menusRef} className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {/* Grouped Menu 1: Print & Official Preview */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={openMenu === 'print'}
+                onClick={() => setOpenMenu((prev) => (prev === 'print' ? null : 'print'))}
+                className={cn(
+                  'inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+                  openMenu === 'print'
+                    ? 'bg-primary/10 border-primary/40 text-primary'
+                    : 'bg-surface border-outline/20 text-primary hover:bg-surface-container-low'
+                )}
+              >
+                <Printer size={16} />
+                <span>الطباعة والمعاينة</span>
+                <ChevronDown
+                  size={14}
+                  className={cn('transition-transform duration-150', openMenu === 'print' && 'rotate-180')}
+                />
+              </button>
+
+              {openMenu === 'print' && (
+                <div
+                  role="menu"
+                  aria-label="خيارات الطباعة والمعاينة"
+                  className="absolute end-0 mt-2 w-64 rounded-xl bg-surface border border-outline/15 shadow-xl p-1.5 z-40"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      setIsOfficialRegistryModalOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
+                  >
+                    <FileText size={15} className="text-primary shrink-0" />
+                    <span>معاينة السجل الرسمي (8 أعمدة)</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      handlePrintList();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
+                  >
+                    <Printer size={15} className="text-primary shrink-0" />
+                    <span>{t('equipment.btn_print_list', 'طباعة القائمة')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      handlePrintInventoryCards();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
+                  >
+                    <Tag size={15} className="text-primary shrink-0" />
+                    <span>{t('equipment.btn_print_cards', 'طباعة بطاقات / ملصقات الجرد')}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Grouped Menu 2: Export & Import */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={openMenu === 'export'}
+                onClick={() => setOpenMenu((prev) => (prev === 'export' ? null : 'export'))}
+                className={cn(
+                  'inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+                  openMenu === 'export'
+                    ? 'bg-primary/10 border-primary/40 text-primary'
+                    : 'bg-surface border-outline/20 text-primary hover:bg-surface-container-low'
+                )}
+              >
+                <FileSpreadsheet size={16} />
+                <span>تصدير واستيراد</span>
+                <ChevronDown
+                  size={14}
+                  className={cn('transition-transform duration-150', openMenu === 'export' && 'rotate-180')}
+                />
+              </button>
+
+              {openMenu === 'export' && (
+                <div
+                  role="menu"
+                  aria-label="خيارات التصدير والاستيراد"
+                  className="absolute end-0 mt-2 w-68 rounded-xl bg-surface border border-outline/15 shadow-xl p-1.5 z-40"
+                >
+                  <p className="px-3 py-1.5 text-[11px] font-bold text-on-surface/50">
+                    تصدير السجل
+                  </p>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      handleExportGeneralInventoryXLS();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors text-start cursor-pointer"
+                  >
+                    <FileSpreadsheet size={15} className="text-emerald-600 shrink-0" />
+                    <span>تصدير سجل الجرد العام (Excel)</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      handleExportPDF();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
+                  >
+                    <FileText size={15} className="text-primary shrink-0" />
+                    <span>{t('common.export_pdf', 'تصدير PDF')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      handleExportWord();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-sky-500/10 hover:text-sky-700 dark:hover:text-sky-300 transition-colors text-start cursor-pointer"
+                  >
+                    <FileDown size={15} className="text-sky-600 shrink-0" />
+                    <span>{t('common.export_word', 'تصدير Word')}</span>
+                  </button>
+
+                  <div className="my-1.5 border-t border-outline/10" />
+                  <p className="px-3 py-1.5 text-[11px] font-bold text-on-surface/50">
+                    الاستيراد والقوالب
+                  </p>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={isImporting}
+                    onClick={() => {
+                      setOpenMenu(null);
+                      fileInputRef.current?.click();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start disabled:opacity-50 cursor-pointer"
+                  >
+                    <FileUp size={15} className="text-primary shrink-0" />
+                    <span>
+                      {isImporting ? 'جاري الاستيراد...' : t('common.import_xls', 'استيراد سجل الجرد (Excel)')}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      handleDownloadGeneralInventoryTemplate();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
+                  >
+                    <Download size={15} className="text-primary shrink-0" />
+                    <span>تحميل نموذج Excel الفارغ (8 أعمدة)</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Utility Segmented Actions: QR & Smart Update */}
+            <div className="inline-flex items-center rounded-xl border border-outline/20 bg-surface p-0.5">
+              <button
+                type="button"
+                onClick={() => setIsQRScannerOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold text-primary hover:bg-surface-container-low transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <QrCode size={15} />
+                <span>{t('common.scan_qr', 'مسح QR')}</span>
+              </button>
+              <span className="h-4 w-px bg-outline/15" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => setIsBulkConfirmOpen(true)}
+                disabled={isBulkUpdating}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold text-primary hover:bg-surface-container-low transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {isBulkUpdating ? (
+                  <RefreshCw size={15} className="animate-spin" />
+                ) : (
+                  <Sparkles size={15} />
+                )}
+                <span>{t('equipment.btn_smart_update', 'تحديث ذكي للكل')}</span>
+              </button>
+            </div>
+
+            {/* Primary CTA */}
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(true)}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-black hover:bg-primary/90 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus size={16} />
+              <span>{t('equipment.btn_add', 'إضافة وسيلة')}</span>
+            </button>
+          </div>
         </header>
       )}
 
-      {/* Regulatory Note & Quick Access to Specialized Units */}
+      {/* 5-Column KPI Summary Strip (Tabular Numerals, Single Elevation) */}
       {!isNested && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-sky-200 dark:border-sky-800/50 bg-sky-50/70 dark:bg-sky-950/30 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 text-xs sm:text-sm font-bold text-sky-950 dark:text-sky-100">
-              <ShieldCheck size={18} className="text-sky-600 dark:text-sky-400 shrink-0" />
-              <span>
-                تنبيه تنظيمي: الزجاجيات ليس لها بطاقات جرد دائمة، بل تخضع لبطاقات المخزون في «مخزن الزجاجيات» مثل المواد الكيميائية.
-              </span>
+        <section aria-label="إحصائيات سجل الوسائل التعليمية" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <button
+            type="button"
+            onClick={() => setFilterStatus('all')}
+            className={cn(
+              'p-4 rounded-2xl border bg-surface-container-lowest text-start transition-colors cursor-pointer',
+              filterStatus === 'all' ? 'border-primary/35' : 'border-outline/15 hover:border-primary/30'
+            )}
+          >
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-on-surface/60">
+              <span>{t('equipment.stat_types', 'أصناف الوسائل')}</span>
+              <Layers size={15} className="text-primary" />
             </div>
-            <button
-              type="button"
-              onClick={() => navigate(ROUTES.GLASSWARE_STORE)}
-              className="shrink-0 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center gap-2 transition-colors cursor-pointer"
-            >
-              <Beaker size={15} />
-              <span>فتح مخزن الزجاجيات والنماذج المصورة</span>
-            </button>
+            <p className="text-2xl font-black text-primary font-mono tabular-nums mt-2">
+              {totalTypes}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFilterStatus('all')}
+            className="p-4 rounded-2xl border border-outline/15 hover:border-primary/30 bg-surface-container-lowest text-start transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-on-surface/60">
+              <span>{t('equipment.stat_total_pieces', 'إجمالي الكميات')}</span>
+              <Package size={15} className="text-primary" />
+            </div>
+            <p className="text-2xl font-black text-primary font-mono tabular-nums mt-2">
+              {totalPieces}
+            </p>
+          </button>
+
+          <div className="p-4 rounded-2xl border border-outline/15 bg-surface-container-lowest">
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-on-surface/60">
+              <span>القيمة التقديرية</span>
+              <Coins size={15} className="text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <p className="text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-300 font-mono tabular-nums mt-2 truncate">
+              {totalEstimatedValue > 0 ? `${totalEstimatedValue.toLocaleString('fr-DZ')} دج` : 'قيد التسعير'}
+            </p>
           </div>
 
-          <section className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4">
-            {[
-              { label: 'مخزن الزجاجيات (بطاقات المخزون)', path: ROUTES.GLASSWARE_STORE, icon: Beaker, color: 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20' },
-              { label: 'الأجهزة التقنية', path: ROUTES.TECH_INVENTORY, icon: Monitor, color: 'bg-primary/5 text-primary' },
-              { label: 'جرد الزجاجيات والكسور', path: ROUTES.GLASSWARE_BREAKAGE, icon: AlertTriangle, color: 'bg-primary/5 text-primary' },
-              { label: 'النماذج الذكية', path: ROUTES.SMART_FORMS, icon: FileText, color: 'bg-primary/5 text-primary' },
-              { label: 'النفايات الكيميائية', path: ROUTES.CHEMICAL_WASTE, icon: Trash2, color: 'bg-error/5 text-error' },
-              { label: 'الخريطة التربوية', path: ROUTES.EDUCATIONAL_MAP, icon: Map, color: 'bg-primary/5 text-primary' },
-              { label: 'المستهلكات & SDS', path: ROUTES.CONSUMABLES_SDS, icon: Package, color: 'bg-primary/5 text-primary' },
-            ].map((unit, i) => (
-              <motion.a
-                key={unit.label}
-                href={`#${unit.path}`}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.05 }}
-                className={cn(
-                  "flex flex-col items-center justify-center p-5 rounded-[28px] border border-outline/10 shadow-sm hover:shadow-md transition-all group text-center gap-3",
-                  unit.color
-                )}
-              >
-                <div className="p-3 rounded-2xl bg-surface shadow-sm group-hover:scale-110 transition-transform">
-                  <unit.icon size={20} />
-                </div>
-                <span className="text-[11px] font-black leading-tight">{unit.label}</span>
-              </motion.a>
-            ))}
-          </section>
-        </div>
-      )}
+          <button
+            type="button"
+            onClick={() => setFilterStatus(filterStatus === 'functional' ? 'all' : 'functional')}
+            className={cn(
+              'p-4 rounded-2xl border bg-surface-container-lowest text-start transition-colors cursor-pointer',
+              filterStatus === 'functional'
+                ? 'border-emerald-500/45 bg-emerald-500/[0.04]'
+                : 'border-outline/15 hover:border-emerald-500/35'
+            )}
+          >
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-on-surface/60">
+              <span>{t('equipment.stat_functional', 'سليمة / جاهزة')}</span>
+              <CheckCircle size={15} className="text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <p className="text-2xl font-black text-emerald-700 dark:text-emerald-300 font-mono tabular-nums mt-2">
+              {totalAvailable}
+            </p>
+          </button>
 
-      {/* Stats */}
-      {!isNested && (
-        <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-          {[
-            { label: t('equipment.stat_types', 'أصناف العتاد'), value: totalTypes, icon: Layers, color: 'bg-primary/10', textColor: 'text-primary', onClick: () => setFilterStatus('all') },
-            { label: t('equipment.stat_total_pieces', 'إجمالي الكميات'), value: totalPieces, icon: Package, color: 'bg-primary/5', textColor: 'text-primary', onClick: () => setFilterStatus('all') },
-            { 
-              label: 'القيمة التقديرية (دج)', 
-              value: totalEstimatedValue > 0 ? `${totalEstimatedValue.toLocaleString('fr-DZ')} دج` : 'قيد التسعير', 
-              icon: Coins, 
-              color: 'bg-emerald-500/10', 
-              textColor: 'text-emerald-700 dark:text-emerald-300',
-              onClick: () => {} 
-            },
-            { label: t('equipment.stat_functional', 'سليمة / جاهزة'), value: totalAvailable, icon: CheckCircle, color: 'bg-green-500/10', textColor: 'text-green-700 dark:text-green-300', onClick: () => setFilterStatus('functional') },
-            { label: t('equipment.stat_broken', 'صيانة / مشطوبة'), value: totalBroken, icon: AlertTriangle, color: 'bg-error/10', textColor: 'text-error', onClick: () => setFilterStatus('broken') },
-          ].map((stat, i) => (
-            <motion.div
-              key={stat.label}
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.05 }}
-              onClick={stat.onClick}
-              className={cn(
-                "p-5 rounded-3xl border border-outline/5 transition-all group relative overflow-hidden shadow-sm hover:shadow-md cursor-pointer",
-                stat.color
-              )}
-            >
-              <div className="flex justify-between items-center mb-3">
-                <p className="text-[11px] text-on-surface/60 font-black uppercase tracking-wider">{stat.label}</p>
-                <div className="p-2 bg-surface rounded-xl shadow-sm text-primary group-hover:scale-110 transition-transform">
-                  <stat.icon size={18} />
-                </div>
-              </div>
-              <div>
-                <span className={cn("text-2xl lg:text-3xl font-black tracking-tight block truncate", stat.textColor)}>{stat.value}</span>
-              </div>
-            </motion.div>
-          ))}
+          <button
+            type="button"
+            onClick={() => setFilterStatus(filterStatus === 'broken' ? 'all' : 'broken')}
+            className={cn(
+              'p-4 rounded-2xl border bg-surface-container-lowest text-start transition-colors cursor-pointer',
+              filterStatus === 'broken'
+                ? 'border-error/45 bg-error/[0.04]'
+                : 'border-outline/15 hover:border-error/35'
+            )}
+          >
+            <div className="flex items-center justify-between gap-2 text-xs font-bold text-on-surface/60">
+              <span>{t('equipment.stat_broken', 'صيانة / مشطوبة')}</span>
+              <AlertTriangle size={15} className="text-error" />
+            </div>
+            <p className="text-2xl font-black text-error font-mono tabular-nums mt-2">
+              {totalBroken}
+            </p>
+          </button>
         </section>
       )}
 
-      {/* Main Content */}
-      <div className="bg-surface rounded-[40px] overflow-hidden shadow-2xl border border-outline/5 relative">
-        {/* Controls & Filter Bar */}
-        <div className="p-5 flex flex-col xl:flex-row justify-between items-stretch xl:items-center gap-4 bg-surface-container-low/40 border-b border-outline/5">
-          <div className="flex flex-1 flex-wrap items-center gap-3">
+      {/* Main Registry Table Container */}
+      <div className="bg-surface-container-lowest rounded-2xl overflow-hidden border border-outline/15">
+        {/* Filter & Table Utility Bar */}
+        <div className="p-4 flex flex-col xl:flex-row justify-between items-stretch xl:items-center gap-3 bg-surface-container-low/50 border-b border-outline/10">
+          <div className="flex flex-1 flex-wrap items-center gap-2.5">
             {/* Search Input */}
-            <div className="relative min-w-[240px] flex-1 max-w-md group">
-              <Search className="absolute start-4 top-1/2 -translate-y-1/2 text-primary/40 group-focus-within:text-primary transition-colors" size={18} />
-              <input 
-                className="w-full bg-surface border border-outline/10 rounded-2xl ps-11 pe-4 py-2.5 text-xs md:text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-start"
-                placeholder="بحث شامل: التعيين، رقم التسجيل، المصدر، القيمة، الملاحظات..."
+            <div className="relative min-w-[230px] flex-1 max-w-md group">
+              <Search
+                className="absolute start-3.5 top-1/2 -translate-y-1/2 text-primary/45 group-focus-within:text-primary transition-colors"
+                size={16}
+              />
+              <input
+                type="text"
+                aria-label="بحث في سجل الوسائل التعليمية"
+                className="w-full bg-surface border border-outline/15 rounded-xl ps-10 pe-8 py-2 text-xs font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-start"
+                placeholder="بحث بالتسمية، رقم التسجيل، المصدر، القيمة، الملاحظات..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
               {searchTerm && (
-                <button 
-                  onClick={() => setSearchTerm('')} 
-                  className="absolute end-3 top-1/2 -translate-y-1/2 text-on-surface/40 hover:text-primary p-1"
+                <button
+                  type="button"
+                  aria-label="مسح البحث"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute end-2.5 top-1/2 -translate-y-1/2 text-on-surface/45 hover:text-primary p-1 cursor-pointer"
                 >
                   <X size={14} />
                 </button>
@@ -431,55 +636,61 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
             </div>
 
             {/* Type Filter */}
-            <div className="flex items-center gap-1.5 bg-surface px-3 py-1.5 rounded-2xl border border-outline/10 shadow-sm">
-              <Filter size={15} className="text-primary/40" />
-              <select 
-                className="bg-transparent border-none text-xs font-black text-primary focus:ring-0 cursor-pointer py-1"
+            <div className="flex items-center gap-1.5 bg-surface px-2.5 py-1.5 rounded-xl border border-outline/15">
+              <Filter size={14} className="text-primary/55 shrink-0" />
+              <select
+                aria-label="تصفية حسب النوع"
+                className="bg-transparent border-none text-xs font-bold text-primary focus:ring-0 cursor-pointer py-0.5 outline-none"
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value)}
               >
                 <option value="all">كل الأنواع</option>
                 <option value="glassware">زجاجيات مخبرية</option>
                 <option value="tech">أجهزة تقنية</option>
-                <option value="smart">تحديث ذكي ✨</option>
+                <option value="smart">محدّث ذكياً</option>
                 <option value="other">أخرى</option>
               </select>
             </div>
 
             {/* Status Filter */}
-            <div className="flex items-center gap-1.5 bg-surface px-3 py-1.5 rounded-2xl border border-outline/10 shadow-sm">
-              <CheckCircle2 size={15} className="text-primary/40" />
+            <div className="flex items-center gap-1.5 bg-surface px-2.5 py-1.5 rounded-xl border border-outline/15">
+              <CheckCircle2 size={14} className="text-primary/55 shrink-0" />
               <select
-                className="bg-transparent border-none text-xs font-black text-primary focus:ring-0 cursor-pointer py-1"
+                aria-label="تصفية حسب الحالة"
+                className="bg-transparent border-none text-xs font-bold text-primary focus:ring-0 cursor-pointer py-0.5 outline-none"
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value)}
               >
                 <option value="all">كل الحالات</option>
-                {EQUIPMENT_STATUS_OPTIONS.map(opt => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                {EQUIPMENT_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
                 ))}
               </select>
             </div>
 
             {/* Exit / Active Filter */}
-            <div className="flex items-center gap-1.5 bg-surface px-3 py-1.5 rounded-2xl border border-outline/10 shadow-sm">
-              <SlidersHorizontal size={15} className="text-primary/40" />
-              <select 
-                className="bg-transparent border-none text-xs font-black text-primary focus:ring-0 cursor-pointer py-1"
+            <div className="flex items-center gap-1.5 bg-surface px-2.5 py-1.5 rounded-xl border border-outline/15">
+              <SlidersHorizontal size={14} className="text-primary/55 shrink-0" />
+              <select
+                aria-label="تصفية حسب وضعية التواجد"
+                className="bg-transparent border-none text-xs font-bold text-primary focus:ring-0 cursor-pointer py-0.5 outline-none"
                 value={filterExitStatus}
                 onChange={(e) => setFilterExitStatus(e.target.value)}
               >
-                <option value="all">كل المواد (الحالية + المشطوبة)</option>
-                <option value="active">المواد الحالية بالمخبر فقط</option>
-                <option value="exited">المواد المشطوبة / الخارجة</option>
+                <option value="all">الكل (الحالية + المشطوبة)</option>
+                <option value="active">المتواجدة حالياً فقط</option>
+                <option value="exited">المشطوبة / الخارجة</option>
               </select>
             </div>
 
-            {/* Quick Sort Dropdown (زر الفرز السريع) */}
-            <div className="flex items-center gap-1.5 bg-surface px-3 py-1.5 rounded-2xl border border-primary/20 shadow-sm bg-primary/[0.03]" title="فرز وتنسيق الجدول حسب القيمة أو التسمية أو التاريخ أو الكمية أو رقم التسجيل">
-              <ArrowUpDown size={15} className="text-primary" />
-              <select 
-                className="bg-transparent border-none text-xs font-black text-primary focus:ring-0 cursor-pointer py-1"
+            {/* Sort Dropdown */}
+            <div className="flex items-center gap-1.5 bg-surface px-2.5 py-1.5 rounded-xl border border-primary/20">
+              <ArrowUpDown size={14} className="text-primary shrink-0" />
+              <select
+                aria-label="ترتيب الجدول"
+                className="bg-transparent border-none text-xs font-bold text-primary focus:ring-0 cursor-pointer py-0.5 outline-none"
                 value={`${sortField}_${sortDirection}`}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -488,275 +699,446 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                   setSortDirection(dir);
                 }}
               >
-                <option value="serialNumber_asc">الترتيب: رقم التسجيل (تصاعدي 1 ← 99)</option>
-                <option value="serialNumber_desc">الترتيب: رقم التسجيل (تنازلي 99 ← 1)</option>
-                <option value="price_desc">الترتيب: القيمة (من الأكبر إلى الأصغر)</option>
-                <option value="price_asc">الترتيب: القيمة (من الأصغر إلى الأكبر)</option>
-                <option value="name_asc">الترتيب: التسمية (أبجدياً أ ← ي)</option>
-                <option value="name_desc">الترتيب: التسمية (أبجدياً ي ← أ)</option>
-                <option value="registrationDate_desc">الترتيب: تاريخ التكفل (الأحدث أولاً)</option>
-                <option value="registrationDate_asc">الترتيب: تاريخ التكفل (الأقدم أولاً)</option>
-                <option value="totalQuantity_desc">الترتيب: الكمية (من الأكبر إلى الأصغر)</option>
-                <option value="totalQuantity_asc">الترتيب: الكمية (من الأصغر إلى الأكبر)</option>
-                <option value="exitDate_desc">الترتيب: تاريخ الخروج (الأحدث أولاً)</option>
+                <option value="serialNumber_asc">رقم التسجيل (1 ← 99)</option>
+                <option value="serialNumber_desc">رقم التسجيل (99 ← 1)</option>
+                <option value="price_desc">القيمة (الأعلى أولاً)</option>
+                <option value="price_asc">القيمة (الأدنى أولاً)</option>
+                <option value="name_asc">التسمية (أ ← ي)</option>
+                <option value="name_desc">التسمية (ي ← أ)</option>
+                <option value="registrationDate_desc">تاريخ التكفل (الأحدث)</option>
+                <option value="registrationDate_asc">تاريخ التكفل (الأقدم)</option>
+                <option value="totalQuantity_desc">الكمية (الأكبر أولاً)</option>
+                <option value="totalQuantity_asc">الكمية (الأقل أولاً)</option>
+                <option value="exitDate_desc">تاريخ الخروج (الأحدث)</option>
               </select>
             </div>
           </div>
 
-          {/* Quick Actions & View Toggles */}
-          <div className="flex flex-wrap items-center gap-2.5 justify-end">
-            {/* Quick Add Row Button */}
+          {/* Table Mode Actions (Inline Edit, Quick Row, Fit Screen) */}
+          <div className="flex flex-wrap items-center gap-2 justify-end shrink-0">
             <button
+              type="button"
               onClick={handleQuickAddRow}
-              className="bg-primary/10 text-primary border border-primary/20 hover:bg-primary hover:text-white px-3.5 py-2 rounded-2xl text-xs font-black flex items-center gap-1.5 transition-all shadow-sm active:scale-95"
-              title="إضافة سطر جديد فارغ مباشرة في الجدول والبدء في تعبئته فوراً"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-primary/10 text-primary border border-primary/20 hover:bg-primary hover:text-on-primary text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              title="إضافة سطر جديد فارغ مباشرة في الجدول"
             >
-              <Plus size={16} />
-              سطر جديد سريع
+              <Plus size={14} />
+              <span>سطر سريع</span>
             </button>
 
-            {/* Toggle Inline Edit Mode */}
-            <button 
+            <button
+              type="button"
+              aria-pressed={isInlineEditMode}
               onClick={() => setIsInlineEditMode(!isInlineEditMode)}
               className={cn(
-                "px-3.5 py-2 rounded-2xl text-xs font-black flex items-center gap-1.5 transition-all shadow-sm border active:scale-95",
-                isInlineEditMode 
-                  ? "bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-300 ring-2 ring-amber-500/20" 
-                  : "bg-surface border-outline/10 text-on-surface/60 hover:text-primary"
+                'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+                isInlineEditMode
+                  ? 'bg-amber-500/12 border-amber-500/35 text-amber-800 dark:text-amber-300'
+                  : 'bg-surface border-outline/15 text-on-surface/65 hover:text-primary'
               )}
-              title="تفعيل/تعطيل التعديل المباشر كبرنامج إكسل"
+              title="تفعيل أو تعطيل التعديل المباشر داخل خلايا الجدول"
             >
-              <Edit size={15} />
-              <span>تعديل مباشر في الجدول</span>
-              <span className={cn("w-2 h-2 rounded-full", isInlineEditMode ? "bg-amber-500 animate-pulse" : "bg-outline/40")} />
+              <Edit size={14} />
+              <span>{isInlineEditMode ? 'تعديل مباشر: مفعل' : 'تعديل مباشر: معطل'}</span>
             </button>
 
-            {/* Official Registry View Button */}
-            <button 
-              onClick={() => setIsOfficialRegistryModalOpen(true)}
-              className="bg-surface text-primary border border-outline/10 hover:border-primary/40 px-3.5 py-2 rounded-2xl text-xs font-black flex items-center gap-1.5 transition-all shadow-sm active:scale-95"
-              title="معاينة سجل الجرد العام الرسمي وفق النموذج الوزاري الجزائري جاهز للطباعة"
-            >
-              <FileText size={15} />
-              معاينة السجل الرسمي
-            </button>
-
-            {/* Screen Fit Mode Toggle */}
             <button
+              type="button"
+              aria-pressed={isFitScreen}
               onClick={() => setIsFitScreen(!isFitScreen)}
               className={cn(
-                "px-3 py-2 rounded-2xl text-xs font-black flex items-center gap-1.5 transition-all shadow-sm border",
-                isFitScreen ? "bg-primary/10 border-primary/20 text-primary" : "bg-surface border-outline/10 text-on-surface/60"
+                'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+                isFitScreen
+                  ? 'bg-primary/10 border-primary/25 text-primary'
+                  : 'bg-surface border-outline/15 text-on-surface/65 hover:text-primary'
               )}
-              title={isFitScreen ? "الجدول ملائم لعرض الشاشة 100% بدون تمرير أفقي" : "الجدول بنمط موسّع"}
             >
-              <TableIcon size={15} />
-              {isFitScreen ? "ملائم للشاشة (بدون تمرير)" : "عرض موسّع"}
+              <TableIcon size={14} />
+              <span>{isFitScreen ? 'ملائم للشاشة' : 'عرض موسّع'}</span>
             </button>
           </div>
         </div>
 
-        {/* The Zero-Horizontal-Scroll Table */}
-        <div 
+        {/* Virtualized Registry Table */}
+        <div
           className={cn(
-            "overflow-y-auto max-h-[720px] custom-scrollbar",
-            isFitScreen ? "overflow-x-hidden w-full" : "overflow-x-auto"
-          )} 
+            'overflow-y-auto max-h-[700px] custom-scrollbar',
+            isFitScreen ? 'overflow-x-hidden w-full' : 'overflow-x-auto'
+          )}
           ref={parentRef}
         >
-          <table className={cn("w-full text-right border-collapse", isFitScreen ? "table-fixed text-xs" : "min-w-[1250px] text-xs")}>
+          <table
+            className={cn(
+              'w-full text-right border-collapse',
+              isFitScreen ? 'table-fixed text-xs' : 'min-w-[1250px] text-xs'
+            )}
+          >
             <thead className="sticky top-0 z-20">
-              <tr className="bg-surface-container-low text-on-surface/60 text-[11px] font-black uppercase tracking-wider border-b border-outline/10">
-                <th className={cn("py-3 text-center", isFitScreen ? "w-9" : "w-10")}>
-                  <div 
+              <tr className="bg-surface-container-low text-on-surface/70 text-[11px] font-black border-b border-outline/15">
+                <th className={cn('py-3 text-center', isFitScreen ? 'w-9' : 'w-10')}>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={
+                      selectedIds.length === filteredEquipment.length && filteredEquipment.length > 0
+                    }
+                    aria-label="تحديد كل الصفوف"
                     onClick={handleSelectAll}
                     className={cn(
-                      "w-4 h-4 rounded border-2 cursor-pointer flex items-center justify-center transition-all mx-auto",
+                      'w-4 h-4 rounded border-2 cursor-pointer flex items-center justify-center transition-colors mx-auto',
                       selectedIds.length === filteredEquipment.length && filteredEquipment.length > 0
-                        ? "bg-primary border-primary text-white" 
-                        : "border-outline/30 hover:border-primary/50"
+                        ? 'bg-primary border-primary text-on-primary'
+                        : 'border-outline/35 hover:border-primary/60'
                     )}
                   >
-                    {selectedIds.length === filteredEquipment.length && filteredEquipment.length > 0 && <CheckCircle size={10} />}
-                  </div>
+                    {selectedIds.length === filteredEquipment.length && filteredEquipment.length > 0 && (
+                      <Check size={10} strokeWidth={3} />
+                    )}
+                  </button>
                 </th>
-                <th className={cn("py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1", isFitScreen ? "w-20" : "w-24", sortField === 'serialNumber' && "text-primary font-black")} onClick={() => handleSort('serialNumber')} title="انقر للترتيب حسب رقم التسجيل">
+                <th
+                  className={cn(
+                    'py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1',
+                    isFitScreen ? 'w-20' : 'w-24',
+                    sortField === 'serialNumber' && 'text-primary'
+                  )}
+                  onClick={() => handleSort('serialNumber')}
+                >
                   <div className="flex items-center justify-center gap-1">
                     <span>رقم التسجيل</span>
                     {sortField === 'serialNumber' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-primary stroke-[2.5]" /> : <ArrowDown size={13} className="text-primary stroke-[2.5]" />
-                    ) : <ArrowUpDown size={12} className="opacity-25" />}
+                      sortDirection === 'asc' ? (
+                        <ArrowUp size={13} className="text-primary" />
+                      ) : (
+                        <ArrowDown size={13} className="text-primary" />
+                      )
+                    ) : (
+                      <ArrowUpDown size={12} className="opacity-30" />
+                    )}
                   </div>
                 </th>
-                <th className={cn("py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1", isFitScreen ? "w-24" : "w-28", sortField === 'registrationDate' && "text-primary font-black")} onClick={() => handleSort('registrationDate')} title="انقر للترتيب حسب تاريخ التكفل (الأحدث أولاً / الأقدم)">
+                <th
+                  className={cn(
+                    'py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1',
+                    isFitScreen ? 'w-24' : 'w-28',
+                    sortField === 'registrationDate' && 'text-primary'
+                  )}
+                  onClick={() => handleSort('registrationDate')}
+                >
                   <div className="flex items-center justify-center gap-1">
                     <span>تاريخ التكفل</span>
                     {sortField === 'registrationDate' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-primary stroke-[2.5]" /> : <ArrowDown size={13} className="text-primary stroke-[2.5]" />
-                    ) : <ArrowUpDown size={12} className="opacity-25" />}
+                      sortDirection === 'asc' ? (
+                        <ArrowUp size={13} className="text-primary" />
+                      ) : (
+                        <ArrowDown size={13} className="text-primary" />
+                      )
+                    ) : (
+                      <ArrowUpDown size={12} className="opacity-30" />
+                    )}
                   </div>
                 </th>
-                <th className={cn("py-3 cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-2 text-start", isFitScreen ? "w-[22%]" : "w-64", sortField === 'name' && "text-primary font-black")} onClick={() => handleSort('name')} title="انقر للترتيب أبجدياً حسب التسمية (أ ← ي / ي ← أ)">
+                <th
+                  className={cn(
+                    'py-3 cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-2 text-start',
+                    isFitScreen ? 'w-[21%]' : 'w-64',
+                    sortField === 'name' && 'text-primary'
+                  )}
+                  onClick={() => handleSort('name')}
+                >
                   <div className="flex items-center gap-1">
                     <span>تعيين الشيء</span>
                     {sortField === 'name' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-primary stroke-[2.5]" /> : <ArrowDown size={13} className="text-primary stroke-[2.5]" />
-                    ) : <ArrowUpDown size={12} className="opacity-25" />}
+                      sortDirection === 'asc' ? (
+                        <ArrowUp size={13} className="text-primary" />
+                      ) : (
+                        <ArrowDown size={13} className="text-primary" />
+                      )
+                    ) : (
+                      <ArrowUpDown size={12} className="opacity-30" />
+                    )}
                   </div>
                 </th>
-                <th className={cn("py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1", isFitScreen ? "w-14" : "w-16", sortField === 'totalQuantity' && "text-primary font-black")} onClick={() => handleSort('totalQuantity')} title="انقر للترتيب حسب الكمية (من الأكبر إلى الأصغر)">
+                <th
+                  className={cn(
+                    'py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1',
+                    isFitScreen ? 'w-14' : 'w-16',
+                    sortField === 'totalQuantity' && 'text-primary'
+                  )}
+                  onClick={() => handleSort('totalQuantity')}
+                >
                   <div className="flex items-center justify-center gap-1">
                     <span>الكمية</span>
                     {sortField === 'totalQuantity' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-primary stroke-[2.5]" /> : <ArrowDown size={13} className="text-primary stroke-[2.5]" />
-                    ) : <ArrowUpDown size={12} className="opacity-25" />}
+                      sortDirection === 'asc' ? (
+                        <ArrowUp size={13} className="text-primary" />
+                      ) : (
+                        <ArrowDown size={13} className="text-primary" />
+                      )
+                    ) : (
+                      <ArrowUpDown size={12} className="opacity-30" />
+                    )}
                   </div>
                 </th>
-                <th className={cn("py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1", isFitScreen ? "w-[11%]" : "w-28", (sortField === 'source' || sortField === 'supplier') && "text-primary font-black")} onClick={() => handleSort('source')} title="انقر للترتيب حسب مصدر العتاد">
+                <th
+                  className={cn(
+                    'py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1',
+                    isFitScreen ? 'w-[10%]' : 'w-28',
+                    (sortField === 'source' || sortField === 'supplier') && 'text-primary'
+                  )}
+                  onClick={() => handleSort('source')}
+                >
                   <div className="flex items-center justify-center gap-1">
                     <span>مصدره</span>
                     {sortField === 'source' || sortField === 'supplier' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-primary stroke-[2.5]" /> : <ArrowDown size={13} className="text-primary stroke-[2.5]" />
-                    ) : <ArrowUpDown size={12} className="opacity-25" />}
+                      sortDirection === 'asc' ? (
+                        <ArrowUp size={13} className="text-primary" />
+                      ) : (
+                        <ArrowDown size={13} className="text-primary" />
+                      )
+                    ) : (
+                      <ArrowUpDown size={12} className="opacity-30" />
+                    )}
                   </div>
                 </th>
-                <th className={cn("py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1", isFitScreen ? "w-20" : "w-24", sortField === 'price' && "text-primary font-black")} onClick={() => handleSort('price')} title="انقر للترتيب حسب القيمة (من الأكبر إلى الأصغر / من الأصغر إلى الأكبر)">
+                <th
+                  className={cn(
+                    'py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1',
+                    isFitScreen ? 'w-20' : 'w-24',
+                    sortField === 'price' && 'text-primary'
+                  )}
+                  onClick={() => handleSort('price')}
+                >
                   <div className="flex items-center justify-center gap-1">
                     <span>قیمته</span>
                     {sortField === 'price' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-primary stroke-[2.5]" /> : <ArrowDown size={13} className="text-primary stroke-[2.5]" />
-                    ) : <ArrowUpDown size={12} className="opacity-25" />}
+                      sortDirection === 'asc' ? (
+                        <ArrowUp size={13} className="text-primary" />
+                      ) : (
+                        <ArrowDown size={13} className="text-primary" />
+                      )
+                    ) : (
+                      <ArrowUpDown size={12} className="opacity-30" />
+                    )}
                   </div>
                 </th>
-                <th className={cn("py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1", isFitScreen ? "w-[10%]" : "w-28", sortField === 'location' && "text-primary font-black")} onClick={() => handleSort('location')} title="انقر للترتيب حسب مكان التعيين">
+                <th
+                  className={cn(
+                    'py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1',
+                    isFitScreen ? 'w-[10%]' : 'w-28',
+                    sortField === 'location' && 'text-primary'
+                  )}
+                  onClick={() => handleSort('location')}
+                >
                   <div className="flex items-center justify-center gap-1">
                     <span>التعيين</span>
                     {sortField === 'location' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-primary stroke-[2.5]" /> : <ArrowDown size={13} className="text-primary stroke-[2.5]" />
-                    ) : <ArrowUpDown size={12} className="opacity-25" />}
+                      sortDirection === 'asc' ? (
+                        <ArrowUp size={13} className="text-primary" />
+                      ) : (
+                        <ArrowDown size={13} className="text-primary" />
+                      )
+                    ) : (
+                      <ArrowUpDown size={12} className="opacity-30" />
+                    )}
                   </div>
                 </th>
-                <th className={cn("py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1", isFitScreen ? "w-28" : "w-32", sortField === 'status' && "text-primary font-black")} onClick={() => handleSort('status')} title="انقر للترتيب حسب الحالة">
+                <th
+                  className={cn(
+                    'py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1',
+                    isFitScreen ? 'w-28' : 'w-32',
+                    sortField === 'status' && 'text-primary'
+                  )}
+                  onClick={() => handleSort('status')}
+                >
                   <div className="flex items-center justify-center gap-1">
                     <span>الحالة</span>
                     {sortField === 'status' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-primary stroke-[2.5]" /> : <ArrowDown size={13} className="text-primary stroke-[2.5]" />
-                    ) : <ArrowUpDown size={12} className="opacity-25" />}
+                      sortDirection === 'asc' ? (
+                        <ArrowUp size={13} className="text-primary" />
+                      ) : (
+                        <ArrowDown size={13} className="text-primary" />
+                      )
+                    ) : (
+                      <ArrowUpDown size={12} className="opacity-30" />
+                    )}
                   </div>
                 </th>
-                <th className={cn("py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1", isFitScreen ? "w-20" : "w-24", sortField === 'exitDate' && "text-primary font-black")} onClick={() => handleSort('exitDate')} title="انقر للترتيب حسب تاريخ الخروج (الأحدث أولاً)">
+                <th
+                  className={cn(
+                    'py-3 text-center cursor-pointer hover:text-primary transition-colors whitespace-nowrap px-1',
+                    isFitScreen ? 'w-20' : 'w-24',
+                    sortField === 'exitDate' && 'text-primary'
+                  )}
+                  onClick={() => handleSort('exitDate')}
+                >
                   <div className="flex items-center justify-center gap-1">
                     <span>خروجه</span>
                     {sortField === 'exitDate' ? (
-                      sortDirection === 'asc' ? <ArrowUp size={13} className="text-primary stroke-[2.5]" /> : <ArrowDown size={13} className="text-primary stroke-[2.5]" />
-                    ) : <ArrowUpDown size={12} className="opacity-25" />}
+                      sortDirection === 'asc' ? (
+                        <ArrowUp size={13} className="text-primary" />
+                      ) : (
+                        <ArrowDown size={13} className="text-primary" />
+                      )
+                    ) : (
+                      <ArrowUpDown size={12} className="opacity-30" />
+                    )}
                   </div>
                 </th>
-                <th className={cn("py-3 text-center whitespace-nowrap px-1", isFitScreen ? "w-[11%]" : "w-32")}>ملاحظات</th>
-                <th className={cn("py-3 text-center whitespace-nowrap px-1", isFitScreen ? "w-20" : "w-24")}>إجراءات</th>
+                <th className={cn('py-3 text-center whitespace-nowrap px-1', isFitScreen ? 'w-[10%]' : 'w-32')}>
+                  ملاحظات
+                </th>
+                <th className={cn('py-3 text-center whitespace-nowrap px-1', isFitScreen ? 'w-28' : 'w-32')}>
+                  إجراءات
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-outline/5 relative w-full">
+            <tbody className="divide-y divide-outline/10 relative w-full">
               {loading ? (
                 <tr>
-                  <td colSpan={12} className="px-6 py-20 text-center">
+                  <td colSpan={12} className="px-6 py-16 text-center">
                     <div className="flex flex-col items-center gap-3">
-                      <div className="w-10 h-10 border-4 border-primary/10 border-t-primary rounded-full animate-spin" />
-                      <p className="text-on-surface/40 font-black text-xs">{t('common.loading', 'جاري تحميل البيانات...')}</p>
+                      <div className="w-8 h-8 border-2 border-primary/15 border-t-primary rounded-full animate-spin" />
+                      <p className="text-on-surface/55 font-bold text-xs">
+                        {t('common.loading', 'جاري تحميل البيانات...')}
+                      </p>
                     </div>
                   </td>
                 </tr>
               ) : filteredEquipment.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="px-6 py-20 text-center">
-                    <div className="flex flex-col items-center gap-3 opacity-30">
-                      <Package size={52} />
-                      <p className="text-base font-black">{t('common.empty', 'لا توجد أصناف مطابقة للبحث')}</p>
+                  <td colSpan={12} className="px-6 py-16 text-center">
+                    <div className="flex flex-col items-center gap-3">
+                      <Package size={44} className="text-on-surface/25" />
+                      <p className="text-sm font-black text-on-surface/70">
+                        {t('common.empty', 'لا توجد وسائل تعليمية مطابقة للبحث')}
+                      </p>
                       <button
+                        type="button"
                         onClick={handleQuickAddRow}
-                        className="mt-2 bg-primary text-white text-xs px-4 py-2 rounded-xl font-bold flex items-center gap-1.5"
+                        className="mt-1 bg-primary text-on-primary text-xs px-4 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Plus size={14} />
-                        إضافة أول صنف الآن
+                        <span>إضافة أول وسيلة الآن</span>
                       </button>
                     </div>
                   </td>
                 </tr>
               ) : (
                 <>
-                  {rowVirtualizer.getVirtualItems().length > 0 && rowVirtualizer.getVirtualItems()[0].start > 0 && (
-                    <tr><td style={{ height: `${rowVirtualizer.getVirtualItems()[0].start}px` }} colSpan={12} /></tr>
-                  )}
+                  {rowVirtualizer.getVirtualItems().length > 0 &&
+                    rowVirtualizer.getVirtualItems()[0].start > 0 && (
+                      <tr>
+                        <td
+                          style={{ height: `${rowVirtualizer.getVirtualItems()[0].start}px` }}
+                          colSpan={12}
+                        />
+                      </tr>
+                    )}
                   {rowVirtualizer.getVirtualItems().map((virtualRow) => {
                     const e = filteredEquipment[virtualRow.index];
                     const isSelected = selectedIds.includes(e.id);
+                    const displayName = e.smartNameAr || e.name;
+                    const displayDate = e.registrationDate || e.foundationalInventory || '';
+                    const displaySource = e.source || e.supplier || '';
+
                     return (
-                      <tr 
+                      <tr
                         key={e.id}
                         ref={rowVirtualizer.measureElement}
                         data-index={virtualRow.index}
                         className={cn(
-                          "hover:bg-primary/[0.03] transition-colors group text-xs",
-                          isSelected && "bg-primary/[0.05]"
+                          'hover:bg-primary/[0.03] transition-colors group text-xs',
+                          isSelected && 'bg-primary/[0.05]'
                         )}
                       >
                         {/* Checkbox */}
                         <td className="py-2 px-1 text-center">
-                          <div 
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={isSelected}
+                            aria-label={`تحديد ${displayName}`}
                             onClick={(evt) => {
                               evt.stopPropagation();
                               handleToggleSelect(e.id);
                             }}
                             className={cn(
-                              "w-4 h-4 rounded border cursor-pointer flex items-center justify-center transition-all mx-auto",
-                              isSelected 
-                                ? "bg-primary border-primary text-white" 
-                                : "border-outline/30 group-hover:border-primary/50"
+                              'w-4 h-4 rounded border cursor-pointer flex items-center justify-center transition-colors mx-auto',
+                              isSelected
+                                ? 'bg-primary border-primary text-on-primary'
+                                : 'border-outline/35 group-hover:border-primary/60'
                             )}
                           >
-                            {isSelected && <CheckCircle size={10} />}
-                          </div>
+                            {isSelected && <Check size={10} strokeWidth={3} />}
+                          </button>
                         </td>
 
                         {/* رقم التسجيل */}
                         <td className="py-2 px-1 text-center relative">
                           {isInlineEditMode ? (
-                            <input 
+                            <input
+                              key={`${e.id}_serial_${e.serialNumber || ''}`}
                               type="text"
-                              className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-center font-black text-primary/80 text-xs transition-colors"
+                              dir="ltr"
+                              aria-label="رقم التسجيل"
+                              className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-center font-mono tabular-nums font-bold text-primary/85 text-xs transition-colors"
                               defaultValue={e.serialNumber || ''}
                               placeholder="---"
-                              onBlur={(ev) => triggerInlineEdit(e.id, 'serialNumber', ev.target.value)}
-                              onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); }}
+                              onBlur={(ev) =>
+                                triggerInlineEdit(e.id, 'serialNumber', ev.target.value)
+                              }
+                              onKeyDown={(ev) => {
+                                if (ev.key === 'Enter') ev.currentTarget.blur();
+                              }}
                             />
                           ) : (
-                            <span className="font-black text-primary/80 bg-surface-container-low/60 px-2 py-0.5 rounded-md inline-block">
+                            <span
+                              dir="ltr"
+                              className="font-mono tabular-nums font-bold text-primary/85"
+                            >
                               {e.serialNumber || '---'}
                             </span>
                           )}
                           {saveIndicator[`${e.id}_serialNumber`] && (
-                            <span className="absolute top-1 end-1 text-emerald-600 animate-ping">●</span>
+                            <Check
+                              size={11}
+                              className="absolute top-1 end-1 text-emerald-600 pointer-events-none"
+                            />
                           )}
                         </td>
 
                         {/* تاريخ التكفل بالتسجيل */}
                         <td className="py-2 px-1 text-center relative">
                           {isInlineEditMode ? (
-                            <input 
+                            <input
+                              key={`${e.id}_reg_${displayDate}`}
                               type="text"
-                              className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-center font-bold text-primary/80 text-[11px] transition-colors"
-                              defaultValue={e.registrationDate || e.foundationalInventory || ''}
+                              dir="ltr"
+                              aria-label="تاريخ التكفل"
+                              className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-center font-mono tabular-nums font-semibold text-primary/80 text-[11px] transition-colors"
+                              defaultValue={displayDate}
                               placeholder="DD/MM/YYYY"
-                              onBlur={(ev) => triggerInlineEdit(e.id, 'registrationDate', ev.target.value)}
-                              onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); }}
+                              onBlur={(ev) =>
+                                triggerInlineEdit(e.id, 'registrationDate', ev.target.value)
+                              }
+                              onKeyDown={(ev) => {
+                                if (ev.key === 'Enter') ev.currentTarget.blur();
+                              }}
                             />
                           ) : (
-                            <span className="text-[11px] font-bold text-primary/80 bg-primary/5 px-1.5 py-0.5 rounded">
-                              {e.registrationDate || e.foundationalInventory || '---'}
+                            <span
+                              dir="ltr"
+                              className="text-[11px] font-mono tabular-nums font-semibold text-primary/80"
+                            >
+                              {displayDate || '---'}
                             </span>
                           )}
                           {saveIndicator[`${e.id}_registrationDate`] && (
-                            <span className="absolute top-1 end-1 text-emerald-600 animate-ping">●</span>
+                            <Check
+                              size={11}
+                              className="absolute top-1 end-1 text-emerald-600 pointer-events-none"
+                            />
                           )}
                         </td>
 
@@ -764,130 +1146,192 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                         <td className="py-2 px-2 text-start relative">
                           {isInlineEditMode ? (
                             <div className="flex items-center gap-1.5 w-full">
-                              <span className="text-primary/40 flex-shrink-0" title={e.type === 'tech' ? 'جهاز تقني' : 'زجاجيات'}>
+                              <span
+                                className="text-primary/50 shrink-0"
+                                title={e.type === 'tech' ? 'جهاز تقني' : 'زجاجيات / وسيلة'}
+                              >
                                 {e.type === 'tech' ? <Monitor size={14} /> : <Beaker size={14} />}
                               </span>
-                              <input 
+                              <input
+                                key={`${e.id}_name_${displayName}`}
                                 type="text"
-                                className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1.5 py-1 font-black text-primary text-xs transition-colors truncate focus:truncate-none"
-                                defaultValue={e.smartNameAr || e.name}
-                                placeholder="اسم الصنف..."
+                                aria-label="تعيين الشيء"
+                                className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1.5 py-1 font-bold text-primary text-xs transition-colors truncate focus:truncate-none"
+                                defaultValue={displayName}
+                                placeholder="اسم الوسيلة..."
                                 onBlur={(ev) => triggerInlineEdit(e.id, 'name', ev.target.value)}
-                                onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); }}
+                                onKeyDown={(ev) => {
+                                  if (ev.key === 'Enter') ev.currentTarget.blur();
+                                }}
                               />
                             </div>
                           ) : (
                             <div className="flex items-center gap-1.5 truncate">
-                              <span className="text-primary/50 flex-shrink-0">
+                              <span className="text-primary/50 shrink-0">
                                 {e.type === 'tech' ? <Monitor size={14} /> : <Beaker size={14} />}
                               </span>
-                              <span className="font-black text-primary truncate" title={e.smartNameAr || e.name}>
-                                {e.smartNameAr || e.name}
+                              <span className="font-bold text-primary truncate" title={displayName}>
+                                {displayName}
                               </span>
                             </div>
                           )}
                           {saveIndicator[`${e.id}_name`] && (
-                            <span className="absolute top-1 end-1 text-emerald-600 animate-ping">●</span>
+                            <Check
+                              size={11}
+                              className="absolute top-1 end-1 text-emerald-600 pointer-events-none"
+                            />
                           )}
                         </td>
 
                         {/* الكمية */}
                         <td className="py-2 px-1 text-center relative">
                           {isInlineEditMode ? (
-                            <input 
+                            <input
+                              key={`${e.id}_qty_${e.totalQuantity}`}
                               type="number"
                               min="0"
-                              className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-center font-black text-primary text-xs transition-colors"
+                              aria-label="الكمية"
+                              className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-center font-mono tabular-nums font-bold text-primary text-xs transition-colors"
                               defaultValue={e.totalQuantity}
-                              onBlur={(ev) => triggerInlineEdit(e.id, 'totalQuantity', Number(ev.target.value) || 0)}
-                              onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); }}
+                              onBlur={(ev) =>
+                                triggerInlineEdit(
+                                  e.id,
+                                  'totalQuantity',
+                                  Number(ev.target.value) || 0
+                                )
+                              }
+                              onKeyDown={(ev) => {
+                                if (ev.key === 'Enter') ev.currentTarget.blur();
+                              }}
                             />
                           ) : (
-                            <span className="font-black text-primary text-sm">
+                            <span className="font-mono tabular-nums font-bold text-primary text-xs">
                               {e.totalQuantity}
                             </span>
                           )}
                           {saveIndicator[`${e.id}_totalQuantity`] && (
-                            <span className="absolute top-1 end-1 text-emerald-600 animate-ping">●</span>
+                            <Check
+                              size={11}
+                              className="absolute top-1 end-1 text-emerald-600 pointer-events-none"
+                            />
                           )}
                         </td>
 
                         {/* مصدره */}
                         <td className="py-2 px-1 text-center relative">
                           {isInlineEditMode ? (
-                            <input 
+                            <input
+                              key={`${e.id}_src_${displaySource}`}
                               type="text"
-                              className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-center font-bold text-on-surface/80 text-[11px] transition-colors truncate"
-                              defaultValue={e.source || e.supplier || ''}
+                              aria-label="مصدره"
+                              className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-center font-medium text-on-surface/80 text-[11px] transition-colors truncate"
+                              defaultValue={displaySource}
                               placeholder="المصدر..."
                               onBlur={(ev) => triggerInlineEdit(e.id, 'source', ev.target.value)}
-                              onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); }}
+                              onKeyDown={(ev) => {
+                                if (ev.key === 'Enter') ev.currentTarget.blur();
+                              }}
                             />
                           ) : (
-                            <span className="font-bold text-on-surface/70 text-[11px] truncate block" title={e.source || e.supplier || '---'}>
-                              {e.source || e.supplier || '---'}
+                            <span
+                              className="font-medium text-on-surface/75 text-[11px] truncate block"
+                              title={displaySource || '---'}
+                            >
+                              {displaySource || '---'}
                             </span>
                           )}
                           {saveIndicator[`${e.id}_source`] && (
-                            <span className="absolute top-1 end-1 text-emerald-600 animate-ping">●</span>
+                            <Check
+                              size={11}
+                              className="absolute top-1 end-1 text-emerald-600 pointer-events-none"
+                            />
                           )}
                         </td>
 
                         {/* قیمته */}
                         <td className="py-2 px-1 text-center relative">
                           {isInlineEditMode ? (
-                            <input 
+                            <input
+                              key={`${e.id}_price_${e.price || ''}`}
                               type="text"
-                              className="w-full bg-emerald-500/5 hover:bg-emerald-500/10 focus:bg-surface border border-emerald-500/20 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-500 rounded px-1 py-1 text-center font-black text-emerald-700 dark:text-emerald-300 text-[11px] transition-colors truncate"
+                              dir="ltr"
+                              aria-label="القيمة"
+                              className="w-full bg-emerald-500/5 hover:bg-emerald-500/10 focus:bg-surface border border-emerald-500/15 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-500 rounded px-1 py-1 text-center font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300 text-[11px] transition-colors truncate"
                               defaultValue={e.price || ''}
                               placeholder="القيمة..."
                               onBlur={(ev) => triggerInlineEdit(e.id, 'price', ev.target.value)}
-                              onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); }}
+                              onKeyDown={(ev) => {
+                                if (ev.key === 'Enter') ev.currentTarget.blur();
+                              }}
                             />
                           ) : (
-                            <span className="text-[11px] font-black text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 px-1.5 py-0.5 rounded truncate block">
+                            <span
+                              dir="ltr"
+                              className="text-[11px] font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-300 truncate block"
+                            >
                               {e.price || '---'}
                             </span>
                           )}
                           {saveIndicator[`${e.id}_price`] && (
-                            <span className="absolute top-1 end-1 text-emerald-600 animate-ping">●</span>
+                            <Check
+                              size={11}
+                              className="absolute top-1 end-1 text-emerald-600 pointer-events-none"
+                            />
                           )}
                         </td>
 
                         {/* التعيين */}
                         <td className="py-2 px-1 text-center relative">
                           {isInlineEditMode ? (
-                            <input 
+                            <input
+                              key={`${e.id}_loc_${e.location || ''}`}
                               type="text"
-                              className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-center font-bold text-on-surface/80 text-[11px] transition-colors truncate"
+                              aria-label="التعيين"
+                              className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-center font-medium text-on-surface/80 text-[11px] transition-colors truncate"
                               defaultValue={e.location || ''}
                               placeholder="الموقع..."
                               onBlur={(ev) => triggerInlineEdit(e.id, 'location', ev.target.value)}
-                              onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); }}
+                              onKeyDown={(ev) => {
+                                if (ev.key === 'Enter') ev.currentTarget.blur();
+                              }}
                             />
                           ) : (
-                            <span className="font-bold text-on-surface/70 text-[11px] truncate block" title={e.location || '---'}>
+                            <span
+                              className="font-medium text-on-surface/75 text-[11px] truncate block"
+                              title={e.location || '---'}
+                            >
                               {e.location || '---'}
                             </span>
                           )}
                           {saveIndicator[`${e.id}_location`] && (
-                            <span className="absolute top-1 end-1 text-emerald-600 animate-ping">●</span>
+                            <Check
+                              size={11}
+                              className="absolute top-1 end-1 text-emerald-600 pointer-events-none"
+                            />
                           )}
                         </td>
 
                         {/* الحالة */}
                         <td className="py-2 px-1 text-center relative">
-                          <select 
+                          <select
+                            aria-label={`حالة ${displayName}`}
                             className={cn(
-                              "w-full rounded-lg px-1 py-1 text-[11px] font-black border transition-all cursor-pointer text-center",
-                              e.status === 'maintenance' ? "bg-tertiary/10 border-tertiary/20 text-tertiary" :
-                              e.status === 'needs_inspection' ? "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300" :
-                              e.status === 'reserved' ? "bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-300" :
-                              e.status === 'in_storage' ? "bg-slate-500/10 border-slate-500/30 text-slate-700 dark:text-slate-300" :
-                              e.status === 'missing' ? "bg-orange-500/15 border-orange-500/30 text-orange-700 dark:text-orange-300" :
-                              e.status === 'written_off' ? "bg-zinc-500/15 border-zinc-500/30 text-zinc-700 dark:text-zinc-300" :
-                              e.status === 'broken' ? "bg-error/10 border-error/20 text-error" :
-                              "bg-primary/5 border-primary/10 text-primary"
+                              'w-full rounded-lg px-1 py-1 text-[11px] font-bold border transition-colors cursor-pointer text-center',
+                              e.status === 'maintenance'
+                                ? 'bg-amber-500/10 border-amber-500/25 text-amber-800 dark:text-amber-300'
+                                : e.status === 'needs_inspection'
+                                ? 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                                : e.status === 'reserved'
+                                ? 'bg-sky-500/10 border-sky-500/30 text-sky-700 dark:text-sky-300'
+                                : e.status === 'in_storage'
+                                ? 'bg-slate-500/10 border-slate-500/25 text-slate-700 dark:text-slate-300'
+                                : e.status === 'missing'
+                                ? 'bg-orange-500/10 border-orange-500/30 text-orange-700 dark:text-orange-300'
+                                : e.status === 'written_off'
+                                ? 'bg-zinc-500/10 border-zinc-500/30 text-zinc-700 dark:text-zinc-300'
+                                : e.status === 'broken'
+                                ? 'bg-error/10 border-error/25 text-error'
+                                : 'bg-primary/5 border-primary/15 text-primary'
                             )}
                             value={e.status || 'functional'}
                             onChange={(ev) => triggerInlineEdit(e.id, 'status', ev.target.value)}
@@ -902,109 +1346,132 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                             <option value="written_off">إسقاط</option>
                           </select>
                           {saveIndicator[`${e.id}_status`] && (
-                            <span className="absolute top-1 end-1 text-emerald-600 animate-ping">●</span>
+                            <Check
+                              size={11}
+                              className="absolute top-1 end-1 text-emerald-600 pointer-events-none"
+                            />
                           )}
                         </td>
 
                         {/* خروجه */}
                         <td className="py-2 px-1 text-center relative">
                           {isInlineEditMode ? (
-                            <input 
+                            <input
+                              key={`${e.id}_exit_${e.exitDate || ''}`}
                               type="text"
+                              dir="ltr"
+                              aria-label="خروجه"
                               className={cn(
-                                "w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-center font-bold text-[11px] transition-colors truncate",
-                                e.exitDate && e.exitDate !== '---' && e.exitDate !== '-' ? "text-error font-black bg-error/5" : "text-on-surface/60"
+                                'w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-center font-mono tabular-nums font-semibold text-[11px] transition-colors truncate',
+                                e.exitDate && e.exitDate !== '---' && e.exitDate !== '-'
+                                  ? 'text-error font-bold bg-error/5'
+                                  : 'text-on-surface/60'
                               )}
                               defaultValue={e.exitDate || ''}
                               placeholder="---"
-                              onBlur={(ev) => triggerInlineEdit(e.id, 'exitDate', ev.target.value)}
-                              onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); }}
+                              onBlur={(ev) =>
+                                triggerInlineEdit(e.id, 'exitDate', ev.target.value)
+                              }
+                              onKeyDown={(ev) => {
+                                if (ev.key === 'Enter') ev.currentTarget.blur();
+                              }}
                             />
                           ) : (
-                            <span className={cn(
-                              "text-[11px] font-bold block truncate",
-                              e.exitDate && e.exitDate !== '---' && e.exitDate !== '-' ? "text-error bg-error/10 px-1.5 py-0.5 rounded font-black" : "text-on-surface/40"
-                            )}>
+                            <span
+                              dir="ltr"
+                              className={cn(
+                                'text-[11px] font-mono tabular-nums font-semibold block truncate',
+                                e.exitDate && e.exitDate !== '---' && e.exitDate !== '-'
+                                  ? 'text-error font-bold'
+                                  : 'text-on-surface/45'
+                              )}
+                            >
                               {e.exitDate || '---'}
                             </span>
                           )}
                           {saveIndicator[`${e.id}_exitDate`] && (
-                            <span className="absolute top-1 end-1 text-emerald-600 animate-ping">●</span>
+                            <Check
+                              size={11}
+                              className="absolute top-1 end-1 text-emerald-600 pointer-events-none"
+                            />
                           )}
                         </td>
 
                         {/* ملاحظات */}
                         <td className="py-2 px-1.5 text-start relative">
                           {isInlineEditMode ? (
-                            <input 
+                            <input
+                              key={`${e.id}_notes_${e.notes || ''}`}
                               type="text"
-                              className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-[11px] text-on-surface/70 transition-colors truncate focus:truncate-none"
+                              aria-label="ملاحظات"
+                              className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1 py-1 text-[11px] text-on-surface/75 transition-colors truncate focus:truncate-none"
                               defaultValue={e.notes || ''}
                               placeholder="ملاحظات..."
                               onBlur={(ev) => triggerInlineEdit(e.id, 'notes', ev.target.value)}
-                              onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); }}
+                              onKeyDown={(ev) => {
+                                if (ev.key === 'Enter') ev.currentTarget.blur();
+                              }}
                             />
                           ) : (
-                            <span className="text-[11px] text-on-surface/50 truncate block" title={e.notes || '---'}>
+                            <span
+                              className="text-[11px] text-on-surface/60 truncate block"
+                              title={e.notes || '---'}
+                            >
                               {e.notes || '---'}
                             </span>
                           )}
                           {saveIndicator[`${e.id}_notes`] && (
-                            <span className="absolute top-1 end-1 text-emerald-600 animate-ping">●</span>
+                            <Check
+                              size={11}
+                              className="absolute top-1 end-1 text-emerald-600 pointer-events-none"
+                            />
                           )}
                         </td>
 
-                        {/* إجراءات سريعة */}
+                        {/* إجراءات الصف */}
                         <td className="py-2 px-1 text-center">
-                          <div className="flex items-center justify-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
-                            {/* Duplicate row */}
-                            <button 
-                              onClick={() => handleDuplicateEquipment(e)}
-                              className="p-1 text-primary/60 hover:text-primary hover:bg-primary/10 rounded-md transition-colors"
-                              title="نسخ وتكرار هذا الصنف برقم تسجيل جديد"
-                            >
-                              <Copy size={13} />
-                            </button>
-
-                            {/* Full Edit Modal */}
-                            <button 
-                              onClick={() => {
-                                setEditingEquipment(e);
-                                setNewEquipment({
-                                  name: e.name, type: e.type, serialNumber: e.serialNumber, status: e.status,
-                                  totalQuantity: e.totalQuantity, availableQuantity: e.availableQuantity, brokenQuantity: e.brokenQuantity,
-                                  supplier: e.source || e.supplier || '', location: e.location || '', notes: e.notes || '',
-                                  source: e.source || e.supplier || '',
-                                  price: e.price || '',
-                                  registrationDate: e.registrationDate || e.foundationalInventory || '',
-                                  exitDate: e.exitDate || '',
-                                  foundationalInventory: e.foundationalInventory || '', decennialReview: e.decennialReview || ''
-                                });
-                                setIsAddModalOpen(true);
-                              }}
-                              className="p-1 text-primary/60 hover:text-primary hover:bg-primary/10 rounded-md transition-colors"
-                              title="تعديل تفصيلي كامل"
+                          <div className="flex items-center justify-center gap-0.5 opacity-85 group-hover:opacity-100 transition-opacity">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(e)}
+                              aria-label={`تعديل ${displayName}`}
+                              title="تعديل تفصيلي"
+                              className="p-1.5 text-primary/70 hover:text-primary hover:bg-primary/10 rounded-lg transition-colors cursor-pointer"
                             >
                               <Edit size={13} />
                             </button>
 
-                            {/* QR Code */}
-                            <button 
+                            <button
+                              type="button"
+                              onClick={() => handleDuplicateEquipment(e)}
+                              aria-label={`نسخ ${displayName}`}
+                              title="نسخ برقم تسجيل جديد"
+                              className="p-1.5 text-primary/70 hover:text-primary hover:bg-primary/10 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <Copy size={13} />
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => {
                                 setQrCodeItem(e);
                                 setIsQRModalOpen(true);
                               }}
-                              className="p-1 text-primary/60 hover:text-primary hover:bg-primary/10 rounded-md transition-colors"
+                              aria-label={`رمز QR لـ ${displayName}`}
                               title="رمز الاستجابة السريعة QR"
+                              className="p-1.5 text-primary/70 hover:text-primary hover:bg-primary/10 rounded-lg transition-colors cursor-pointer"
                             >
                               <QrCode size={13} />
                             </button>
 
-                            {/* Print Inventory Sticker (Non-glassware) OR Glassware Stock Card (Glassware) */}
                             {e.type === 'glassware' ? (
                               <button
+                                type="button"
                                 onClick={async () => {
-                                  const matched = findGlasswareCatalogMatch(e.smartNameAr || e.name, e.name);
+                                  const matched = findGlasswareCatalogMatch(
+                                    e.smartNameAr || e.name,
+                                    e.name
+                                  );
                                   const cardSchoolInfo = await resolveGlasswareCardSchoolInfo({
                                     schoolName,
                                     directorate,
@@ -1029,7 +1496,8 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                                               ? 'مكسورة'
                                               : e.status === 'missing'
                                               ? 'مفقودة'
-                                              : e.status === 'maintenance' || e.status === 'needs_inspection'
+                                              : e.status === 'maintenance' ||
+                                                e.status === 'needs_inspection'
                                               ? 'تحتاج إصلاح'
                                               : 'جيدة',
                                           location: e.location || matched.defaultLocation,
@@ -1041,35 +1509,50 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                                     })
                                   );
                                 }}
-                                className="p-1 text-sky-600 hover:text-sky-700 hover:bg-sky-500/10 rounded-md transition-colors"
-                                title="الزجاجيات ليس لها بطاقة جرد — طباعة بطاقة مخزون الزجاجية"
+                                aria-label={`بطاقة مخزون لـ ${displayName}`}
+                                title="طباعة بطاقة مخزون الزجاجية"
+                                className="p-1.5 text-sky-600 hover:text-sky-700 hover:bg-sky-500/10 rounded-lg transition-colors cursor-pointer"
                               >
                                 <Beaker size={13} />
                               </button>
                             ) : (
-                              <button 
+                              <button
+                                type="button"
                                 onClick={() => handlePrintInventoryCards(e)}
-                                className="p-1 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-500/10 rounded-md transition-colors"
-                                title="طباعة ملصق الجرد والتعريف لهذا الجهاز"
+                                aria-label={`ملصق جرد لـ ${displayName}`}
+                                title="طباعة ملصق الجرد والتعريف"
+                                className="p-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-500/10 rounded-lg transition-colors cursor-pointer"
                               >
                                 <Tag size={13} />
                               </button>
                             )}
 
-                            {/* Print Card */}
-                            <button 
+                            <button
+                              type="button"
                               onClick={() => handlePrint(e)}
-                              className="p-1 text-primary/60 hover:text-primary hover:bg-primary/10 rounded-md transition-colors"
+                              aria-label={`طباعة بطاقة ${displayName}`}
                               title="طباعة بطاقة تقنية فردية"
+                              className="p-1.5 text-primary/70 hover:text-primary hover:bg-primary/10 rounded-lg transition-colors cursor-pointer"
                             >
                               <Printer size={13} />
                             </button>
 
-                            {/* Delete */}
-                            <button 
+                            <button
+                              type="button"
+                              onClick={() => fetchHistory(e.id, displayName)}
+                              aria-label={`سجل صيانة ${displayName}`}
+                              title="سجل الصيانة والحركات"
+                              className="p-1.5 text-primary/70 hover:text-primary hover:bg-primary/10 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <History size={13} />
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => handleDeleteEquipment(e.id, e.name)}
-                              className="p-1 text-error/60 hover:text-error hover:bg-error/10 rounded-md transition-colors"
+                              aria-label={`حذف ${displayName}`}
                               title="حذف الصنف"
+                              className="p-1.5 text-error/70 hover:text-error hover:bg-error/10 rounded-lg transition-colors cursor-pointer"
                             >
                               <Trash2 size={13} />
                             </button>
@@ -1078,9 +1561,22 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                       </tr>
                     );
                   })}
-                  {rowVirtualizer.getVirtualItems().length > 0 && rowVirtualizer.getTotalSize() - (rowVirtualizer.getVirtualItems()?.at(-1)?.end || 0) > 0 && (
-                    <tr><td style={{ height: `${rowVirtualizer.getTotalSize() - (rowVirtualizer.getVirtualItems()?.at(-1)?.end || 0)}px` }} colSpan={12} /></tr>
-                  )}
+                  {rowVirtualizer.getVirtualItems().length > 0 &&
+                    rowVirtualizer.getTotalSize() -
+                      (rowVirtualizer.getVirtualItems()?.at(-1)?.end || 0) >
+                      0 && (
+                      <tr>
+                        <td
+                          style={{
+                            height: `${
+                              rowVirtualizer.getTotalSize() -
+                              (rowVirtualizer.getVirtualItems()?.at(-1)?.end || 0)
+                            }px`,
+                          }}
+                          colSpan={12}
+                        />
+                      </tr>
+                    )}
                 </>
               )}
             </tbody>
@@ -1088,131 +1584,39 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
         </div>
       </div>
 
-      {/* Smart Update Confirmation Modal */}
-      <AnimatePresence>
-        {isSmartUpdateConfirmOpen && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsSmartUpdateConfirmOpen(false)}
-              className="absolute inset-0 bg-primary/20 backdrop-blur-2xl"
-            />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.9, y: 40 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 40 }}
-              className="relative bg-surface w-full max-w-lg rounded-[40px] shadow-2xl overflow-hidden border border-white/20 p-10 text-center"
-            >
-              <div className="w-20 h-20 bg-primary/10 rounded-3xl flex items-center justify-center text-primary mx-auto mb-8">
-                <Sparkles size={40} />
-              </div>
-              <h3 className="text-3xl font-black text-primary mb-4 font-serif">تحديث ذكي شامل</h3>
-              <p className="text-on-surface/60 text-lg font-bold leading-relaxed mb-10">
-                هل أنت متأكد من رغبتك في تحديث معلومات التجهيزات ذكياً؟
-                <br />
-                <span className="text-sm opacity-70">قد تستغرق هذه العملية بعض الوقت. سيتم تحديث البيانات تلقائياً بناءً على اقتراحات الذكاء الاصطناعي.</span>
-              </p>
-              <div className="flex gap-4">
-                <button 
-                  onClick={() => {
-                    setIsSmartUpdateConfirmOpen(false);
-                    handleSmartUpdate();
-                  }}
-                  className="flex-1 bg-primary text-on-primary py-4 rounded-2xl font-black shadow-xl shadow-primary/20 hover:bg-primary-container transition-all active:scale-95"
-                >
-                  بدء التحديث
-                </button>
-                <button 
-                  onClick={() => setIsSmartUpdateConfirmOpen(false)}
-                  className="flex-1 bg-surface-container-low text-on-surface/40 py-4 rounded-2xl font-black hover:bg-surface-container transition-all active:scale-95"
-                >
-                  إلغاء
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Smart Update Progress Overlay */}
-      <AnimatePresence>
-        {isSmartUpdating && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-6">
-            <div className="absolute inset-0 bg-primary/40 backdrop-blur-3xl" />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="relative bg-surface w-full max-w-md rounded-[40px] shadow-2xl p-12 text-center"
-            >
-              <div className="relative w-32 h-32 mx-auto mb-8">
-                <div className="absolute inset-0 border-8 border-primary/10 rounded-full" />
-                <svg className="absolute inset-0 w-full h-full -rotate-90">
-                  <circle 
-                    cx="64" cy="64" r="56" 
-                    fill="none" 
-                    stroke="currentColor" 
-                    strokeWidth="8" 
-                    strokeDasharray={2 * Math.PI * 56}
-                    strokeDashoffset={2 * Math.PI * 56 * (1 - (bulkProgress.current / bulkProgress.total))}
-                    className="text-primary transition-all duration-500"
-                  />
-                </svg>
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <RefreshCw size={32} className="text-primary animate-spin" />
-                </div>
-              </div>
-              <h3 className="text-2xl font-black text-primary mb-2 font-serif">جاري التحديث الذكي...</h3>
-              <p className="text-on-surface/40 font-bold mb-8">
-                معالجة العنصر {bulkProgress.current} من أصل {bulkProgress.total}
-              </p>
-              <div className="w-full bg-surface-container-low h-3 rounded-full overflow-hidden mb-2">
-                <motion.div 
-                  className="h-full bg-primary"
-                  initial={{ width: 0 }}
-                  animate={{ width: `${(bulkProgress.current / bulkProgress.total) * 100}%` }}
-                />
-              </div>
-              <p className="text-[10px] font-black text-primary/40 uppercase tracking-widest">يرجى عدم إغلاق الصفحة</p>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
       {/* Floating Bulk Action Bar */}
       <AnimatePresence>
         {selectedIds.length > 0 && (
           <motion.div
-            initial={{ y: 100, opacity: 0 }}
+            initial={{ y: 80, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 100, opacity: 0 }}
-            className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 bg-secondary text-white px-6 py-4 rounded-[28px] shadow-2xl flex flex-wrap items-center justify-between gap-4 w-[calc(100vw-2rem)] max-w-2xl border border-white/10"
+            exit={{ y: 80, opacity: 0 }}
+            className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-secondary text-white px-5 py-3 rounded-2xl shadow-xl flex flex-wrap items-center justify-between gap-3 w-[calc(100vw-2rem)] max-w-2xl border border-white/15"
           >
-            <div className="flex flex-col">
-              <span className="text-sm font-black">{selectedIds.length} صنف مختار</span>
-              <span className="text-[10px] text-white/50 font-bold uppercase tracking-widest">عمليات جماعية</span>
-            </div>
-
-            <div className="h-8 w-px bg-surface/10 hidden sm:block" />
+            <span className="text-xs font-black font-mono tabular-nums">
+              {selectedIds.length} صنف محدد
+            </span>
 
             <div className="flex items-center gap-2 flex-wrap">
-              <button 
+              <button
+                type="button"
                 onClick={() => handleBulkStatusUpdate('functional')}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-success/20 text-success hover:bg-success hover:text-white transition-all font-black text-xs"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-100 hover:bg-emerald-600 hover:text-white transition-colors font-bold text-xs cursor-pointer"
               >
-                <CheckCircle size={14} />
-                سليم
+                <CheckCircle size={13} />
+                <span>سليم</span>
               </button>
-              <button 
+              <button
+                type="button"
                 onClick={() => handleBulkStatusUpdate('broken')}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-error/20 text-error-container hover:bg-error hover:text-white transition-all font-black text-xs"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-error/25 text-red-100 hover:bg-error hover:text-white transition-colors font-bold text-xs cursor-pointer"
               >
-                <AlertTriangle size={14} />
-                تالف
+                <AlertTriangle size={13} />
+                <span>تالف</span>
               </button>
               <select
-                className="px-3 py-1.5 rounded-full bg-surface/15 text-white border border-white/20 text-xs font-black cursor-pointer focus:outline-none"
+                aria-label="تغيير الحالة الجماعية"
+                className="px-2.5 py-1.5 rounded-lg bg-white/15 text-white border border-white/20 text-xs font-bold cursor-pointer focus:outline-none"
                 value=""
                 onChange={(ev) => {
                   if (ev.target.value) {
@@ -1220,260 +1624,324 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                   }
                 }}
               >
-                <option value="" className="text-zinc-900">تغيير الحالة إلى...</option>
-                {EQUIPMENT_STATUS_OPTIONS.map(opt => (
-                  <option key={opt.value} value={opt.value} className="text-zinc-900">{opt.label}</option>
+                <option value="" className="text-zinc-900">
+                  تغيير الحالة إلى...
+                </option>
+                {EQUIPMENT_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value} className="text-zinc-900">
+                    {opt.label}
+                  </option>
                 ))}
               </select>
-              <button 
-                onClick={handleBulkDelete}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-error/20 text-error-container hover:bg-error hover:text-white transition-all font-black text-xs border border-error/30"
-              >
-                <Trash2 size={14} />
-                حذف
-              </button>
-              
-              <button 
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface/10 hover:bg-surface/20 transition-all font-black text-xs"
+              <button
+                type="button"
                 onClick={() => {
-                  const items = equipment.filter(e => selectedIds.includes(e.id));
-                  const worksheet = XLSX.utils.json_to_sheet(items.map(e => ({
-                    'Item Name': e.name,
-                    'Type': e.type,
-                    'Serial': e.serialNumber,
-                    'Status': e.status,
-                    'Total Qty': e.totalQuantity
-                  })));
+                  const items = equipment.filter((item) => selectedIds.includes(item.id));
+                  const worksheet = XLSX.utils.json_to_sheet(
+                    items.map((item) => ({
+                      'رقم التسجيل': item.serialNumber || '',
+                      'تعيين الشيء': item.smartNameAr || item.name,
+                      'النوع': item.type,
+                      'الكمية': item.totalQuantity,
+                      'الحالة': getEquipmentStatusLabel(item.status),
+                    }))
+                  );
                   const workbook = XLSX.utils.book_new();
-                  XLSX.utils.book_append_sheet(workbook, worksheet, "SelectedItems");
-                  XLSX.writeFile(workbook, `selected_equipment_${new Date().getTime()}.xlsx`);
+                  XLSX.utils.book_append_sheet(workbook, worksheet, 'الوسائل_المحددة');
+                  XLSX.writeFile(workbook, `وسائل_تعليمية_محددة_${Date.now()}.xlsx`);
                 }}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 transition-colors font-bold text-xs cursor-pointer"
               >
-                <Download size={14} />
-                تصدير
+                <Download size={13} />
+                <span>تصدير Excel</span>
               </button>
-
-              <button 
-                onClick={() => setSelectedIds([])}
-                className="p-1.5 hover:bg-surface/10 rounded-full transition-all ms-2"
-                aria-label="إلغاء التحديد"
+              <button
+                type="button"
+                onClick={handleBulkDelete}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-error/25 text-red-100 hover:bg-error hover:text-white transition-colors font-bold text-xs cursor-pointer"
               >
-                <X size={18} />
+                <Trash2 size={13} />
+                <span>حذف</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                aria-label="إلغاء التحديد"
+                className="p-1.5 hover:bg-white/15 rounded-lg transition-colors cursor-pointer"
+              >
+                <X size={16} />
               </button>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Add Modal */}
+      {/* Add / Edit Modal */}
       <AnimatePresence>
         {isAddModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
-            <motion.div 
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="equip-modal-title"
+            className="fixed inset-0 z-[90] flex items-center justify-center p-4"
+          >
+            <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => setIsAddModalOpen(false)}
-              className="absolute inset-0 bg-primary/20 backdrop-blur-2xl"
+              onClick={resetEquipmentForm}
+              className="absolute inset-0 bg-black/50 backdrop-blur-xs"
             />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.9, y: 40 }}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 16 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 40 }}
-              className="relative bg-surface w-full max-w-3xl rounded-[50px] shadow-2xl overflow-hidden border border-white/20"
+              exit={{ opacity: 0, scale: 0.96, y: 16 }}
+              className="relative bg-surface w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden border border-outline/15"
             >
-              <div className="p-10 flex justify-between items-center bg-surface-container-low/50 border-b border-outline/5">
-                <div className="flex items-center gap-4">
-                  <div className="p-4 bg-primary rounded-2xl text-on-primary shadow-xl shadow-primary/20">
-                    {editingEquipment ? <Edit size={28} /> : <Plus size={28} />}
+              <div className="px-6 py-4 flex justify-between items-center bg-surface-container-low border-b border-outline/10">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 bg-primary rounded-xl text-on-primary">
+                    {editingEquipment ? <Edit size={20} /> : <Plus size={20} />}
                   </div>
                   <div>
-                    <h3 className="text-3xl font-black text-primary font-serif">
-                      {editingEquipment ? t('equipment.modal_edit_title', 'تعديل بيانات الصنف') : t('equipment.modal_add_title', 'إضافة صنف جديد')}
-                    </h3>
-                    <p className="text-on-surface/40 text-sm font-bold">
-                      {editingEquipment ? t('common.edit', 'تحديث بيانات العتاد أو الزجاجيات') : t('common.add', 'أدخل بيانات العتاد أو الزجاجيات الجديدة')}
+                    <h2 id="equip-modal-title" className="text-lg font-black text-primary">
+                      {editingEquipment
+                        ? t('equipment.modal_edit_title', 'تعديل بيانات الوسيلة')
+                        : t('equipment.modal_add_title', 'إضافة وسيلة تعليمية جديدة')}
+                    </h2>
+                    <p className="text-on-surface/60 text-xs font-medium">
+                      {editingEquipment
+                        ? 'تحديث بيانات الوسيلة التعليمية أو الجهاز المخبري'
+                        : 'أدخل بيانات الوسيلة التعليمية الجديدة لإدراجها في سجل الجرد'}
                     </p>
                   </div>
                 </div>
-                <button 
-                  onClick={() => {
-                    setIsAddModalOpen(false);
-                    setEditingEquipment(null);
-                    setNewEquipment({
-                      name: '',
-                      type: 'glassware',
-                      serialNumber: '',
-                      status: 'functional',
-                      totalQuantity: 0,
-                      availableQuantity: 0,
-                      brokenQuantity: 0,
-                      supplier: '',
-                      location: '',
-                      notes: '',
-                      source: '',
-                      price: '',
-                      registrationDate: '',
-                      exitDate: '',
-                      foundationalInventory: '',
-                      decennialReview: ''
-                    });
-                  }} 
-                  className="p-4 hover:bg-error/10 hover:text-error rounded-full transition-all active:scale-90"
+                <button
+                  type="button"
+                  aria-label="إغلاق النافذة"
+                  onClick={resetEquipmentForm}
+                  className="p-2 hover:bg-surface-container rounded-xl text-on-surface/60 hover:text-primary transition-colors cursor-pointer"
                 >
-                  <X size={28} />
+                  <X size={20} />
                 </button>
               </div>
-              
-              <div className="max-h-[65vh] overflow-y-auto custom-scrollbar">
-                <form onSubmit={handleAddEquipment} className="p-12 grid grid-cols-1 md:grid-cols-2 gap-8">
-                  <div className="space-y-3">
-                    <label className="text-xs font-black text-on-surface/40 uppercase tracking-widest mr-4">تعيين الشيء / اسم الصنف</label>
-                    <input 
+
+              <div className="max-h-[75vh] overflow-y-auto custom-scrollbar">
+                <form onSubmit={handleAddEquipment} className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface/75">
+                      تعيين الشيء / اسم الوسيلة
+                    </label>
+                    <input
                       required
-                      className="w-full bg-surface-container-low border-2 border-transparent rounded-[24px] px-6 py-4 text-base font-bold focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all shadow-inner"
+                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
                       placeholder="مثال: مجهر ضوئي، بيشر 250مل..."
                       value={newEquipment.name}
-                      onChange={e => setNewEquipment({...newEquipment, name: e.target.value})}
+                      onChange={(e) => setNewEquipment({ ...newEquipment, name: e.target.value })}
                     />
                   </div>
-                  <div className="space-y-3">
-                    <label className="text-xs font-black text-on-surface/40 uppercase tracking-widest mr-4">{t('equipment.field_type', 'النوع')}</label>
-                    <select 
-                      className="w-full bg-surface-container-low border-2 border-transparent rounded-[24px] px-6 py-4 text-base font-bold focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all shadow-inner appearance-none"
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface/75">
+                      {t('equipment.field_type', 'النوع')}
+                    </label>
+                    <select
+                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
                       value={newEquipment.type}
-                      onChange={e => setNewEquipment({...newEquipment, type: e.target.value as any})}
+                      onChange={(e) =>
+                        setNewEquipment({ ...newEquipment, type: e.target.value as Equipment['type'] })
+                      }
                     >
                       <option value="glassware">زجاجيات مخبرية</option>
                       <option value="tech">أجهزة تقنية / إلكترونية</option>
                       <option value="other">أدوات ووسائل أخرى</option>
                     </select>
                   </div>
-                  <div className="space-y-3">
-                    <label className="text-xs font-black text-on-surface/40 uppercase tracking-widest mr-4">رقم التسجيل / رقم الجرد</label>
-                    <input 
-                      className="w-full bg-surface-container-low border-2 border-transparent rounded-[24px] px-6 py-4 text-base font-bold focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all shadow-inner"
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface/75">
+                      رقم التسجيل / رقم الجرد
+                    </label>
+                    <input
+                      dir="ltr"
+                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-start"
                       placeholder="رقم القيد في سجل الجرد العام"
                       value={newEquipment.serialNumber}
-                      onChange={e => setNewEquipment({...newEquipment, serialNumber: e.target.value})}
+                      onChange={(e) =>
+                        setNewEquipment({ ...newEquipment, serialNumber: e.target.value })
+                      }
                     />
                   </div>
-                  <div className="space-y-3">
-                    <label className="text-xs font-black text-on-surface/40 uppercase tracking-widest mr-4">تاريخ التكفل بالتسجيل</label>
-                    <input 
-                      className="w-full bg-surface-container-low border-2 border-transparent rounded-[24px] px-6 py-4 text-base font-bold focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all shadow-inner"
-                      placeholder="DD/MM/YYYY مثلاً 15/09/2023"
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface/75">
+                      تاريخ التكفل بالتسجيل
+                    </label>
+                    <input
+                      dir="ltr"
+                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-start"
+                      placeholder="DD/MM/YYYY"
                       value={newEquipment.registrationDate || newEquipment.foundationalInventory || ''}
-                      onChange={e => setNewEquipment({
-                        ...newEquipment, 
-                        registrationDate: e.target.value,
-                        foundationalInventory: e.target.value 
-                      })}
+                      onChange={(e) =>
+                        setNewEquipment({
+                          ...newEquipment,
+                          registrationDate: e.target.value,
+                          foundationalInventory: e.target.value,
+                        })
+                      }
                     />
                   </div>
-                  <div className="space-y-3">
-                    <label className="text-xs font-black text-on-surface/40 uppercase tracking-widest mr-4">مصدره / الممون</label>
-                    <input 
-                      className="w-full bg-surface-container-low border-2 border-transparent rounded-[24px] px-6 py-4 text-base font-bold focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all shadow-inner"
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface/75">
+                      مصدره / الممون
+                    </label>
+                    <input
+                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
                       placeholder="ميزانية المؤسسة، وزارة التربية، هبة..."
                       value={newEquipment.source || newEquipment.supplier || ''}
-                      onChange={e => setNewEquipment({
-                        ...newEquipment, 
-                        source: e.target.value,
-                        supplier: e.target.value 
-                      })}
+                      onChange={(e) =>
+                        setNewEquipment({
+                          ...newEquipment,
+                          source: e.target.value,
+                          supplier: e.target.value,
+                        })
+                      }
                     />
                   </div>
-                  <div className="space-y-3">
-                    <label className="text-xs font-black text-on-surface/40 uppercase tracking-widest mr-4">قیمته (دج)</label>
-                    <input 
-                      className="w-full bg-surface-container-low border-2 border-transparent rounded-[24px] px-6 py-4 text-base font-bold focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all shadow-inner"
-                      placeholder="مثال: 45000.00 دج"
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface/75">قیمته (دج)</label>
+                    <input
+                      dir="ltr"
+                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-start"
+                      placeholder="45000.00 دج"
                       value={newEquipment.price || ''}
-                      onChange={e => setNewEquipment({...newEquipment, price: e.target.value})}
+                      onChange={(e) => setNewEquipment({ ...newEquipment, price: e.target.value })}
                     />
                   </div>
-                  <div className="space-y-3">
-                    <label className="text-xs font-black text-on-surface/40 uppercase tracking-widest mr-4">التعيين / مكان التواجد</label>
-                    <input 
-                      className="w-full bg-surface-container-low border-2 border-transparent rounded-[24px] px-6 py-4 text-base font-bold focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all shadow-inner"
-                      placeholder="مخبر العلوم الطبيعية، مخبر الفيزياء، الورشة..."
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface/75">
+                      التعيين / مكان التواجد
+                    </label>
+                    <input
+                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
+                      placeholder="مخبر العلوم الطبيعية، مخبر الفيزياء..."
                       value={newEquipment.location}
-                      onChange={e => setNewEquipment({...newEquipment, location: e.target.value})}
+                      onChange={(e) =>
+                        setNewEquipment({ ...newEquipment, location: e.target.value })
+                      }
                     />
                   </div>
-                  <div className="space-y-3">
-                    <label className="text-xs font-black text-on-surface/40 uppercase tracking-widest mr-4">{t('equipment.field_status', 'الحالة التشغيلية')}</label>
-                    <select 
-                      className="w-full bg-surface-container-low border-2 border-transparent rounded-[24px] px-6 py-4 text-base font-bold focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all shadow-inner appearance-none"
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface/75">
+                      {t('equipment.field_status', 'الحالة التشغيلية')}
+                    </label>
+                    <select
+                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
                       value={newEquipment.status || 'functional'}
-                      onChange={e => setNewEquipment({...newEquipment, status: e.target.value as any})}
+                      onChange={(e) =>
+                        setNewEquipment({
+                          ...newEquipment,
+                          status: e.target.value as Equipment['status'],
+                        })
+                      }
                     >
-                      <option value="functional">{t('equipment.status_functional', 'سليم / نشط')}</option>
-                      <option value="maintenance">{t('equipment.status_maintenance', 'قيد الصيانة')}</option>
+                      <option value="functional">سليم / نشط</option>
+                      <option value="maintenance">قيد الصيانة</option>
                       <option value="needs_inspection">يحتاج فحص</option>
                       <option value="reserved">محجوز / قيد الاستخدام</option>
                       <option value="in_storage">في المخزن</option>
-                      <option value="broken">{t('equipment.status_broken', 'تالف / مقترح للإسقاط')}</option>
+                      <option value="broken">تالف / مقترح للإسقاط</option>
                       <option value="missing">مفقود</option>
                       <option value="written_off">إسقاط</option>
                     </select>
                   </div>
-                  <div className="space-y-3">
-                    <label className="text-xs font-black text-on-surface/40 uppercase tracking-widest mr-4">خروجه (تاريخ أو سند الإسقاط والشطب)</label>
-                    <input 
-                      className="w-full bg-surface-container-low border-2 border-transparent rounded-[24px] px-6 py-4 text-base font-bold focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all shadow-inner"
-                      placeholder="اتركه فارغاً إذا كان الصنف نشطاً، أو اكتب تاريخ/سند الشطب"
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface/75">
+                      خروجه (تاريخ أو سند الإسقاط)
+                    </label>
+                    <input
+                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
+                      placeholder="اتركه فارغاً إذا كان الصنف نشطاً"
                       value={newEquipment.exitDate || ''}
-                      onChange={e => setNewEquipment({...newEquipment, exitDate: e.target.value})}
+                      onChange={(e) =>
+                        setNewEquipment({ ...newEquipment, exitDate: e.target.value })
+                      }
                     />
                   </div>
-                  <div className="space-y-3">
-                    <label className="text-xs font-black text-on-surface/40 uppercase tracking-widest mr-4">{t('equipment.field_quantity', 'إجمالي الكمية')}</label>
-                    <input 
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface/75">
+                      {t('equipment.field_quantity', 'إجمالي الكمية')}
+                    </label>
+                    <input
                       type="number"
                       required
-                      className="w-full bg-surface-container-low border-2 border-transparent rounded-[24px] px-6 py-4 text-base font-bold focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all shadow-inner"
+                      min="0"
+                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
                       value={newEquipment.totalQuantity}
-                      onChange={e => {
-                        const val = Number(e.target.value);
-                        setNewEquipment({...newEquipment, totalQuantity: val, availableQuantity: val - (newEquipment.brokenQuantity || 0)});
+                      onChange={(e) => {
+                        const val = Number(e.target.value) || 0;
+                        setNewEquipment({
+                          ...newEquipment,
+                          totalQuantity: val,
+                          availableQuantity: Math.max(0, val - (newEquipment.brokenQuantity || 0)),
+                        });
                       }}
                     />
                   </div>
-                  <div className="space-y-3">
-                    <label className="text-xs font-black text-on-surface/40 uppercase tracking-widest mr-4">الكمية التالفة</label>
-                    <input 
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface/75">
+                      الكمية التالفة
+                    </label>
+                    <input
                       type="number"
-                      className="w-full bg-surface-container-low border-2 border-transparent rounded-[24px] px-6 py-4 text-base font-bold focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all shadow-inner"
+                      min="0"
+                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
                       value={newEquipment.brokenQuantity}
-                      onChange={e => {
-                        const val = Number(e.target.value);
-                        setNewEquipment({...newEquipment, brokenQuantity: val, availableQuantity: (newEquipment.totalQuantity || 0) - val});
+                      onChange={(e) => {
+                        const val = Number(e.target.value) || 0;
+                        setNewEquipment({
+                          ...newEquipment,
+                          brokenQuantity: val,
+                          availableQuantity: Math.max(0, (newEquipment.totalQuantity || 0) - val),
+                        });
                       }}
                     />
                   </div>
-                  <div className="space-y-3">
-                    <label className="text-xs font-black text-on-surface/40 uppercase tracking-widest mr-4">{t('inventory_cards.col_decennial', 'المراجعة العشرية')}</label>
-                    <input 
-                      className="w-full bg-surface-container-low border-2 border-transparent rounded-[24px] px-6 py-4 text-base font-bold focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all shadow-inner"
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface/75">
+                      {t('inventory_cards.col_decennial', 'المراجعة العشرية')}
+                    </label>
+                    <input
+                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
                       placeholder="بيانات المراجعة العشرية"
                       value={newEquipment.decennialReview}
-                      onChange={e => setNewEquipment({...newEquipment, decennialReview: e.target.value})}
+                      onChange={(e) =>
+                        setNewEquipment({ ...newEquipment, decennialReview: e.target.value })
+                      }
                     />
                   </div>
-                  <div className="col-span-full space-y-3">
-                    <label className="text-xs font-black text-on-surface/40 uppercase tracking-widest mr-4">{t('equipment.field_notes', 'ملاحظات')}</label>
-                    <textarea 
-                      className="w-full bg-surface-container-low border-2 border-transparent rounded-[24px] px-6 py-4 text-base font-bold focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all shadow-inner min-h-[100px]"
+                  <div className="col-span-full space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface/75">
+                      {t('equipment.field_notes', 'ملاحظات')}
+                    </label>
+                    <textarea
+                      rows={3}
+                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-medium focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all resize-none"
                       placeholder="أي ملاحظات إضافية..."
                       value={newEquipment.notes}
-                      onChange={e => setNewEquipment({...newEquipment, notes: e.target.value})}
+                      onChange={(e) => setNewEquipment({ ...newEquipment, notes: e.target.value })}
                     />
                   </div>
-                  <div className="md:col-span-2 pt-8">
-                    <button type="submit" className="w-full bg-primary text-on-primary py-6 rounded-full font-black text-xl shadow-2xl shadow-primary/30 hover:bg-primary-container hover:shadow-primary/40 transition-all active:scale-[0.98]">
-                      {editingEquipment ? t('common.save', 'حفظ التعديلات') : t('common.confirm', 'تأكيد إضافة الصنف للجرد')}
+                  <div className="md:col-span-2 flex items-center justify-end gap-2.5 pt-2 border-t border-outline/10">
+                    <button
+                      type="button"
+                      onClick={resetEquipmentForm}
+                      className="px-5 py-2.5 rounded-xl bg-surface-container-low text-on-surface/70 text-xs font-bold hover:bg-surface-container transition-colors cursor-pointer"
+                    >
+                      إلغاء
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-6 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-black hover:bg-primary/90 transition-colors cursor-pointer"
+                    >
+                      {editingEquipment ? t('common.save', 'حفظ التعديلات') : 'تأكيد إضافة الوسيلة'}
                     </button>
                   </div>
                 </form>
@@ -1482,67 +1950,75 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
           </div>
         )}
       </AnimatePresence>
-      
-      {/* History Modal */}
+
+      {/* Maintenance History Modal */}
       <AnimatePresence>
         {isHistoryModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsHistoryModalOpen(false)} className="absolute inset-0 bg-primary/20 backdrop-blur-2xl" />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.9, y: 40 }} 
-              animate={{ opacity: 1, scale: 1, y: 0 }} 
-              exit={{ opacity: 0, scale: 0.9, y: 40 }} 
-              className="relative bg-surface w-full max-w-2xl rounded-[50px] shadow-2xl p-12 max-h-[85vh] overflow-hidden flex flex-col border border-white/20"
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="history-modal-title"
+            className="fixed inset-0 z-[90] flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsHistoryModalOpen(false)}
+              className="absolute inset-0 bg-black/50 backdrop-blur-xs"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 16 }}
+              className="relative bg-surface w-full max-w-2xl rounded-2xl shadow-2xl p-6 max-h-[85vh] overflow-hidden flex flex-col border border-outline/15"
             >
-              <div className="flex justify-between items-center mb-10">
-                <div className="flex items-center gap-4">
-                  <div className="p-4 bg-primary/10 rounded-2xl text-primary">
-                    <History size={28} />
+              <div className="flex justify-between items-center pb-4 border-b border-outline/10">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 bg-primary/10 rounded-xl text-primary">
+                    <History size={20} />
                   </div>
                   <div>
-                    <h3 className="text-2xl font-black text-primary font-serif">سجل الحركات</h3>
-                    <p className="text-on-surface/40 text-xs font-bold">{currentEquipName}</p>
+                    <h2 id="history-modal-title" className="text-lg font-black text-primary">
+                      سجل الصيانة والحركات
+                    </h2>
+                    <p className="text-on-surface/60 text-xs font-bold">{currentEquipName}</p>
                   </div>
                 </div>
-                <button onClick={() => setIsHistoryModalOpen(false)} className="p-4 hover:bg-error/10 hover:text-error rounded-full transition-all active:scale-90">
-                  <X size={28} />
+                <button
+                  type="button"
+                  aria-label="إغلاق سجل الحركات"
+                  onClick={() => setIsHistoryModalOpen(false)}
+                  className="p-2 hover:bg-surface-container rounded-xl text-on-surface/60 hover:text-primary transition-colors cursor-pointer"
+                >
+                  <X size={20} />
                 </button>
               </div>
-              
-              <div className="flex-1 overflow-y-auto pr-4 space-y-6 custom-scrollbar">
+
+              <div className="flex-1 overflow-y-auto pt-4 space-y-3 custom-scrollbar">
                 {selectedEquipHistory.length === 0 ? (
-                  <div className="flex flex-col items-center gap-4 py-20 opacity-20">
-                    <History size={64} />
-                    <p className="text-xl font-black">لا يوجد سجل حركات لهذا الصنف</p>
+                  <div className="flex flex-col items-center gap-3 py-16 text-on-surface/35">
+                    <History size={48} />
+                    <p className="text-sm font-bold">لا يوجد سجل حركات أو صيانة لهذه الوسيلة</p>
                   </div>
                 ) : (
-                  selectedEquipHistory.map((log, i) => (
-                    <motion.div 
-                      key={log.id} 
-                      initial={{ opacity: 0, x: 20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: i * 0.05 }}
-                      className="relative border-r-4 border-primary/20 pr-8 py-6 bg-surface-container-low/30 rounded-l-[32px] group hover:border-primary transition-all"
+                  selectedEquipHistory.map((log) => (
+                    <div
+                      key={log.id}
+                      className="p-4 rounded-xl bg-surface-container-low/60 border border-outline/10 space-y-2"
                     >
-                      <div className="absolute top-1/2 -right-[10px] w-4 h-4 rounded-full bg-primary shadow-lg border-4 border-white group-hover:scale-125 transition-transform" />
-                      <div className="flex justify-between items-center mb-3">
-                        <span className={cn(
-                          "text-xs font-black px-4 py-1.5 rounded-full shadow-sm uppercase tracking-widest",
-                          log.newStatus === 'functional' ? "bg-primary/10 text-primary" : 
-                          log.newStatus === 'maintenance' ? "bg-tertiary/10 text-tertiary" :
-                          log.newStatus === 'needs_inspection' ? "bg-amber-500/10 text-amber-700" :
-                          log.newStatus === 'reserved' ? "bg-blue-500/10 text-blue-700" :
-                          log.newStatus === 'in_storage' ? "bg-slate-500/10 text-slate-700" :
-                          log.newStatus === 'missing' ? "bg-orange-500/15 text-orange-700" :
-                          log.newStatus === 'written_off' ? "bg-zinc-500/15 text-zinc-700" :
-                          "bg-error/10 text-error"
-                        )}>
+                      <div className="flex justify-between items-center gap-2 text-xs">
+                        <span className="font-black text-primary">
                           {getEquipmentStatusLabel(log.newStatus)}
                         </span>
-                        <span className="text-[10px] font-black text-on-surface/30 uppercase tracking-widest">{log.date?.toDate()?.toLocaleString('ar-DZ')}</span>
+                        <span dir="ltr" className="text-[11px] font-mono tabular-nums text-on-surface/55">
+                          {formatMaintenanceTimestamp(log.date)}
+                        </span>
                       </div>
-                      <p className="text-base text-on-surface/70 font-bold leading-relaxed">{log.note}</p>
-                    </motion.div>
+                      <p className="text-xs text-on-surface/80 font-medium leading-relaxed">
+                        {log.note}
+                      </p>
+                    </div>
                   ))
                 )}
               </div>
@@ -1550,52 +2026,66 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
           </div>
         )}
       </AnimatePresence>
-      {/* QR Code Modal */}
+
+      {/* QR Code Modal (Local Offline Vector Rendering) */}
       <AnimatePresence>
         {isQRModalOpen && qrCodeItem && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-            <motion.div 
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="qr-modal-title"
+            className="fixed inset-0 z-[95] flex items-center justify-center p-4"
+          >
+            <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsQRModalOpen(false)}
-              className="absolute inset-0 bg-black/60 backdrop-blur-md"
+              className="absolute inset-0 bg-black/55 backdrop-blur-xs"
             />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 16 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: 20 }}
-              className="relative bg-surface w-full max-w-sm rounded-[32px] overflow-hidden shadow-2xl border border-outline/10 p-8 flex flex-col items-center gap-6"
+              exit={{ opacity: 0, scale: 0.95, y: 16 }}
+              className="relative bg-surface w-full max-w-sm rounded-2xl overflow-hidden shadow-2xl border border-outline/15 p-6 flex flex-col items-center gap-5"
             >
-              <div className="text-center">
-                <h3 className="text-xl font-black text-primary">{qrCodeItem.name}</h3>
-                <p className="text-xs text-secondary font-bold">{qrCodeItem.serialNumber}</p>
+              <div className="text-center space-y-1">
+                <h2 id="qr-modal-title" className="text-lg font-black text-primary">
+                  {qrCodeItem.smartNameAr || qrCodeItem.name}
+                </h2>
+                <p dir="ltr" className="text-xs font-mono tabular-nums text-on-surface/60 font-bold">
+                  {qrCodeItem.serialNumber || 'بدون رقم تسجيل'}
+                </p>
               </div>
-              
-              <div className="bg-surface p-4 rounded-3xl shadow-inner border border-outline/5">
-                <img 
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(JSON.stringify({ id: qrCodeItem.id, type: 'equipment', name: qrCodeItem.name }))}`}
-                  alt="QR Code"
-                  className="w-48 h-48"
+
+              <div className="bg-white p-4 rounded-2xl border border-outline/15">
+                <QRCodeSVG
+                  value={JSON.stringify({
+                    id: qrCodeItem.id,
+                    type: 'equipment',
+                    name: qrCodeItem.name,
+                  })}
+                  size={184}
+                  level="M"
                 />
               </div>
-              
-              <div className="w-full space-y-3">
-                <button 
+
+              <div className="w-full space-y-2.5">
+                <button
+                  type="button"
                   onClick={() => {
-                    if (qrCodeItem) {
-                      handlePrintInventoryCards(qrCodeItem);
-                      setIsQRModalOpen(false);
-                    }
+                    handlePrintInventoryCards(qrCodeItem);
+                    setIsQRModalOpen(false);
                   }}
-                  className="w-full bg-primary text-on-primary py-3 rounded-xl font-bold flex items-center justify-center gap-2 hover:shadow-lg transition-all"
+                  className="w-full bg-primary text-on-primary py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 hover:bg-primary/90 transition-colors cursor-pointer"
                 >
-                  <Tag size={18} />
-                  معاينة وطباعة ملصق الجرد للجهاز
+                  <Tag size={15} />
+                  <span>معاينة وطباعة ملصق الجرد</span>
                 </button>
-                <button 
+                <button
+                  type="button"
                   onClick={() => setIsQRModalOpen(false)}
-                  className="w-full py-3 rounded-xl border border-outline/20 font-bold text-secondary hover:bg-surface-container-high transition-all"
+                  className="w-full py-2.5 rounded-xl border border-outline/20 text-xs font-bold text-on-surface/75 hover:bg-surface-container-low transition-colors cursor-pointer"
                 >
                   إغلاق
                 </button>
@@ -1605,22 +2095,54 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
         )}
       </AnimatePresence>
 
-      {/* Smart Update Confirmation Modal */}
+      {/* Smart Bulk Update Confirmation Modal */}
       <AnimatePresence>
         {isBulkConfirmOpen && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-6">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setIsBulkConfirmOpen(false)} className="absolute inset-0 bg-primary/20 backdrop-blur-3xl" />
-            <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} className="relative bg-surface w-full max-w-md rounded-[40px] shadow-2xl p-10 text-center">
-              <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-6 text-primary">
-                <Sparkles size={40} />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bulk-smart-title"
+            className="fixed inset-0 z-[95] flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsBulkConfirmOpen(false)}
+              className="absolute inset-0 bg-black/50 backdrop-blur-xs"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              className="relative bg-surface w-full max-w-md rounded-2xl border border-outline/15 shadow-2xl p-6 text-center space-y-4"
+            >
+              <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mx-auto text-primary">
+                <Sparkles size={24} />
               </div>
-              <h3 className="text-2xl font-black text-primary mb-4">تحديث ذكي شامل</h3>
-              <p className="text-on-surface/60 font-bold mb-8 leading-relaxed">
-                سيقوم النظام باستخدام الذكاء الاصطناعي لتحسين مسميات وأوصاف جميع الأجهزة في القائمة. هل تود الاستمرار؟
-              </p>
-              <div className="flex gap-4">
-                <button onClick={handleBulkSmartUpdate} className="flex-1 bg-primary text-on-primary py-4 rounded-2xl font-black hover:bg-primary/90 transition-all shadow-lg shadow-primary/20">تأكيد التحديث</button>
-                <button onClick={() => setIsBulkConfirmOpen(false)} className="flex-1 bg-surface-container-high text-on-surface/60 py-4 rounded-2xl font-black">إلغاء</button>
+              <div className="space-y-1.5">
+                <h2 id="bulk-smart-title" className="text-lg font-black text-primary">
+                  تحديث ذكي شامل للوسائل التعليمية
+                </h2>
+                <p className="text-on-surface/70 text-xs font-medium leading-relaxed">
+                  سيقوم النظام بتحسين المسميات والأوصاف العلمية لجميع الوسائل المسجلة في القائمة. هل تود المتابعة؟
+                </p>
+              </div>
+              <div className="flex gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsBulkConfirmOpen(false)}
+                  className="flex-1 bg-surface-container-low text-on-surface/75 py-2.5 rounded-xl text-xs font-bold hover:bg-surface-container transition-colors cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBulkSmartUpdate}
+                  className="flex-1 bg-primary text-on-primary py-2.5 rounded-xl text-xs font-black hover:bg-primary/90 transition-colors cursor-pointer"
+                >
+                  تأكيد التحديث
+                </button>
               </div>
             </motion.div>
           </div>
@@ -1630,30 +2152,64 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
       {/* Review Suggested Update Modal */}
       <AnimatePresence>
         {isReviewModalOpen && suggestedUpdate && (
-          <div className="fixed inset-0 z-[110] flex items-center justify-center p-6">
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 bg-primary/20 backdrop-blur-3xl" />
-            <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} className="relative bg-surface w-full max-w-lg rounded-[40px] shadow-2xl p-10 overflow-hidden">
-              <div className="flex items-center gap-4 mb-8">
-                <div className="p-3 bg-primary/10 rounded-2xl text-primary">
-                  <Sparkles size={24} />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="review-smart-title"
+            className="fixed inset-0 z-[95] flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 bg-black/50 backdrop-blur-xs"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              className="relative bg-surface w-full max-w-lg rounded-2xl border border-outline/15 shadow-2xl p-6 space-y-5"
+            >
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-primary/10 rounded-xl text-primary">
+                  <Sparkles size={20} />
                 </div>
-                <h3 className="text-xl font-black text-primary">اقتراح تحسين البيانات</h3>
+                <h2 id="review-smart-title" className="text-lg font-black text-primary">
+                  اقتراح تحسين بيانات الوسيلة
+                </h2>
               </div>
-              
-              <div className="space-y-6 mb-10">
-                <div className="p-6 bg-surface-container-low rounded-3xl border border-outline/5">
-                  <p className="text-[10px] font-black text-primary/40 uppercase tracking-widest mb-2">الاسم المقترح</p>
-                  <p className="text-xl font-black text-primary">{suggestedUpdate.smartNameAr}</p>
+
+              <div className="space-y-3">
+                <div className="p-4 bg-surface-container-low rounded-xl border border-outline/10">
+                  <p className="text-[11px] font-bold text-primary/65 mb-1">الاسم المقترح</p>
+                  <p className="text-base font-black text-primary">{suggestedUpdate.smartNameAr}</p>
                 </div>
-                <div className="p-6 bg-surface-container-low rounded-3xl border border-outline/5">
-                  <p className="text-[10px] font-black text-primary/40 uppercase tracking-widest mb-2">الوصف المقترح</p>
-                  <p className="text-sm font-bold text-on-surface/70 leading-relaxed">{suggestedUpdate.smartDescriptionAr}</p>
+                <div className="p-4 bg-surface-container-low rounded-xl border border-outline/10">
+                  <p className="text-[11px] font-bold text-primary/65 mb-1">الوصف المقترح</p>
+                  <p className="text-xs font-medium text-on-surface/80 leading-relaxed">
+                    {suggestedUpdate.smartDescriptionAr}
+                  </p>
                 </div>
               </div>
 
-              <div className="flex gap-4">
-                <button onClick={handleApproveUpdate} className="flex-1 bg-primary text-on-primary py-4 rounded-2xl font-black hover:bg-primary/90 transition-all shadow-lg shadow-primary/20">اعتماد التحديث</button>
-                <button onClick={() => { setIsReviewModalOpen(false); setSuggestedUpdate(null); }} className="flex-1 bg-surface-container-high text-on-surface/60 py-4 rounded-2xl font-black">تجاهل</button>
+              <div className="flex gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsReviewModalOpen(false);
+                    setSuggestedUpdate(null);
+                  }}
+                  className="flex-1 bg-surface-container-low text-on-surface/75 py-2.5 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  تجاهل
+                </button>
+                <button
+                  type="button"
+                  onClick={handleApproveUpdate}
+                  className="flex-1 bg-primary text-on-primary py-2.5 rounded-xl text-xs font-black hover:bg-primary/90 cursor-pointer"
+                >
+                  اعتماد التحديث
+                </button>
               </div>
             </motion.div>
           </div>
@@ -1663,25 +2219,46 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
       {/* Progress Overlay */}
       <AnimatePresence>
         {isBulkUpdating && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center">
-            <div className="absolute inset-0 bg-primary/10 backdrop-blur-md" />
-            <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="relative bg-surface p-12 rounded-[40px] shadow-2xl text-center max-w-sm w-full mx-6">
-              <RefreshCw className="w-16 h-16 text-primary mx-auto mb-6 animate-spin" />
-              <h3 className="text-2xl font-black text-primary mb-2">جاري التحديث الذكي</h3>
-              <p className="text-on-surface/40 font-bold mb-8">يرجى الانتظار، جاري معالجة البيانات...</p>
-              <div className="h-4 bg-surface-container-high rounded-full overflow-hidden mb-2">
-                <motion.div 
-                  className="h-full bg-primary"
-                  initial={{ width: 0 }}
-                  animate={{ width: `${(bulkProgress.current / bulkProgress.total) * 100}%` }}
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="تقدم التحديث الذكي"
+            className="fixed inset-0 z-[105] flex items-center justify-center p-4"
+          >
+            <div className="absolute inset-0 bg-black/45 backdrop-blur-xs" />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="relative bg-surface p-8 rounded-2xl border border-outline/15 shadow-2xl text-center max-w-sm w-full space-y-4"
+            >
+              <RefreshCw className="w-10 h-10 text-primary mx-auto animate-spin" />
+              <div>
+                <h2 className="text-lg font-black text-primary">جاري التحديث الذكي</h2>
+                <p className="text-on-surface/65 text-xs font-medium mt-1">
+                  يرجى عدم إغلاق الصفحة حتى اكتمال المعالجة
+                </p>
+              </div>
+              <div className="h-2.5 bg-surface-container-low rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-primary transition-all duration-300"
+                  style={{
+                    width: `${
+                      bulkProgress.total > 0
+                        ? (bulkProgress.current / bulkProgress.total) * 100
+                        : 0
+                    }%`,
+                  }}
                 />
               </div>
-              <p className="text-xs font-black text-primary">{bulkProgress.current} من {bulkProgress.total}</p>
+              <p className="text-xs font-mono tabular-nums font-bold text-primary">
+                {bulkProgress.current} / {bulkProgress.total}
+              </p>
             </motion.div>
           </div>
         )}
       </AnimatePresence>
 
+      {/* QR Scanner Modal */}
       <AnimatePresence>
         {isQRScannerOpen && (
           <QRScanner
@@ -1693,7 +2270,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                 const parsed = JSON.parse(data);
                 if (parsed.id) actualId = parsed.id;
                 else if (parsed.inv) {
-                  const bySerial = equipment.find(e => e.serialNumber === parsed.inv);
+                  const bySerial = equipment.find((item) => item.serialNumber === parsed.inv);
                   if (bySerial) actualId = bySerial.id;
                 }
               } catch {
@@ -1703,157 +2280,184 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                 }
               }
               setSearchTerm(actualId);
-              // Find item and pre-fill AddModal (or just filter list)
-              const item = equipment.find(e => e.id === actualId || e.id === data);
+              const item = equipment.find((eq) => eq.id === actualId || eq.id === data);
               if (item) {
-                setEditingEquipment(item);
-                setNewEquipment({
-                  name: item.name,
-                  type: item.type,
-                  serialNumber: item.serialNumber,
-                  status: item.status,
-                  totalQuantity: item.totalQuantity,
-                  availableQuantity: item.availableQuantity,
-                  brokenQuantity: item.brokenQuantity,
-                  supplier: item.supplier || '',
-                  location: item.location || '',
-                  notes: item.notes || '',
-                  foundationalInventory: item.foundationalInventory || '',
-                  decennialReview: item.decennialReview || ''
-                });
-                setIsAddModalOpen(true);
+                openEditModal(item);
               } else {
-                notifyGlobal('عذراً، لم يتم العثور على الصنف بهذه الشيفرة.', 'warning');
+                notifyGlobal('عذراً، لم يتم العثور على الوسيلة بهذه الشيفرة.', 'warning');
               }
             }}
           />
         )}
       </AnimatePresence>
 
-      {/* Official Algerian General Inventory Registry Modal (سجل الجرد العام الرسمي للمؤسسة) */}
+      {/* Official Algerian General Inventory Registry Modal */}
       <AnimatePresence>
         {isOfficialRegistryModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 md:p-8">
-            <motion.div 
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="official-registry-title"
+            className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-6"
+          >
+            <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsOfficialRegistryModalOpen(false)}
-              className="absolute inset-0 bg-primary/20 backdrop-blur-md"
+              className="absolute inset-0 bg-black/55 backdrop-blur-xs"
             />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 16 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="relative bg-surface w-full max-w-6xl max-h-[92vh] rounded-[36px] shadow-2xl overflow-hidden border border-outline/10 flex flex-col"
+              exit={{ opacity: 0, scale: 0.96, y: 16 }}
+              className="relative bg-surface w-full max-w-6xl max-h-[92vh] rounded-2xl shadow-2xl overflow-hidden border border-outline/15 flex flex-col"
             >
-              {/* Modal Header Bar */}
-              <div className="p-6 bg-surface-container-low border-b border-outline/10 flex justify-between items-center">
+              {/* Modal Header */}
+              <div className="px-5 py-4 bg-surface-container-low border-b border-outline/10 flex flex-wrap justify-between items-center gap-3 shrink-0">
                 <div className="flex items-center gap-3">
-                  <div className="p-3 bg-primary text-white rounded-2xl shadow-md">
-                    <FileText size={22} />
+                  <div className="p-2.5 bg-primary text-on-primary rounded-xl">
+                    <FileText size={18} />
                   </div>
                   <div>
-                    <h3 className="text-xl font-black text-primary font-serif">سجل الجرد العام الرسمي الخاص بالمؤسسة</h3>
-                    <p className="text-xs text-on-surface/50 font-bold">النموذج الوزاري المعتمد وفق التشريع المدرسي الجزائري (8 أعمدة رسمية)</p>
+                    <h2 id="official-registry-title" className="text-base sm:text-lg font-black text-primary">
+                      سجل الوسائل التعليمية — الجرد العام الرسمي
+                    </h2>
+                    <p className="text-xs text-on-surface/60 font-medium">
+                      النموذج الوزاري المعتمد وفق التشريع المدرسي الجزائري (8 أعمدة رسمية)
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button 
-                    onClick={handlePrintList}
-                    className="bg-primary text-white px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 hover:bg-primary-container shadow-md transition-all active:scale-95"
-                  >
-                    <Printer size={15} />
-                    طباعة السجل الرسمي
-                  </button>
-                  <button 
+                  <button
+                    type="button"
                     onClick={handleExportGeneralInventoryXLS}
-                    className="bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 hover:bg-emerald-700 shadow-md transition-all active:scale-95"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold transition-colors cursor-pointer"
                   >
-                    <Download size={15} />
-                    تصدير Excel
+                    <FileSpreadsheet size={14} />
+                    <span>تصدير Excel</span>
                   </button>
-                  <button 
-                    onClick={() => setIsOfficialRegistryModalOpen(false)}
-                    className="p-2.5 hover:bg-surface-container rounded-full text-on-surface/40 hover:text-primary transition-all"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsOfficialRegistryModalOpen(false);
+                      handlePrintList();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary hover:bg-primary/90 text-xs font-bold transition-colors cursor-pointer"
                   >
-                    <X size={20} />
+                    <Printer size={14} />
+                    <span>معاينة وطباعة السجل</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="إغلاق المعاينة الرسمية"
+                    onClick={() => setIsOfficialRegistryModalOpen(false)}
+                    className="p-2 hover:bg-surface-container rounded-xl text-on-surface/60 hover:text-primary transition-colors cursor-pointer"
+                  >
+                    <X size={18} />
                   </button>
                 </div>
               </div>
 
-              {/* Modal Printable Sheet Body */}
-              <div className="p-8 overflow-y-auto flex-1 custom-scrollbar bg-white dark:bg-zinc-950 font-serif">
-                {/* Official Algerian Republic Header */}
-                <div className="border-b-2 border-black/80 pb-6 mb-6">
-                  <div className="flex justify-between items-start text-xs md:text-sm font-black text-zinc-900 dark:text-zinc-100">
+              {/* Printable Sheet Body */}
+              <div className="p-5 sm:p-8 overflow-y-auto flex-1 custom-scrollbar bg-surface">
+                <div className="border-b-2 border-primary pb-5 mb-6">
+                  <div className="flex flex-col md:flex-row justify-between items-center md:items-start gap-3 text-xs font-bold text-on-surface">
                     <div className="text-right space-y-1">
                       <p>وزارة التربية الوطنية</p>
                       <p>مديرية التربية لولاية: {directorate || 'أم البواقي'}</p>
                       <p>{formatSchoolWithCommune(schoolName, commune) || 'المؤسسة التربوية'}</p>
                     </div>
                     <div className="text-center space-y-1">
-                      <p className="font-black text-sm md:text-base">الجمهورية الجزائرية الديمقراطية الشعبية</p>
-                      <p className="text-xs text-zinc-500">نظام رقمنة سجلات المخابر المدرسية</p>
+                      <p className="font-black text-sm text-primary">
+                        الجمهورية الجزائرية الديمقراطية الشعبية
+                      </p>
+                      <p className="text-xs text-on-surface/60">نظام رقمنة سجلات المخابر المدرسية</p>
                     </div>
                     <div className="text-left text-xs space-y-1">
-                      <p>التاريخ: {new Date().toLocaleDateString('ar-DZ')}</p>
-                      <p>عدد الأصناف: {filteredEquipment.length}</p>
+                      <p>
+                        التاريخ:{' '}
+                        <span dir="ltr" className="font-mono tabular-nums">
+                          {new Date().toLocaleDateString('ar-DZ')}
+                        </span>
+                      </p>
+                      <p>
+                        عدد الأصناف:{' '}
+                        <span className="font-mono tabular-nums font-black text-primary">
+                          {filteredEquipment.length}
+                        </span>
+                      </p>
                     </div>
                   </div>
 
-                  <div className="text-center mt-6">
-                    <h2 className="text-xl md:text-2xl font-black text-zinc-900 dark:text-white uppercase tracking-wider underline underline-offset-8">
-                      سجل الجرد العام للمؤسسة
-                    </h2>
+                  <div className="text-center mt-5">
+                    <h3 className="text-lg sm:text-xl font-black text-primary underline underline-offset-8">
+                      سجل الوسائل التعليمية — الجرد العام للمؤسسة
+                    </h3>
                   </div>
                 </div>
 
-                {/* Official 8-Columns Table */}
-                <div className="overflow-x-auto">
-                  <table className="w-full text-center border-collapse border-2 border-zinc-800 text-xs">
+                {/* Official 8-Column Table */}
+                <div className="overflow-x-auto rounded-xl border border-outline/25">
+                  <table className="w-full text-center border-collapse text-xs">
                     <thead>
-                      <tr className="bg-zinc-100 dark:bg-zinc-900 border-b-2 border-zinc-800 font-black text-zinc-900 dark:text-white">
-                        <th className="border border-zinc-800 py-3 px-2 w-14">رقم التسجيل</th>
-                        <th className="border border-zinc-800 py-3 px-2 w-24">تاريخ التكفل بالتسجيل</th>
-                        <th className="border border-zinc-800 py-3 px-3 text-start w-72">تعيين الشيء</th>
-                        <th className="border border-zinc-800 py-3 px-2 w-36">مصدره</th>
-                        <th className="border border-zinc-800 py-3 px-2 w-24">قیمته</th>
-                        <th className="border border-zinc-800 py-3 px-2 w-32">التعيين</th>
-                        <th className="border border-zinc-800 py-3 px-2 w-24">خروجه</th>
-                        <th className="border border-zinc-800 py-3 px-3 text-start">ملاحظات</th>
+                      <tr className="bg-surface-container-low border-b border-outline/25 font-black text-primary">
+                        <th className="border-e border-outline/20 py-3 px-2 w-16">رقم التسجيل</th>
+                        <th className="border-e border-outline/20 py-3 px-2 w-24">
+                          تاريخ التكفل بالتسجيل
+                        </th>
+                        <th className="border-e border-outline/20 py-3 px-3 text-start w-72">
+                          تعيين الشيء
+                        </th>
+                        <th className="border-e border-outline/20 py-3 px-2 w-36">مصدره</th>
+                        <th className="border-e border-outline/20 py-3 px-2 w-24">قیمته</th>
+                        <th className="border-e border-outline/20 py-3 px-2 w-32">التعيين</th>
+                        <th className="border-e border-outline/20 py-3 px-2 w-24">خروجه</th>
+                        <th className="py-3 px-3 text-start">ملاحظات</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-700">
+                    <tbody className="divide-y divide-outline/15">
                       {filteredEquipment.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="py-12 text-center text-zinc-400">لا توجد بيانات مسجلة حالياً</td>
+                          <td colSpan={8} className="py-12 text-center text-on-surface/50 font-bold">
+                            لا توجد بيانات مسجلة حالياً
+                          </td>
                         </tr>
                       ) : (
                         filteredEquipment.map((e, idx) => (
-                          <tr key={e.id} className="border-b border-zinc-300 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900/50">
-                            <td className="border border-zinc-300 dark:border-zinc-800 py-2.5 px-2 font-black text-zinc-900 dark:text-zinc-100">
+                          <tr key={e.id} className="hover:bg-primary/[0.02]">
+                            <td
+                              dir="ltr"
+                              className="border-e border-outline/15 py-2.5 px-2 font-mono tabular-nums font-bold text-primary"
+                            >
                               {e.serialNumber || (idx + 1).toString().padStart(2, '0')}
                             </td>
-                            <td className="border border-zinc-300 dark:border-zinc-800 py-2.5 px-2 text-[11px] font-bold">
+                            <td
+                              dir="ltr"
+                              className="border-e border-outline/15 py-2.5 px-2 font-mono tabular-nums text-[11px] font-semibold"
+                            >
                               {e.registrationDate || e.foundationalInventory || '---'}
                             </td>
-                            <td className="border border-zinc-300 dark:border-zinc-800 py-2.5 px-3 text-start font-bold text-zinc-900 dark:text-white">
-                              {e.smartNameAr || e.name} {e.totalQuantity > 1 ? `(الكمية: ${e.totalQuantity})` : ''}
+                            <td className="border-e border-outline/15 py-2.5 px-3 text-start font-bold text-on-surface">
+                              {e.smartNameAr || e.name}{' '}
+                              {e.totalQuantity > 1 ? `(الكمية: ${e.totalQuantity})` : ''}
                             </td>
-                            <td className="border border-zinc-300 dark:border-zinc-800 py-2.5 px-2 text-[11px]">
+                            <td className="border-e border-outline/15 py-2.5 px-2 text-[11px]">
                               {e.source || e.supplier || '---'}
                             </td>
-                            <td className="border border-zinc-300 dark:border-zinc-800 py-2.5 px-2 font-bold text-[11px]">
+                            <td
+                              dir="ltr"
+                              className="border-e border-outline/15 py-2.5 px-2 font-mono tabular-nums font-bold text-[11px]"
+                            >
                               {e.price || '---'}
                             </td>
-                            <td className="border border-zinc-300 dark:border-zinc-800 py-2.5 px-2 text-[11px]">
+                            <td className="border-e border-outline/15 py-2.5 px-2 text-[11px]">
                               {e.location || 'مخبر العلوم'}
                             </td>
-                            <td className="border border-zinc-300 dark:border-zinc-800 py-2.5 px-2 text-[11px] font-bold text-red-600">
+                            <td className="border-e border-outline/15 py-2.5 px-2 text-[11px] font-bold text-error">
                               {e.exitDate || '---'}
                             </td>
-                            <td className="border border-zinc-300 dark:border-zinc-800 py-2.5 px-3 text-start text-[11px] text-zinc-600 dark:text-zinc-400">
+                            <td className="py-2.5 px-3 text-start text-[11px] text-on-surface/70">
                               {e.notes || '---'}
                             </td>
                           </tr>
@@ -1864,18 +2468,18 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                 </div>
 
                 {/* Official Signatures Footer */}
-                <div className="grid grid-cols-3 gap-6 text-center text-xs md:text-sm font-black pt-12 pb-6 text-zinc-900 dark:text-zinc-100">
-                  <div className="border border-zinc-400 dark:border-zinc-700 rounded-2xl p-4">
-                    <p className="mb-12">المقتصد / مسير المصالح الاقتصادية</p>
-                    <p className="text-[10px] text-zinc-400">الختم والتوقيع</p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center text-xs font-black pt-8 pb-2 text-on-surface">
+                  <div className="border border-outline/25 rounded-xl p-4">
+                    <p className="mb-10">المقتصد / مسير المصالح الاقتصادية</p>
+                    <p className="text-[11px] text-on-surface/50 font-medium">الختم والتوقيع</p>
                   </div>
-                  <div className="border border-zinc-400 dark:border-zinc-700 rounded-2xl p-4">
-                    <p className="mb-12">{resolveActiveLabRank(jobTitle, userProfile?.grade)} / الأستاذ المشرف</p>
-                    <p className="text-[10px] text-zinc-400">الختم والتوقيع</p>
+                  <div className="border border-outline/25 rounded-xl p-4">
+                    <p className="mb-10">{activeOfficerRank} / الأستاذ المشرف</p>
+                    <p className="text-[11px] text-on-surface/50 font-medium">الختم والتوقيع</p>
                   </div>
-                  <div className="border border-zinc-400 dark:border-zinc-700 rounded-2xl p-4">
-                    <p className="mb-12">مدير المؤسسة التربوية</p>
-                    <p className="text-[10px] text-zinc-400">الختم والتوقيع</p>
+                  <div className="border border-outline/25 rounded-xl p-4">
+                    <p className="mb-10">مدير المؤسسة التربوية</p>
+                    <p className="text-[11px] text-on-surface/50 font-medium">الختم والتوقيع</p>
                   </div>
                 </div>
               </div>
@@ -1889,13 +2493,15 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
         <EquipmentStickerModal
           isOpen={isStickerModalOpen}
           onClose={() => setIsStickerModalOpen(false)}
-          equipment={filteredEquipment.filter(item => item.type !== 'glassware')}
-          selectedItem={stickerModalItem && stickerModalItem.type !== 'glassware' ? stickerModalItem : null}
+          equipment={filteredEquipment.filter((item) => item.type !== 'glassware')}
+          selectedItem={
+            stickerModalItem && stickerModalItem.type !== 'glassware' ? stickerModalItem : null
+          }
           selectedIds={selectedIds}
           schoolInfo={{
             schoolName,
             commune,
-            directorate
+            directorate,
           }}
         />
       )}

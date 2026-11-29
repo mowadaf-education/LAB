@@ -39,7 +39,8 @@ import {
   FileDown,
   FileCheck,
   Wallet,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Archive
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Helmet } from 'react-helmet-async';
@@ -47,6 +48,13 @@ import { cn, resolveActiveLabRank } from '../lib/utils';
 import { ROUTES } from '../config/routes';
 import { useUserRole } from '../context/UserRoleContext';
 import { isRouteAllowedForRole } from '../config/permissions';
+import { SavedReport } from '../types/reports';
+import {
+  PeriodicReportRecord,
+  RecentDailyReportCard,
+  summarizeDailyReports,
+  summarizePeriodicReports,
+} from '../utils/reportsArchiveUtils';
 
 import { 
   BarChart, 
@@ -62,14 +70,6 @@ import {
 } from 'recharts';
 
 // ── Types ─────────────────────────────────────────────────────────────
-interface Report {
-  id: string;
-  createdAt?: { seconds: number };
-  date?: string;
-  className?: string;
-  teacherName?: string;
-  observations?: string;
-}
 
 interface ChemicalItem {
   id: string;
@@ -209,6 +209,10 @@ export default function Dashboard() {
   // Counts & Data State
   const [counts, setCounts] = useState({
     reports: 0,
+    dailyReports: 0,
+    dailyReportsThisMonth: 0,
+    signedDailyReports: 0,
+    dailySessionsTotal: 0,
     equipment: 0,
     functionalEquip: 0,
     chemicals: 0,
@@ -221,7 +225,8 @@ export default function Dashboard() {
   });
 
   const [graphData, setGraphData] = useState<GraphDataPoint[]>([]);
-  const [recentReports, setRecentReports] = useState<Report[]>([]);
+  const [recentDailyReports, setRecentDailyReports] = useState<RecentDailyReportCard[]>([]);
+  const [latestPeriodicInfo, setLatestPeriodicInfo] = useState<{ title: string; dateStr: string } | null>(null);
   const [lowStockItems, setLowStockItems] = useState<ChemicalItem[]>([]);
   const [expiringItems, setExpiringItems] = useState<ChemicalItem[]>([]);
   const [brokenItems, setBrokenItems] = useState<EquipmentItem[]>([]);
@@ -262,13 +267,28 @@ export default function Dashboard() {
     }
 
     const unsubReports = onSnapshot(getUserCollection(schoolId, 'reports'), (snap) => {
-      setCounts(prev => ({ ...prev, reports: snap.size }));
-      const reports = snap.docs
-        .map(d => ({ id: d.id, ...d.data() } as Report))
-        .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0))
-        .slice(0, 4);
-      setRecentReports(reports);
-    }, (err) => logger.warn('Dashboard: Failed to load reports', err));
+      const periodicDocs = snap.docs.map(d => ({ id: d.id, ...d.data() } as PeriodicReportRecord));
+      const summary = summarizePeriodicReports(periodicDocs);
+      setCounts(prev => ({ ...prev, reports: summary.totalCount }));
+      setLatestPeriodicInfo(
+        summary.latestTitle
+          ? { title: summary.latestTitle, dateStr: summary.latestDateStr }
+          : null
+      );
+    }, (err) => logger.warn('Dashboard: Failed to load periodic reports', err));
+
+    const unsubDailyReports = onSnapshot(getUserCollection(schoolId, 'daily_reports'), (snap) => {
+      const dailyDocs = snap.docs.map(d => ({ id: d.id, ...d.data() } as SavedReport));
+      const summary = summarizeDailyReports(dailyDocs);
+      setCounts(prev => ({
+        ...prev,
+        dailyReports: summary.totalCount,
+        dailyReportsThisMonth: summary.thisMonthCount,
+        signedDailyReports: summary.signedCount,
+        dailySessionsTotal: summary.totalSessions,
+      }));
+      setRecentDailyReports(summary.recent);
+    }, (err) => logger.warn('Dashboard: Failed to load daily reports', err));
 
     const unsubExps = onSnapshot(getUserCollection(schoolId, 'experiment_logs'), (snap) => {
       setCounts(prev => ({ ...prev, experiments: snap.size }));
@@ -340,6 +360,7 @@ export default function Dashboard() {
 
     return () => {
       unsubReports();
+      unsubDailyReports();
       unsubExps();
       unsubEquip();
       unsubChem();
@@ -737,10 +758,10 @@ export default function Dashboard() {
       },
       { 
         title: 'التقارير الإحصائية والأرشيف', 
-        desc: 'توليد التقارير الإحصائية الشاملة لنشاط المخبر، الجرد السنوي، واستخراج السجلات الرسمية.', 
-        count: `${counts.reports} تقرير`, 
+        desc: 'توليد التقارير الدورية الإحصائية، أرشفة السجلات الرسمية، واستعراض التقارير اليومية.', 
+        count: `${counts.reports} دوري · ${counts.dailyReports} يومي`, 
         icon: BarChart3, 
-        path: ROUTES.REPORTS 
+        path: ROUTES.ARCHIVE 
       },
       { 
         title: 'الإدارة والإعدادات', 
@@ -758,7 +779,7 @@ export default function Dashboard() {
       }] : [])
     ];
     return list.filter(item => item.path === ROUTES.ADMIN ? isOwner : isRouteAllowedForRole(currentRole, item.path));
-  }, [counts.chemicals, counts.equipment, counts.experiments, counts.incidents, counts.reports, glasswareStats.totalTypes, isOwner, currentRole]);
+  }, [counts.chemicals, counts.equipment, counts.experiments, counts.incidents, counts.reports, counts.dailyReports, glasswareStats.totalTypes, isOwner, currentRole]);
 
   // Dynamic quick actions filtered strictly by role (12 balanced actions: 2x6)
   const quickActions = useMemo(() => {
@@ -1093,14 +1114,94 @@ export default function Dashboard() {
             onClick={() => navigate(ROUTES.LAB_EXPERIMENTS)}
           />
 
-          <KPICard
-            title="التقارير اليومية"
-            value={counts.reports}
-            subtitle="محضر رسمي صادر"
-            icon={FileText}
-            badge="سجل رسمي"
-            onClick={() => navigate(ROUTES.DAILY_REPORT)}
-          />
+          <div
+            data-testid="kpi-reports-hub"
+            className="bg-surface-container-lowest p-3.5 sm:p-4 xl:p-5 rounded-2xl border border-outline/15 hover:border-primary/35 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between gap-2.5 xl:gap-3 relative overflow-hidden"
+          >
+            {/* Top row: Icon, title, and direct Create action */}
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="w-8 h-8 xl:w-10 xl:h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  <FileText size={18} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-xs font-extrabold text-primary leading-snug line-clamp-2">
+                    التقارير اليومية والدورية
+                  </h3>
+                  <p className="text-[10px] xl:text-[11px] font-medium text-on-surface/60 truncate">
+                    سجل يومي · أرشيف دوري
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => navigate(ROUTES.DAILY_REPORT)}
+                aria-label="تحرير تقرير يومي جديد"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary text-on-primary hover:bg-primary/90 text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus size={13} />
+                <span>تحرير</span>
+              </button>
+            </div>
+
+            {/* Middle row: Dual accurate counters (daily_reports vs periodic reports) */}
+            <div className="grid grid-cols-2 items-end gap-1.5 sm:gap-2 pt-0.5">
+              <div className="min-w-0">
+                <div className="flex items-baseline gap-1">
+                  <span
+                    data-testid="daily-reports-real-count"
+                    className="text-2xl xl:text-3xl font-black text-primary font-mono tabular-nums tracking-tight leading-none"
+                  >
+                    {counts.dailyReports}
+                  </span>
+                  <span className="text-[10px] xl:text-[11px] font-bold text-on-surface/70">يومي</span>
+                </div>
+                <p className="text-[10px] xl:text-[11px] text-on-surface/65 mt-1.5 font-mono tabular-nums truncate">
+                  {counts.dailyReportsThisMonth} هذا الشهر · {counts.signedDailyReports} مؤشر
+                </p>
+              </div>
+
+              <div className="border-s border-outline/15 ps-2 xl:ps-3 min-w-0">
+                <div className="flex items-baseline gap-1">
+                  <span
+                    data-testid="periodic-reports-real-count"
+                    className="text-xl xl:text-2xl font-black text-on-surface font-mono tabular-nums tracking-tight leading-none"
+                  >
+                    {counts.reports}
+                  </span>
+                  <span className="text-[10px] xl:text-[11px] font-bold text-on-surface/70">دوري</span>
+                </div>
+                <p
+                  className="text-[10px] xl:text-[11px] text-on-surface/65 mt-1.5 truncate"
+                  title={latestPeriodicInfo?.title || 'أرشيف التقارير الدورية'}
+                >
+                  {latestPeriodicInfo?.title ? latestPeriodicInfo.title : 'تقارير إحصائية'}
+                </p>
+              </div>
+            </div>
+
+            {/* Footer action bar: dedicated navigation to Daily Archive & Periodic Archive */}
+            <div className="pt-2.5 border-t border-outline/10 grid grid-cols-1 xl:grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => navigate(`${ROUTES.DAILY_REPORT}?tab=history`)}
+                className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-surface-container-low hover:bg-primary/10 text-on-surface hover:text-primary border border-outline/10 text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <FileCheck size={12} />
+                <span>سجل اليومية</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate(`${ROUTES.ARCHIVE}?tab=periodic`)}
+                className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-surface-container-low hover:bg-primary/10 text-primary border border-outline/10 text-[11px] font-bold transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Archive size={12} />
+                <span>أرشيف الدورية</span>
+              </button>
+            </div>
+          </div>
 
           <KPICard
             title="الطاقم التربوي"
@@ -1346,52 +1447,71 @@ export default function Dashboard() {
       </section>
 
       {/* ── 6. Recent Activity Feed ─────────────────────────────────────── */}
-      {recentReports.length > 0 && (
+      {recentDailyReports.length > 0 && (
         <section aria-label="آخر النشاطات المخبرية" className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs font-bold text-on-surface/60 uppercase tracking-wider">
-              آخر التقارير والنشاطات اليومية الصادرة
+              آخر التقارير اليومية الصادرة ({counts.dailyReports})
             </h2>
-            <button
-              onClick={() => navigate(ROUTES.DAILY_REPORT)}
-              className="text-xs font-bold text-primary hover:underline"
-            >
-              عرض كافة التقارير
-            </button>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => navigate(`${ROUTES.DAILY_REPORT}?tab=history`)}
+                className="text-xs font-bold text-primary hover:underline cursor-pointer"
+              >
+                سجل التقارير اليومية
+              </button>
+              <span className="text-on-surface/30" aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => navigate(`${ROUTES.ARCHIVE}?tab=periodic`)}
+                className="text-xs font-bold text-primary hover:underline cursor-pointer"
+              >
+                أرشيف التقارير الدورية ({counts.reports})
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {recentReports.map((report) => (
-              <div
+            {recentDailyReports.map((report) => (
+              <button
+                type="button"
                 key={report.id}
-                onClick={() => navigate(ROUTES.DAILY_REPORT)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => { if (e.key === 'Enter') navigate(ROUTES.DAILY_REPORT); }}
-                className="p-4 rounded-xl bg-surface-container-lowest border border-outline/10 hover:border-primary/30 transition-all cursor-pointer flex flex-col justify-between group shadow-xs"
+                onClick={() => navigate(`${ROUTES.DAILY_REPORT}?date=${encodeURIComponent(report.date)}`)}
+                className="p-4 rounded-xl bg-surface-container-lowest border border-outline/10 hover:border-primary/30 transition-all cursor-pointer flex flex-col justify-between group shadow-xs text-start"
               >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-primary">
-                      {report.className || 'قسم عام'}
+                <div className="space-y-2 w-full">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-primary truncate">
+                      {report.classSummary}
                     </span>
-                    <span className="text-[11px] font-mono tabular-nums text-on-surface/50">
+                    <span className="text-[11px] font-mono tabular-nums text-on-surface/60 shrink-0">
                       {report.date}
                     </span>
                   </div>
 
+                  <p className="text-[11px] font-bold text-on-surface/55 font-mono tabular-nums">
+                    {report.reportNumber ? `محضر رقم ${report.reportNumber}` : 'تقرير يومي'}
+                    {' · '}
+                    {report.noActivities ? 'بدون أنشطة' : `${report.sessionsCount} حصة`}
+                    {' · '}
+                    <span className={report.isSigned ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}>
+                      {report.isSigned ? 'مؤشر' : 'قيد المراجعة'}
+                    </span>
+                  </p>
+
                   <p className="text-xs text-on-surface/70 line-clamp-2 leading-relaxed">
-                    {report.observations || 'سارت التجارب في ظروف عادية ووفق البروتوكولات المقررة.'}
+                    {report.observationSummary}
                   </p>
                 </div>
 
-                <div className="pt-3 mt-3 border-t border-outline/5 flex items-center justify-between text-xs">
+                <div className="pt-3 mt-3 border-t border-outline/5 flex items-center justify-between text-xs w-full">
                   <span className="text-on-surface/60 truncate font-medium">
-                    {report.teacherName || 'أستاذ المادة'}
+                    {report.teacherSummary}
                   </span>
-                  <ArrowLeft size={14} className="text-primary group-hover:-translate-x-1 transition-transform" />
+                  <ArrowLeft size={14} className="text-primary group-hover:-translate-x-1 transition-transform shrink-0" />
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         </section>

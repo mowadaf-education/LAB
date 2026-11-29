@@ -113,6 +113,7 @@ export default function PrintPreviewModal() {
   );
   const [activeSettingsTab, setActiveSettingsTab] = useState<'layout' | 'style' | 'watermark' | 'header' | 'signatures'>('layout');
   const [viewMode, setViewMode] = useState<'custom' | 'structured'>('custom');
+  const [previewPageSide, setPreviewPageSide] = useState<'front' | 'back'>('front');
   const printContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -163,6 +164,7 @@ export default function PrintPreviewModal() {
       });
       setActiveSettingsTab('layout');
       setViewMode('custom');
+      setPreviewPageSide('front');
       setZoom(typeof window !== 'undefined' && window.innerWidth < 768 ? 60 : 100);
       setShowSettingsDrawer(typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
       setCopiedHtml(false);
@@ -466,6 +468,7 @@ export default function PrintPreviewModal() {
       ...DEFAULT_STOCK_CARD_PRINT_OPTIONS,
       ...(previewData?.defaultStockCardOptions || {})
     });
+    setPreviewPageSide('front');
     setZoom(100);
   };
 
@@ -813,13 +816,53 @@ export default function PrintPreviewModal() {
                   </div>
                 )}
 
+                {/* Duplex Punching Side Switcher (when gutter > 0 on multi-page sheets/registries) */}
+                {gutterMm > 0 && !isStandaloneCardsPreview && (
+                  <div className="mb-3 bg-surface px-3 py-1.5 rounded-2xl shadow-sm border border-outline-variant/30 flex items-center gap-2 text-xs">
+                    <span className="font-bold text-secondary">معاينة هامش التثقيب ({gutterMm}mm):</span>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewPageSide('front')}
+                      className={`px-3 py-1 rounded-xl font-bold transition-all ${
+                        previewPageSide === 'front'
+                          ? 'bg-primary text-white shadow-sm'
+                          : 'text-secondary hover:text-primary hover:bg-surface-container'
+                      }`}
+                    >
+                      وجه الصفحة (يمين)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewPageSide('back')}
+                      className={`px-3 py-1 rounded-xl font-bold transition-all ${
+                        previewPageSide === 'back'
+                          ? 'bg-primary text-white shadow-sm'
+                          : 'text-secondary hover:text-primary hover:bg-surface-container'
+                      }`}
+                    >
+                      الصفحة الخلفية (يسار)
+                    </button>
+                  </div>
+                )}
+
                 {/* Simulated Paper Sheet */}
                 <div
+                  data-testid="print-preview-paper-sheet"
+                  data-gutter-side={gutterMm > 0 && !isStandaloneCardsPreview ? (previewPageSide === 'back' ? 'left' : 'right') : 'none'}
                   style={{
                     width: sheetWidth,
                     minHeight: isStandaloneCardsPreview ? 'auto' : sheetMinHeight,
                     padding: isStandaloneCardsPreview ? 0 : marginPx,
-                    paddingRight: isStandaloneCardsPreview ? 0 : (gutterMm > 0 ? `calc(${marginPx} + ${gutterMm}mm)` : marginPx),
+                    paddingRight: isStandaloneCardsPreview
+                      ? 0
+                      : gutterMm > 0 && previewPageSide === 'front'
+                        ? `calc(${marginPx} + ${gutterMm}mm)`
+                        : marginPx,
+                    paddingLeft: isStandaloneCardsPreview
+                      ? 0
+                      : gutterMm > 0 && previewPageSide === 'back'
+                        ? `calc(${marginPx} + ${gutterMm}mm)`
+                        : marginPx,
                     fontSize: `${11 * fontMultiplier}pt`,
                     lineHeight: lineHeight === 'compact' ? '1.3' : lineHeight === 'relaxed' ? '1.7' : '1.5',
                     fontFamily: fontFamily === 'ManaraDocs' ? "'ManaraDocs', 'ManaraDocsAmatti', 'Cairo', 'Amiri', sans-serif" : `${fontFamily || 'Cairo'}, sans-serif`,
@@ -839,9 +882,12 @@ export default function PrintPreviewModal() {
                   {/* Binding Gutter Visual Guide if enabled (non-card documents; cards apply gutter internally) */}
                   {gutterMm > 0 && !isStandaloneCardsPreview && (
                     <div 
+                      data-testid="preview-gutter-guide"
                       style={{ width: `${gutterMm}mm` }}
-                      className="absolute top-0 right-0 bottom-0 border-l border-dashed border-red-300 bg-red-50/20 pointer-events-none flex flex-col justify-around items-center"
-                      title={`هامش التثقيب والتجليد: ${gutterMm}mm`}
+                      className={`absolute top-0 bottom-0 border-dashed border-red-300 bg-red-50/20 pointer-events-none flex flex-col justify-around items-center ${
+                        previewPageSide === 'back' ? 'left-0 border-r' : 'right-0 border-l'
+                      }`}
+                      title={`هامش التثقيب (${previewPageSide === 'back' ? 'الصفحة الخلفية — اليسار' : 'وجه الصفحة — اليمين'}): ${gutterMm}mm`}
                     >
                       <div className="w-2.5 h-2.5 rounded-full border border-red-400 bg-white opacity-40"></div>
                       <div className="w-2.5 h-2.5 rounded-full border border-red-400 bg-white opacity-40"></div>
@@ -1660,6 +1706,39 @@ export default function PrintPreviewModal() {
                               </button>
                             ))}
                           </div>
+                          {gutterMm > 0 && (
+                            <div className="rounded-lg bg-surface-container/70 border border-outline-variant/20 p-2 space-y-1.5">
+                              <p className="text-[10px] font-bold text-secondary leading-relaxed">
+                                تلقائي في الطباعة على الوجهين: <span className="text-primary">اليمين</span> لوجه الصفحة و<span className="text-primary">اليسار</span> للصفحة الخلفية.
+                              </p>
+                              {!isStandaloneCardsPreview && (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewPageSide('front')}
+                                    className={`py-1 px-2 rounded-md border text-[10px] font-bold transition-all ${
+                                      previewPageSide === 'front'
+                                        ? 'bg-primary text-white border-primary'
+                                        : 'bg-surface text-secondary border-outline-variant/20'
+                                    }`}
+                                  >
+                                    وجه الصفحة (يمين)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewPageSide('back')}
+                                    className={`py-1 px-2 rounded-md border text-[10px] font-bold transition-all ${
+                                      previewPageSide === 'back'
+                                        ? 'bg-primary text-white border-primary'
+                                        : 'bg-surface text-secondary border-outline-variant/20'
+                                    }`}
+                                  >
+                                    الصفحة الخلفية (يسار)
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {/* Copies */}

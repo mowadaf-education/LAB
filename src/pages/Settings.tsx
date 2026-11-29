@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
+import { usePrintSettings } from '../context/PrintSettingsContext';
 import { 
   Settings, 
   User, 
@@ -64,6 +65,7 @@ import {
   resolveActiveAcademicYear,
   resolveActiveFiscalYear,
   resolveActiveLabRank,
+  resolveProfileLabRank,
 } from '../lib/utils';
 import LocationCard, { InstitutionSuggestion } from '../components/LocationCard';
 import { OFFICIAL_GRADES, OFFICIAL_PERSONNEL_CATEGORIES, cleanGradeName, findGradeByCodeOrName, getWorkspaceRoleForGrade } from '../constants/grades';
@@ -73,6 +75,8 @@ export default function SettingsPage() {
     schoolId, 
     schoolLogo, 
     setSchoolLogo, 
+    jobTitle: schoolJobTitle,
+    refreshSchoolData,
     academicYear: contextAcademicYear, 
     academicYearMode: contextAcademicYearMode,
     setAcademicYear: setContextAcademicYear,
@@ -80,7 +84,8 @@ export default function SettingsPage() {
     fiscalYearMode: contextFiscalYearMode,
     setFiscalYear: setContextFiscalYear,
   } = useSchool();
-  const { userProfile, syncUserRoleFromAuth } = useUserRole();
+  const { userProfile, setUserProfile, syncUserRoleFromAuth } = useUserRole();
+  const { settings: printSettings, updateSettings: updatePrintSettings } = usePrintSettings();
   const [academicYearMode, setAcademicYearMode] = useState<'auto' | 'manual'>(contextAcademicYearMode || 'auto');
   const [academicYear, setAcademicYear] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -158,11 +163,31 @@ export default function SettingsPage() {
   }, [schoolLogo]);
 
   // Professional Info State
-  const [jobTitle, setJobTitle] = useState('ملحق بالمخابر');
+  const hasEditedJobTitleRef = useRef(false);
+  const [jobTitle, setJobTitle] = useState(() => {
+    const initial =
+      userProfile?.grade ||
+      schoolJobTitle ||
+      (typeof window !== 'undefined'
+        ? localStorage.getItem('algeria_lab_grade_name') ||
+          localStorage.getItem('algeria_lab_job_title') ||
+          localStorage.getItem('algeria_lab_statutory_grade')
+        : '') ||
+      'ملحق بالمخابر';
+    return cleanGradeName(initial) || 'ملحق بالمخابر';
+  });
   const [grade, setGrade] = useState('');
   const [specialty, setSpecialty] = useState('');
   const [employeeId, setEmployeeId] = useState('1010101010101010');
   const [isEditingEmployeeId, setIsEditingEmployeeId] = useState(false);
+
+  useEffect(() => {
+    if (hasEditedJobTitleRef.current) return;
+    const candidate = cleanGradeName(userProfile?.grade || schoolJobTitle || '');
+    if (candidate) {
+      setJobTitle(candidate);
+    }
+  }, [userProfile?.grade, schoolJobTitle]);
 
   // Time Slots State
   const [timeSlots, setTimeSlots] = useState<string[]>([
@@ -825,10 +850,12 @@ export default function SettingsPage() {
         const docSnap = await getDoc(docRef);
         if (docSnap.exists()) {
           const data = docSnap.data();
-          const resolvedJob = cleanGradeName(data.jobTitle || userProfile?.grade || 'ملحق بالمخابر');
-          setJobTitle(resolvedJob);
-          if (typeof window !== 'undefined') {
-            localStorage.setItem('algeria_lab_job_title', resolvedJob);
+          if (!hasEditedJobTitleRef.current) {
+            const resolvedJob = cleanGradeName(userProfile?.grade || data.jobTitle || schoolJobTitle || 'ملحق بالمخابر');
+            setJobTitle(resolvedJob);
+            if (typeof window !== 'undefined') {
+              localStorage.setItem('algeria_lab_job_title', resolvedJob);
+            }
           }
           setGrade(data.grade || '');
           setSpecialty(data.specialty || '');
@@ -938,6 +965,10 @@ export default function SettingsPage() {
       setFiscalYear(cleanFiscalYear);
       setContextAcademicYear(cleanAcademicYear, academicYearMode);
       setContextFiscalYear(cleanFiscalYear, fiscalYearMode);
+      const resolvedPrintRank = resolveProfileLabRank(
+        [jobTitle, schoolJobTitle],
+        printSettings.signatures.labManagerTitle
+      );
       if (typeof window !== 'undefined') {
         localStorage.setItem('algeria_lab_academic_year', cleanAcademicYear);
         localStorage.setItem('algeria_lab_academic_year_mode', academicYearMode);
@@ -946,9 +977,17 @@ export default function SettingsPage() {
         localStorage.setItem('algeria_lab_school_name', resolvedSchoolName);
         localStorage.setItem('algeria_lab_directorate', dirName);
         if (comName) localStorage.setItem('algeria_lab_commune', comName);
+
+        // Store selected rank & education level in localStorage BEFORE syncing print settings
+        localStorage.setItem('algeria_lab_job_title', jobTitle);
+        localStorage.setItem('algeria_lab_statutory_grade', jobTitle);
+        localStorage.setItem('algeria_lab_grade_name', jobTitle);
+        if (selectedCycle) {
+          localStorage.setItem('algeria_lab_education_level', selectedCycle);
+        }
+
         try {
           const storedPrint = localStorage.getItem('algeria_lab_print_settings');
-          const resolvedPrintRank = resolveActiveLabRank(jobTitle);
           if (storedPrint) {
             const parsed = JSON.parse(storedPrint);
             if (!parsed.institution) parsed.institution = {};
@@ -963,17 +1002,38 @@ export default function SettingsPage() {
           }
         } catch (e) {}
 
-        // Store selected rank & education level in localStorage for immediate sync across document sheets
-        localStorage.setItem('algeria_lab_job_title', jobTitle);
-        localStorage.setItem('algeria_lab_statutory_grade', jobTitle);
-        localStorage.setItem('algeria_lab_grade_name', jobTitle);
-        if (selectedCycle) {
-          localStorage.setItem('algeria_lab_education_level', selectedCycle);
+        if (userProfile) {
+          const officialGrade = findGradeByCodeOrName(jobTitle);
+          setUserProfile({
+            ...userProfile,
+            name: displayName || userProfile.name,
+            grade: jobTitle,
+            gradeCode: officialGrade?.code || userProfile.gradeCode,
+            corps: officialGrade?.corps || userProfile.corps,
+            categoryGroup: officialGrade?.categoryGroup || userProfile.categoryGroup,
+          });
         }
+
+        updatePrintSettings({
+          institution: {
+            ...printSettings.institution,
+            academicYear: cleanAcademicYear,
+            fiscalYear: cleanFiscalYear,
+            school: resolvedSchoolName,
+            directorate: dirName,
+            ...(comName ? { commune: comName } : {}),
+          },
+          signatures: {
+            ...printSettings.signatures,
+            labManagerTitle: resolvedPrintRank,
+          },
+        });
 
         // Broadcast change to all listening components, pages, and tabs
         window.dispatchEvent(new CustomEvent('academic_year_changed', { detail: cleanAcademicYear }));
         window.dispatchEvent(new CustomEvent('fiscal_year_changed', { detail: cleanFiscalYear }));
+        window.dispatchEvent(new Event('school_changed'));
+        window.dispatchEvent(new Event('role_changed'));
         window.dispatchEvent(new Event('storage'));
       }
 
@@ -1009,7 +1069,7 @@ export default function SettingsPage() {
           institutionLogo: customLogoUrl || null,
           'printSettings.institution.academicYear': cleanAcademicYear,
           'printSettings.institution.fiscalYear': cleanFiscalYear,
-          'printSettings.signatures.labManagerTitle': resolveActiveLabRank(jobTitle),
+          'printSettings.signatures.labManagerTitle': resolvedPrintRank,
           updatedAt: new Date().toISOString()
         }, { merge: true });
 
@@ -1031,6 +1091,7 @@ export default function SettingsPage() {
             updatedAt: serverTimestamp()
           }, { merge: true });
           await syncUserRoleFromAuth(auth.currentUser.uid, auth.currentUser.email);
+          await refreshSchoolData();
         } catch (uErr) {
           console.warn('Could not sync users doc in settings:', uErr);
         }
@@ -1448,7 +1509,10 @@ export default function SettingsPage() {
                       <select 
                         className="w-full bg-background border-2 border-transparent rounded-[20px] px-6 py-4 focus:ring-0 focus:border-primary transition-all text-on-surface font-bold appearance-none cursor-pointer"
                         value={cleanGradeName(jobTitle)}
-                        onChange={(e) => setJobTitle(cleanGradeName(e.target.value))}
+                        onChange={(e) => {
+                          hasEditedJobTitleRef.current = true;
+                          setJobTitle(cleanGradeName(e.target.value));
+                        }}
                       >
                         <option value="">اختر الرتبة / الصفة الوظيفية الرسمية...</option>
                         {OFFICIAL_PERSONNEL_CATEGORIES.map((cat) => {
@@ -2522,7 +2586,7 @@ export default function SettingsPage() {
             )}
 
             {activeTab === 'printing' && (
-              <PrintSettingsTab />
+              <PrintSettingsTab profileRank={jobTitle} />
             )}
           </motion.div>
 

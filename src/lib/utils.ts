@@ -61,13 +61,22 @@ const NON_LAB_SYSTEM_TITLES = [
   'مدير ثانوية',
   'مدير مدرسة',
   'الناظر',
-  'أستاذ المادة التعليمية',
-  'أستاذ التعليم',
-  'المقتصد / المسير المالي والمادي',
-  'مفتش التعليم',
-  'مفتش التربية',
-  'مفتش التوجيه',
-  'مفتش التسيير',
+  'ناظر',
+  'أستاذ',
+  'معلم المدرسة',
+  'المقتصد',
+  'مقتصد',
+  'نائب مقتصد',
+  'مساعد المصالح',
+  'المساعد الرئيسي للمصالح',
+  'مستشار',
+  'مساعد التربية',
+  'مشرف التربية',
+  'مشرف رئيسي للتربية',
+  'مشرف رئيس للتربية',
+  'مشرف عام للتربية',
+  'مربي متخصص',
+  'مفتش',
 ];
 
 const DEFAULT_FALLBACK_RANK_VARIANTS = new Set([
@@ -133,27 +142,6 @@ function getStoredSettingsLabRank(): string | null {
     return null;
   }
 
-  const primaryKeys = ['algeria_lab_job_title', 'algeria_lab_statutory_grade'];
-  for (const key of primaryKeys) {
-    try {
-      const stored = stripExtinctionSuffix(localStorage.getItem(key) || '');
-      if (stored && !isGenericLabRolePlaceholder(stored) && !isNonLabStatutoryTitle(stored)) {
-        return formatOfficialRankTitle(stored);
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
-  try {
-    const gradeName = stripExtinctionSuffix(localStorage.getItem('algeria_lab_grade_name') || '');
-    if (isLabCorpsGrade(gradeName)) {
-      return formatOfficialRankTitle(gradeName);
-    }
-  } catch {
-    // Ignore storage errors
-  }
-
   try {
     const savedProfileRaw = localStorage.getItem('current_user_profile');
     if (savedProfileRaw) {
@@ -165,6 +153,27 @@ function getStoredSettingsLabRank(): string | null {
     }
   } catch {
     // Ignore JSON/storage errors
+  }
+
+  try {
+    const gradeName = stripExtinctionSuffix(localStorage.getItem('algeria_lab_grade_name') || '');
+    if (isLabCorpsGrade(gradeName)) {
+      return formatOfficialRankTitle(gradeName);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  const primaryKeys = ['algeria_lab_job_title', 'algeria_lab_statutory_grade'];
+  for (const key of primaryKeys) {
+    try {
+      const stored = stripExtinctionSuffix(localStorage.getItem(key) || '');
+      if (stored && !isGenericLabRolePlaceholder(stored) && !isNonLabStatutoryTitle(stored)) {
+        return formatOfficialRankTitle(stored);
+      }
+    } catch {
+      // Ignore storage errors
+    }
   }
 
   return null;
@@ -274,6 +283,35 @@ export function resolveActiveLabRank(...candidates: Array<string | null | undefi
   }
 
   return DEFAULT_FALLBACK_LAB_RANK;
+}
+
+/**
+ * Resolves the laboratory officer rank from an explicit personal profile rank first,
+ * honoring any valid laboratory corps rank (including 'ملحق رئيس بالمخابر' and
+ * 'ملحق رئيسي بالمخابر') before falling back to resolveActiveLabRank(...fallbacks).
+ */
+export function resolveProfileLabRank(
+  profileRank?: string | null | Array<string | null | undefined>,
+  ...fallbacks: Array<string | null | undefined>
+): string {
+  const candidates = Array.isArray(profileRank) ? profileRank : [profileRank];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const clean = stripExtinctionSuffix(String(candidate));
+    if (!clean || isGenericLabRolePlaceholder(clean) || isNonLabStatutoryTitle(clean)) continue;
+    if (
+      clean.includes('ملحق') ||
+      clean.includes('عون') ||
+      clean.includes('معاون') ||
+      clean.includes('مخبر') ||
+      clean.includes('المخابر')
+    ) {
+      return formatOfficialRankTitle(clean);
+    }
+    return clean;
+  }
+
+  return resolveActiveLabRank(...fallbacks);
 }
 
 /**

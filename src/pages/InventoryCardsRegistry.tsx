@@ -980,6 +980,16 @@ export default function InventoryCardsRegistry() {
                     : 'size: A4 portrait; margin: 6mm;'
                 }
               }
+              ${printScope === 'table' && (globalSettings.layout.gutterMm ?? 0) > 0 ? `
+              @page :left {
+                margin-right: ${8 + (globalSettings.layout.gutterMm ?? 0)}mm;
+                margin-left: 8mm;
+              }
+              @page :right {
+                margin-left: ${8 + (globalSettings.layout.gutterMm ?? 0)}mm;
+                margin-right: 8mm;
+              }
+              ` : ''}
 
               *, *::before, *::after {
                 box-sizing: border-box !important;
@@ -1008,6 +1018,15 @@ export default function InventoryCardsRegistry() {
 
               .no-print, .no-print * {
                 display: none !important;
+              }
+
+              .pcard-front-wrap {
+                padding-right: ${globalSettings.layout.gutterMm ?? 0}mm;
+                padding-left: 0;
+              }
+              .pcard-back-wrap {
+                padding-left: ${globalSettings.layout.gutterMm ?? 0}mm;
+                padding-right: 0;
               }
 
               /* A4 Full Card Styling */
@@ -1221,7 +1240,7 @@ export default function InventoryCardsRegistry() {
                 <React.Fragment key={item.id}>
                   {/* --- RECTO (الوجه الأمامي) --- */}
                   {(printSides === 'both' || printSides === 'front') && (
-                    <div className={paperFormat === 'A5' ? 'pcard-a5' : 'pcard-a4'}>
+                    <div className={`${paperFormat === 'A5' ? 'pcard-a5' : 'pcard-a4'} pcard-front-wrap`}>
                       <div className="flex flex-col h-full justify-between gap-1.5">
                         {includeOfficialHeader && (
                           <div className="border-b-2 border-[#2b3d22] pb-1 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-[6.8pt] font-bold">
@@ -1366,7 +1385,7 @@ export default function InventoryCardsRegistry() {
 
                   {/* --- VERSO (الظهر الخلفي) --- */}
                   {(printSides === 'both' || printSides === 'back') && (
-                    <div className={paperFormat === 'A5' ? 'pcard-a5' : 'pcard-a4'}>
+                    <div className={`${paperFormat === 'A5' ? 'pcard-a5' : 'pcard-a4'} pcard-back-wrap`}>
                       <div className="flex flex-col h-full justify-between gap-1.5">
                         <div className="border border-black bg-[#f4f6f2] px-2.5 py-1 flex items-center justify-between">
                           <div className="text-[9.5pt] font-black">
@@ -1519,20 +1538,6 @@ export default function InventoryCardsRegistry() {
           </div>
         </header>
 
-        {/* Regulatory Note: Glassware uses Stock Cards instead of Inventory Cards */}
-        <div className="mb-6 no-print rounded-2xl border border-sky-200 dark:border-sky-800/50 bg-sky-50/70 dark:bg-sky-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs sm:text-sm font-bold text-sky-950 dark:text-sky-100">
-            تنبيه تنظيمي: الزجاجيات المخبرية لا تخضع لبطاقات الجرد الدائم (تم استبعادها تلقائياً من هذا السجل)، ولديها بطاقات مخزون خاصة مثل المواد الكيميائية.
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate(ROUTES.GLASSWARE_STORE)}
-            className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-black hover:bg-primary/90 transition-colors cursor-pointer"
-          >
-            فتح مخزن الزجاجيات وبطاقات المخزون
-          </button>
-        </div>
-
         {/* Grouped Action Toolbar + Search & Filters */}
         <div ref={toolbarMenusRef} className="space-y-3 mb-6 no-print">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1640,8 +1645,8 @@ export default function InventoryCardsRegistry() {
                       >
                         <FileText size={15} className="shrink-0" />
                         <div>
-                          <div>بطاقة الوسائل التعليمية (عربي/فرنسي)</div>
-                          <div className="text-[10px] font-medium text-on-surface/55">نموذج Recto/Verso ثنائي اللغة</div>
+                          <div>طباعة بطاقات الجرد الرسمية</div>
+                          <div className="text-[10px] font-medium text-on-surface/55">معاينة وإعدادات نموذج 2.6.2</div>
                         </div>
                       </button>
                       <button
@@ -1801,10 +1806,10 @@ export default function InventoryCardsRegistry() {
                 type="button"
                 onClick={() => navigate(ROUTES.EQUIPMENT)}
                 className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container text-on-surface/75 hover:text-primary border border-outline/15 font-bold text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                title="الانتقال إلى سجل العتاد الشامل لإدارة التجهيزات والصيانة"
+                title="الانتقال إلى سجل الوسائل التعليمية الشامل لإدارة التجهيزات والصيانة"
               >
                 <ExternalLink size={14} />
-                <span>سجل العتاد</span>
+                <span>سجل الوسائل التعليمية</span>
               </button>
             </div>
           </div>

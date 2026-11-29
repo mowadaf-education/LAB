@@ -26,6 +26,8 @@ import {
   Minus,
   CheckSquare,
   ArrowRightLeft,
+  LayoutGrid,
+  List,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { Link } from 'react-router-dom';
@@ -128,6 +130,7 @@ export default function GlasswareStore() {
   const [filterStatus, setFilterStatus] = useState<string>('');
   const [catalogCategory, setCatalogCategory] = useState<GlasswareCategoryId | 'all'>('all');
   const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogViewMode, setCatalogViewMode] = useState<'grid' | 'list'>('grid');
   const [selectedCapacities, setSelectedCapacities] = useState<Record<string, string>>({});
 
   // UI feedback & modals
@@ -190,6 +193,15 @@ export default function GlasswareStore() {
     });
   }, [items, searchTerm, filterType, filterStatus]);
 
+  // Category counts for catalog tabs
+  const catalogCategoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: GLASSWARE_CATALOG.length };
+    for (const tpl of GLASSWARE_CATALOG) {
+      counts[tpl.category] = (counts[tpl.category] || 0) + 1;
+    }
+    return counts;
+  }, []);
+
   // Filtered catalog items
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
@@ -200,7 +212,10 @@ export default function GlasswareStore() {
         tpl.nameAr.toLowerCase().includes(q) ||
         tpl.designationFr.toLowerCase().includes(q) ||
         tpl.type.toLowerCase().includes(q) ||
-        tpl.primaryUses.toLowerCase().includes(q);
+        tpl.material.toLowerCase().includes(q) ||
+        tpl.primaryUses.toLowerCase().includes(q) ||
+        tpl.capacities.some(c => c.toLowerCase().includes(q)) ||
+        tpl.keywords.some(k => k.toLowerCase().includes(q));
       return matchesCategory && matchesQuery;
     });
   }, [catalogCategory, catalogSearch]);
@@ -1401,144 +1416,337 @@ export default function GlasswareStore() {
       {/* TAB 2: ILLUSTRATED PROFESSIONAL CATALOG */}
       {activeTab === 'catalog' && (
         <section className="space-y-6">
-          {/* Category Filters & Search */}
-          <div className="flex flex-col md:flex-row justify-between items-stretch md:items-center gap-4 bg-surface-container-lowest border border-outline/10 rounded-2xl p-4">
-            <div className="flex flex-wrap gap-2">
-              {GLASSWARE_CATEGORIES.map(cat => (
-                <button
-                  key={cat.id}
-                  onClick={() => setCatalogCategory(cat.id)}
-                  className={cn(
-                    'px-3.5 py-2 rounded-xl text-xs font-bold transition-colors',
-                    catalogCategory === cat.id
-                      ? 'bg-primary text-on-primary'
-                      : 'bg-surface-container-low text-secondary hover:text-primary'
-                  )}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="relative w-full md:w-72">
-              <Search
-                size={16}
-                className="absolute start-3.5 top-1/2 -translate-y-1/2 text-secondary/50"
-              />
-              <input
-                type="text"
-                value={catalogSearch}
-                onChange={e => setCatalogSearch(e.target.value)}
-                placeholder="ابحث في النماذج المصورة..."
-                className="w-full bg-surface border border-outline/15 rounded-xl ps-9 pe-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
-              />
-            </div>
-          </div>
-
-          {/* Catalog Cards Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredCatalog.map(tpl => {
-              const chosenCapacity = selectedCapacities[tpl.id] || tpl.defaultCapacity;
-              const alreadyCount = items.filter(i =>
-                (i.nameAr || '').includes(tpl.nameAr)
-              ).length;
-
-              return (
-                <article
-                  key={tpl.id}
-                  className="bg-surface-container-lowest border border-outline/10 rounded-3xl overflow-hidden flex flex-col justify-between transition-colors hover:border-primary/30"
-                >
-                  <div>
-                    {/* 4:3 Studio Photo */}
-                    <div className="relative aspect-[4/3] bg-slate-100 dark:bg-slate-900 overflow-hidden border-b border-outline/10">
-                      <GlasswareThumb
-                        src={tpl.image}
-                        alt={tpl.nameAr}
-                        className="w-full h-full transition-transform duration-500 hover:scale-105"
-                      />
-                      <div className="absolute top-3 start-3 bg-slate-950/75 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg backdrop-blur-xs">
-                        {tpl.categoryAr}
-                      </div>
-                      {alreadyCount > 0 && (
-                        <div className="absolute top-3 end-3 bg-emerald-600/90 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg flex items-center gap-1">
-                          <Check size={12} />
-                          <span>بالمخزن ({alreadyCount})</span>
-                        </div>
+          {/* Category Filters, Search & View Mode Switcher */}
+          <div className="bg-surface-container-lowest border border-outline/10 rounded-2xl p-4 space-y-3.5">
+            <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3">
+              <div className="flex flex-wrap gap-1.5">
+                {GLASSWARE_CATEGORIES.map(cat => {
+                  const count = catalogCategoryCounts[cat.id] || 0;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setCatalogCategory(cat.id)}
+                      className={cn(
+                        'px-3 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 tabular-nums',
+                        catalogCategory === cat.id
+                          ? 'bg-primary text-on-primary'
+                          : 'bg-surface-container-low text-secondary hover:text-primary'
                       )}
-                    </div>
+                    >
+                      {cat.label} ({count})
+                    </button>
+                  );
+                })}
+              </div>
 
-                    {/* Body */}
-                    <div className="p-5 space-y-3">
-                      <div className="space-y-1">
-                        <h3 className="text-lg font-black text-primary leading-snug">
-                          {tpl.nameAr}
-                        </h3>
-                        <p className="text-xs font-mono text-secondary/75 text-left" dir="ltr">
-                          {tpl.designationFr}
-                        </p>
-                        {/* Clean Zero-Pill Metadata Line */}
-                        <p className="text-xs font-medium text-secondary/65 pt-0.5">
-                          {tpl.material} · السعة القياسية: {chosenCapacity}
-                        </p>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="relative flex-1 lg:w-72">
+                  <Search
+                    size={16}
+                    className="absolute start-3.5 top-1/2 -translate-y-1/2 text-secondary/50 pointer-events-none"
+                  />
+                  <input
+                    type="text"
+                    value={catalogSearch}
+                    onChange={e => setCatalogSearch(e.target.value)}
+                    placeholder="ابحث بالاسم، الفرنسي، السعة، أو المادة..."
+                    className="w-full bg-surface border border-outline/15 rounded-xl ps-9 pe-8 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                  />
+                  {catalogSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setCatalogSearch('')}
+                      aria-label="مسح البحث"
+                      className="absolute end-2.5 top-1/2 -translate-y-1/2 text-secondary/60 hover:text-primary"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+
+                {/* Grid / Full-List View Toggle */}
+                <div className="inline-flex p-1 rounded-xl bg-surface-container-low border border-outline/10 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setCatalogViewMode('grid')}
+                    className={cn(
+                      'px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0',
+                      catalogViewMode === 'grid'
+                        ? 'bg-primary text-on-primary'
+                        : 'text-secondary hover:text-primary'
+                    )}
+                  >
+                    <LayoutGrid size={14} />
+                    <span>شبكة مصورة</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogViewMode('list')}
+                    className={cn(
+                      'px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0',
+                      catalogViewMode === 'list'
+                        ? 'bg-primary text-on-primary'
+                        : 'text-secondary hover:text-primary'
+                    )}
+                  >
+                    <List size={14} />
+                    <span>القائمة الكاملة</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-2.5 border-t border-outline/10 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-secondary/75">
+              <span className="tabular-nums">
+                عرض {filteredCatalog.length} من أصل {GLASSWARE_CATALOG.length} نموذجاً مخبرياً معتمداً ·{' '}
+                {GLASSWARE_QUICK_FILL_LIST.length} قياساً وسعةً متوفرة
+              </span>
+              <button
+                type="button"
+                onClick={handleSeedCatalog}
+                disabled={isBusy}
+                className="px-3.5 py-1.5 rounded-lg border border-primary/20 bg-primary/10 text-primary hover:bg-primary hover:text-on-primary text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                <Sparkles size={13} />
+                <span>إضافة جميع النماذج الناقصة للمخزن</span>
+              </button>
+            </div>
+          </div>
+
+          {filteredCatalog.length === 0 ? (
+            <div className="bg-surface-container-lowest border border-outline/10 rounded-2xl p-12 text-center space-y-3">
+              <Beaker size={36} className="mx-auto text-secondary/40" />
+              <p className="text-sm font-bold text-primary">
+                لا توجد نماذج مطابقة لعبارة البحث الحالية
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setCatalogCategory('all');
+                  setCatalogSearch('');
+                }}
+                className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold"
+              >
+                عرض جميع النماذج ({GLASSWARE_CATALOG.length})
+              </button>
+            </div>
+          ) : catalogViewMode === 'grid' ? (
+            /* Catalog Cards Grid */
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredCatalog.map(tpl => {
+                const chosenCapacity = selectedCapacities[tpl.id] || tpl.defaultCapacity;
+                const alreadyCount = items.filter(i =>
+                  (i.nameAr || '').includes(tpl.nameAr)
+                ).length;
+
+                return (
+                  <article
+                    key={tpl.id}
+                    className="bg-surface-container-lowest border border-outline/10 rounded-2xl overflow-hidden flex flex-col justify-between transition-colors hover:border-primary/30"
+                  >
+                    <div>
+                      {/* 4:3 Studio Photo */}
+                      <div className="relative aspect-[4/3] bg-slate-100 dark:bg-slate-900 overflow-hidden border-b border-outline/10">
+                        <GlasswareThumb
+                          src={tpl.image}
+                          alt={tpl.nameAr}
+                          className="w-full h-full transition-transform duration-300 hover:scale-105"
+                        />
                       </div>
 
-                      <p className="text-xs text-secondary/85 leading-relaxed line-clamp-2">
-                        {tpl.primaryUses}
-                      </p>
+                      {/* Body */}
+                      <div className="p-5 space-y-3">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-secondary/75">
+                            <span className="truncate">{tpl.categoryAr}</span>
+                            {alreadyCount > 0 && (
+                              <span className="text-emerald-700 dark:text-emerald-300 flex items-center gap-1 whitespace-nowrap shrink-0 tabular-nums">
+                                <Check size={12} />
+                                بالمخزن ({alreadyCount})
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-lg font-black text-primary leading-snug">
+                            {tpl.nameAr}
+                          </h3>
+                          <p className="text-xs font-mono text-secondary/75 text-left" dir="ltr">
+                            {tpl.designationFr}
+                          </p>
+                          <p className="text-xs font-medium text-secondary/70 pt-0.5 tabular-nums">
+                            {tpl.material} · السعة القياسية: {chosenCapacity}
+                          </p>
+                        </div>
 
-                      {/* Capacities selector */}
-                      <div className="space-y-1.5 pt-1">
-                        <label className="block text-[11px] font-bold text-secondary/70">
-                          اختر السعة / القياس للإضافة:
-                        </label>
-                        <div className="flex flex-wrap gap-1.5">
-                          {tpl.capacities.map(cap => (
-                            <button
-                              key={cap}
-                              type="button"
-                              onClick={() =>
-                                setSelectedCapacities(prev => ({ ...prev, [tpl.id]: cap }))
-                              }
-                              className={cn(
-                                'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors',
-                                chosenCapacity === cap
-                                  ? 'bg-primary text-on-primary border-primary'
-                                  : 'bg-surface border-outline/15 text-secondary hover:border-primary/40'
-                              )}
-                            >
-                              {cap}
-                            </button>
-                          ))}
+                        <p className="text-xs text-secondary/85 leading-relaxed line-clamp-2">
+                          {tpl.primaryUses}
+                        </p>
+
+                        {/* Capacities selector */}
+                        <div className="space-y-1.5 pt-1">
+                          <label className="block text-[11px] font-bold text-secondary/70">
+                            اختر السعة / القياس للإضافة:
+                          </label>
+                          <div className="flex flex-wrap gap-1.5">
+                            {tpl.capacities.map(cap => (
+                              <button
+                                key={cap}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedCapacities(prev => ({ ...prev, [tpl.id]: cap }))
+                                }
+                                className={cn(
+                                  'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors tabular-nums',
+                                  chosenCapacity === cap
+                                    ? 'bg-primary text-on-primary border-primary'
+                                    : 'bg-surface border-outline/15 text-secondary hover:border-primary/40'
+                                )}
+                              >
+                                {cap}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Card Footer */}
-                  <div className="px-5 py-3.5 bg-surface-container-low/40 border-t border-outline/10 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPreviewTemplate({ template: tpl })}
-                      className="px-3.5 py-2 rounded-xl border border-outline/15 bg-surface text-primary hover:bg-surface-container-low text-xs font-bold flex items-center gap-1.5 transition-colors"
-                    >
-                      <Eye size={14} />
-                      <span>المواصفات الكاملة</span>
-                    </button>
+                    {/* Card Footer */}
+                    <div className="px-5 py-3.5 bg-surface-container-low/40 border-t border-outline/10 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewTemplate({ template: tpl })}
+                        className="px-3.5 py-2 rounded-xl border border-outline/15 bg-surface text-primary hover:bg-surface-container-low text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <Eye size={14} />
+                        <span>المواصفات الكاملة</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => handleAddCatalogTemplateToStock(tpl)}
-                      disabled={isBusy}
-                      className="px-4 py-2 rounded-xl bg-primary text-on-primary hover:bg-primary/90 text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50"
-                    >
-                      <Plus size={14} />
-                      <span>إضافة للمخزن</span>
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAddCatalogTemplateToStock(tpl)}
+                        disabled={isBusy}
+                        className="px-4 py-2 rounded-xl bg-primary text-on-primary hover:bg-primary/90 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                      >
+                        <Plus size={14} />
+                        <span>إضافة للمخزن</span>
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            /* Full-Stack Illustrated Specification List */
+            <div className="bg-surface-container-lowest border border-outline/10 rounded-2xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-right border-collapse">
+                  <thead>
+                    <tr className="bg-surface-container-low/70 border-b border-outline/10 text-[11px] font-black text-secondary">
+                      <th className="py-3 px-4 w-12 text-center">#</th>
+                      <th className="py-3 px-3 w-20">الصورة</th>
+                      <th className="py-3 px-4">النموذج والتسمية العلمية</th>
+                      <th className="py-3 px-4">الفئة والمادة</th>
+                      <th className="py-3 px-4">السعة / القياس</th>
+                      <th className="py-3 px-4">الدقة والتحمل</th>
+                      <th className="py-3 px-4 text-center">إجراءات</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-outline/10 text-xs">
+                    {filteredCatalog.map((tpl, idx) => {
+                      const chosenCapacity = selectedCapacities[tpl.id] || tpl.defaultCapacity;
+                      const alreadyCount = items.filter(i =>
+                        (i.nameAr || '').includes(tpl.nameAr)
+                      ).length;
+
+                      return (
+                        <tr
+                          key={tpl.id}
+                          className="hover:bg-surface-container-low/40 transition-colors"
+                        >
+                          <td className="py-3 px-4 text-center font-mono font-bold text-secondary/70 tabular-nums">
+                            {idx + 1}
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="w-16 h-12 rounded-lg overflow-hidden border border-outline/10 bg-slate-100 dark:bg-slate-900">
+                              <GlasswareThumb
+                                src={tpl.image}
+                                alt={tpl.nameAr}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 max-w-xs">
+                            <div className="font-black text-primary leading-snug">
+                              {tpl.nameAr}
+                            </div>
+                            <div className="text-[11px] font-mono text-secondary/75 mt-0.5 truncate" dir="ltr">
+                              {tpl.designationFr}
+                            </div>
+                            {alreadyCount > 0 && (
+                              <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1 mt-1 tabular-nums">
+                                <Check size={11} />
+                                <span>متوفر بالمخزن ({alreadyCount})</span>
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 max-w-[210px]">
+                            <div className="font-bold text-primary/90">{tpl.categoryAr}</div>
+                            <div className="text-[11px] text-secondary/75 mt-0.5">
+                              {tpl.material}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <select
+                              value={chosenCapacity}
+                              onChange={e =>
+                                setSelectedCapacities(prev => ({
+                                  ...prev,
+                                  [tpl.id]: e.target.value,
+                                }))
+                              }
+                              aria-label={`اختر سعة ${tpl.nameAr}`}
+                              className="bg-surface border border-outline/15 rounded-lg px-2.5 py-1.5 text-xs font-bold text-primary tabular-nums"
+                            >
+                              {tpl.capacities.map(cap => (
+                                <option key={cap} value={cap}>
+                                  {cap}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-3 px-4 max-w-[230px] text-[11px] text-secondary/80 leading-relaxed">
+                            <div className="font-bold text-primary/80">{tpl.precisionClass}</div>
+                            <div className="truncate">{tpl.thermalResistance}</div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewTemplate({ template: tpl })}
+                                className="px-2.5 py-1.5 rounded-lg border border-outline/15 bg-surface text-primary hover:bg-surface-container-low text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
+                              >
+                                <Eye size={13} />
+                                <span>المواصفات</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleAddCatalogTemplateToStock(tpl)}
+                                disabled={isBusy}
+                                className="px-3 py-1.5 rounded-lg bg-primary text-on-primary hover:bg-primary/90 text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 disabled:opacity-50"
+                              >
+                                <Plus size={13} />
+                                <span>إضافة</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </section>
       )}
 

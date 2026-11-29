@@ -124,7 +124,9 @@ test('generateInventoryCardsHtml renders blank bilingual_didactic template with 
 
   assert.ok(blankHtml.includes('class="bd-dotted-line"'));
   assert.ok(blankHtml.includes('border-bottom: 1px solid #4b5563'));
-  assert.ok(blankHtml.includes('الختم الرسمي / Cachet'));
+  assert.ok(blankHtml.includes("Cachet de l'établissement"));
+  assert.equal(blankHtml.includes('الختم الرسمي / Cachet'), false);
+  assert.equal(blankHtml.includes('border-radius:50%'), false);
   const blankFinanceTbody = blankHtml.match(/class="bd-finance-wrap"[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/)?.[1] || '';
   assert.equal((blankFinanceTbody.match(/<tr><td>&nbsp;<\/td><td>&nbsp;<\/td><td>&nbsp;<\/td><td>&nbsp;<\/td><td>&nbsp;<\/td><td>&nbsp;<\/td><\/tr>/g) || []).length, 5);
 
@@ -254,8 +256,10 @@ test('QR code sits on the left of top header, identification table has vertical 
   assert.ok(html.includes('border-right: 1.5px solid #000000'));
   assert.ok(html.includes('<svg'));
 
-  // Cachet box stays clean for institutional stamp (no QR inside Cachet)
-  assert.ok(html.includes('الختم الرسمي / Cachet'));
+  // Cachet box stays completely empty for institutional stamp (no QR, dashed circle, or inner label)
+  assert.ok(html.includes("Cachet de l'établissement"));
+  assert.equal(html.includes('الختم الرسمي / Cachet'), false);
+  assert.equal(html.includes('border-radius:50%'), false);
 
   // Identification strip uses explicit table borders for vertical divider between رقم الجرد and ختم المؤسسة
   assert.equal(html.includes('bd-id-grid'), false);
@@ -359,9 +363,13 @@ test('generateInventoryCardsHtml applies extended layout, typography, gutter, wa
   assert.ok(html.includes('fonts.googleapis.com'));
   // Landscape orientation override on A5 -> A5 landscape
   assert.ok(html.includes('size: A5 landscape;'));
-  // Binding gutter padding right (screen: calc(4mm + 12mm), print: 0 12mm 0 0)
+  // Binding gutter: front (Recto) on RIGHT, back (Verso) mirrored on LEFT
+  assert.ok(html.includes('card-page-front'));
+  assert.ok(html.includes('card-page-back'));
   assert.ok(html.includes('calc(4mm + 12mm)'));
   assert.ok(html.includes('padding: 0 12mm 0 0;'));
+  assert.ok(html.includes('padding: 0 0 0 12mm;'));
+  assert.ok(html.includes('padding: 0 0 0 12mm !important;'));
   // Scale 120% -> baseFontPt (7) * 1.2 = 8.40pt
   assert.ok(html.includes('font-size: 8.40pt;'));
   // Relaxed line height
@@ -417,20 +425,29 @@ test('table registry renders dynamic signatures, striped rows, compact rows, and
   assert.ok(tableHtml.includes('مفتش التربية الوطنية'));
   assert.ok(tableHtml.includes('stamp-reserve-oval'));
   assert.ok(tableHtml.includes('جدول مصادق عليه'));
+  // Duplex table @page margins (RTL :left = front page right gutter, :right = back page left gutter)
+  assert.ok(tableHtml.includes('@page :left'));
+  assert.ok(tableHtml.includes('margin-right: calc(8mm + 8mm);'));
+  assert.ok(tableHtml.includes('@page :right'));
+  assert.ok(tableHtml.includes('margin-left: calc(8mm + 8mm);'));
 });
 
-test('A4_DUAL uses flex sizing for equal half-page cards without overflow', () => {
+test('A4_DUAL uses flex sizing for equal half-page cards and mirrors duplex gutter between front and back sheets', () => {
   const dualHtml = generateInventoryCardsHtml({
     items: [SAMPLE_ITEM, { ...SAMPLE_ITEM, id: 'eq-2', serialNumber: '2025/099' }],
     paperFormat: 'A4_DUAL',
     printSides: 'both',
     printScope: 'all',
+    gutterMm: 10,
     standaloneToolbar: true,
     ...SCHOOL_INFO,
   });
 
   assert.ok(dualHtml.includes('flex: 1 1 0;'));
-  assert.ok(dualHtml.includes('class="dual-page-wrapper"'));
+  assert.ok(dualHtml.includes('class="dual-page-wrapper dual-page-front"'));
+  assert.ok(dualHtml.includes('class="dual-page-wrapper dual-page-back"'));
+  assert.ok(dualHtml.includes('padding: 0 10mm 0 0;'));
+  assert.ok(dualHtml.includes('padding: 0 0 0 10mm;'));
   assert.ok(dualHtml.includes('class="has-standalone-toolbar"') || dualHtml.includes('has-standalone-toolbar'));
 });
 

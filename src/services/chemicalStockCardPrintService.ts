@@ -872,6 +872,8 @@ export function buildChemicalStockCardsHtml(
           .pcard.back {
             border-style: ${borderStyleVal === 'double_official' ? 'double' : 'dashed'};
             margin-bottom: 18px;
+            padding-right: ${cardPadMm}mm;
+            padding-left: ${cardPadMm + gutterMm}mm;
           }
 
           .pcard-watermark {
@@ -903,6 +905,10 @@ export function buildChemicalStockCardsHtml(
             padding: ${Math.max(1.8, cardPadMm * 0.45)}mm ${cardPadMm}mm ${Math.max(1.5, cardPadMm * 0.38)}mm ${cardPadMm}mm;
             padding-right: ${cardPadMm + gutterMm}mm;
             border-bottom: 2px solid var(--primary);
+          }
+          .pcard.back .ph-container {
+            margin: -${cardPadMm}mm -${cardPadMm}mm 1.5mm -${cardPadMm + gutterMm}mm;
+            padding: ${Math.max(1.8, cardPadMm * 0.45)}mm ${cardPadMm}mm ${Math.max(1.5, cardPadMm * 0.38)}mm ${cardPadMm + gutterMm}mm;
           }
           .ph-container.header-modern {
             background: #ffffff;
@@ -1389,7 +1395,11 @@ export function buildChemicalStockCardsHtml(
               -webkit-print-color-adjust: exact !important;
               print-color-adjust: exact !important;
             }
-            .pcard.back { border-style: ${borderStyleVal === 'double_official' ? 'double' : 'dashed'} !important; }
+            .pcard.back {
+              border-style: ${borderStyleVal === 'double_official' ? 'double' : 'dashed'} !important;
+              padding-right: ${cardPadMm}mm !important;
+              padding-left: ${cardPadMm + gutterMm}mm !important;
+            }
             .pcard:last-child { page-break-after: avoid !important; }
             .ph-container {
               margin: -${cardPadMm}mm -${cardPadMm + gutterMm}mm 2.5mm -${cardPadMm}mm;
@@ -1397,6 +1407,10 @@ export function buildChemicalStockCardsHtml(
               padding-right: ${cardPadMm + gutterMm}mm;
               -webkit-print-color-adjust: exact;
               print-color-adjust: exact;
+            }
+            .pcard.back .ph-container {
+              margin: -${cardPadMm}mm -${cardPadMm}mm 2.5mm -${cardPadMm + gutterMm}mm;
+              padding: ${Math.max(2.5, cardPadMm * 0.65)}mm ${cardPadMm}mm ${Math.max(2, cardPadMm * 0.5)}mm ${cardPadMm + gutterMm}mm;
             }
             .ic-tbl th { background: ${palette.thBg} !important; color: var(--primary-dark) !important; border: ${tableGridBorder} !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .ic-tbl td { border: ${tableGridBorder} !important; }

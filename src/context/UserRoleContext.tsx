@@ -358,6 +358,22 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
+    const resolvedGradeName = cleanGradeName(officialGrade?.name || input.gradeName || '');
+    if (resolvedRole === 'lab_manager' && resolvedGradeName) {
+      try {
+        await setDoc(
+          doc(db, 'settings', uid),
+          {
+            jobTitle: resolvedGradeName,
+            updatedAt: new Date().toISOString()
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        console.warn('Could not sync jobTitle to settings doc:', err);
+      }
+    }
+
     if (typeof window !== 'undefined') {
       localStorage.setItem('algeria_lab_school_id', assignedSchoolId);
       localStorage.setItem('algeria_lab_school_name', input.institution);
@@ -365,6 +381,10 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem('algeria_lab_commune', input.commune);
       localStorage.setItem('algeria_lab_grade_code', officialGrade?.code || input.gradeCode);
       localStorage.setItem('algeria_lab_grade_name', officialGrade?.name || input.gradeName);
+      if (resolvedRole === 'lab_manager' && resolvedGradeName) {
+        localStorage.setItem('algeria_lab_job_title', resolvedGradeName);
+        localStorage.setItem('algeria_lab_statutory_grade', resolvedGradeName);
+      }
       localStorage.setItem('algeria_lab_corps', officialGrade?.corps || input.corps);
       localStorage.setItem('algeria_lab_category', officialGrade?.categoryGroup || input.categoryGroup);
       window.dispatchEvent(new Event('school_changed'));
@@ -510,6 +530,19 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
           grade: '01',
           effectiveDate: ''
         };
+      }
+
+      if (typeof window !== 'undefined' && profile.grade) {
+        try {
+          const cleanProfileGrade = cleanGradeName(profile.grade);
+          localStorage.setItem('algeria_lab_grade_name', profile.grade);
+          if (role === 'lab_manager' && cleanProfileGrade && !isGenericLabRolePlaceholder(cleanProfileGrade)) {
+            localStorage.setItem('algeria_lab_job_title', cleanProfileGrade);
+            localStorage.setItem('algeria_lab_statutory_grade', cleanProfileGrade);
+          }
+        } catch {
+          // ignore
+        }
       }
 
       setRole(role, teacherObj, profile);
