@@ -560,7 +560,7 @@ export function buildChemicalStockCardsHtml(
               <div class="ph-r">
                 <div>${directorate}</div>
                 <div>${schoolLine}</div>
-                <div>مخبر العلوم الفيزيائية والعلوم الطبيعية</div>
+                <div>مخبر العلوم الفيزيائية و العلوم الطبيعية</div>
               </div>
               <div class="ph-c">
                 ${

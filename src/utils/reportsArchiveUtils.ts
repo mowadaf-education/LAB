@@ -767,7 +767,7 @@ export function buildDailyReportArchiveHtml(params: {
         : normalizeDailyReportRows(params.rows || []);
 
   const activeDept =
-    source?.department || params.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
+    source?.department || params.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية';
   const activeYear = source?.academicYear || params.academicYear || '2026 / 2027';
   const activeLocation = source?.location || params.location || params.commune || 'عين كرشة';
   const activeNum = source?.reportNumber || params.reportNumber || '01';

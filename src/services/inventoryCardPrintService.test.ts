@@ -382,7 +382,7 @@ test('generateInventoryCardsHtml applies extended layout, typography, gutter, wa
   assert.ok(html.includes('الجمهورية الجزائرية الديمقراطية الشعبية'));
   assert.ok(html.includes('وزارة التربية الوطنية'));
   assert.ok(html.includes('/ministry-logo.png'));
-  assert.ok(html.includes('مخبر العلوم الفيزيائية والعلوم الطبيعية'));
+  assert.ok(html.includes('مخبر العلوم الفيزيائية و العلوم الطبيعية'));
   assert.ok(html.includes('2.6.2'));
   // Stamp box disabled
   assert.equal(html.includes("Cachet de l'établissement"), false);

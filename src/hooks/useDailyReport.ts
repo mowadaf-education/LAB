@@ -60,7 +60,7 @@ export function useDailyReport() {
 
   // Routing ladder and administrative metadata
   const [docRouting, setDocRouting] = useState<RoutingType>('hierarchical_nazir');
-  const [docDepartment, setDocDepartment] = useState('مخبر العلوم الفيزيائية والعلوم الطبيعية');
+  const [docDepartment, setDocDepartment] = useState('مخبر العلوم الفيزيائية و العلوم الطبيعية');
   const [docAcademicYear, setDocAcademicYear] = useState(() => academicYear || '2026/2027');
 
   useEffect(() => {

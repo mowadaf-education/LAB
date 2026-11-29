@@ -198,7 +198,7 @@ export default function Safety() {
     await PDFService.generateIncidentPDF(incident, {
       school: schoolName,
       directorate: directorate,
-      laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
+      laboratory: 'مخبر العلوم الفيزيائية و العلوم الطبيعية'
     });
   };
 
@@ -206,7 +206,7 @@ export default function Safety() {
     PDFService.generateIncidentWord(incident, {
       school: schoolName,
       directorate: directorate,
-      laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
+      laboratory: 'مخبر العلوم الفيزيائية و العلوم الطبيعية'
     });
   };
 

@@ -191,7 +191,7 @@ export default function Maintenance() {
         schoolInfo: {
           school: schoolName,
           directorate: directorate,
-          laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
+          laboratory: 'مخبر العلوم الفيزيائية و العلوم الطبيعية'
         },
         summaryCards: [
           { label: 'إجمالي البلاغات', value: filteredLogs.length },

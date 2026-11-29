@@ -113,7 +113,7 @@ export default function ActivityRequest() {
   const [timing, setTiming] = useState('08:00 - 10:00');
   const [className, setClassName] = useState('');
   const [activityType, setActivityType] = useState('عملي');
-  const [lab, setLab] = useState('مخبر العلوم الفيزيائية والعلوم الطبيعية');
+  const [lab, setLab] = useState('مخبر العلوم الفيزيائية و العلوم الطبيعية');
   const [activityTitle, setActivityTitle] = useState('');
   
   const [equipItems, setEquipItems] = useState<EquipItem[]>([
@@ -330,7 +330,7 @@ export default function ActivityRequest() {
       directorate: directorate || 'مديرية التربية لولاية أم البواقي',
       school: schoolName || 'المؤسسة التعليمية',
       commune: commune || 'عين كرشة',
-      laboratory: lab || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+      laboratory: lab || 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
       academicYear: academicYear || '2026/2027',
       date: requestDate
     };
@@ -703,7 +703,7 @@ export default function ActivityRequest() {
                   onChange={e => setLab(e.target.value)} 
                   className="w-full bg-surface-container-low rounded-2xl px-5 py-3.5 font-bold border-2 border-transparent focus:border-primary transition-all shadow-inner appearance-none text-sm cursor-pointer"
                 >
-                  <option value="مخبر العلوم الفيزيائية والعلوم الطبيعية">مخبر العلوم الفيزيائية والعلوم الطبيعية</option>
+                  <option value="مخبر العلوم الفيزيائية و العلوم الطبيعية">مخبر العلوم الفيزيائية و العلوم الطبيعية</option>
                   <option value="مخبر العلوم الفيزيائية والكيميائية">مخبر العلوم الفيزيائية والكيميائية</option>
                   <option value="مخبر علوم الطبيعة والحياة">مخبر علوم الطبيعة والحياة</option>
                   <option value="مخبر الوسائل التعليمية والتكنولوجيا">مخبر الوسائل التعليمية والتكنولوجيا</option>

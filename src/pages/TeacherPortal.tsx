@@ -76,7 +76,7 @@ export default function TeacherPortal() {
     return d.toISOString().split('T')[0];
   });
   const [timing, setTiming] = useState('08:00 - 10:00');
-  const [lab, setLab] = useState('مخبر العلوم الفيزيائية والعلوم الطبيعية');
+  const [lab, setLab] = useState('مخبر العلوم الفيزيائية و العلوم الطبيعية');
   const [pedagogicalObjective, setPedagogicalObjective] = useState('');
   const [specialInstructions, setSpecialInstructions] = useState('');
 

@@ -191,7 +191,7 @@ export default function ActivityRequestPrintModal({
     directorate: data.schoolInfo?.directorate || 'مديرية التربية لولاية أم البواقي',
     school: data.schoolInfo?.school || 'متوسطة قطاف الطاهر - عين كرشة',
     commune: data.schoolInfo?.commune || 'عين كرشة',
-    laboratory: data.lab || data.schoolInfo?.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+    laboratory: data.lab || data.schoolInfo?.laboratory || 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
     academicYear: data.schoolInfo?.academicYear || '2026 / 2027',
     date: data.requestDate || new Date().toISOString().split('T')[0],
   };

@@ -135,7 +135,7 @@ export function generateEquipmentStickersHtml(options: EquipmentStickerOptions):
     schoolName = 'المؤسسة التربوية',
     commune = '',
     directorate = '',
-    laboratoryName = 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+    laboratoryName = 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
     preset = 'standard_8',
     includeQrCode = true,
     includeBarcode = true,

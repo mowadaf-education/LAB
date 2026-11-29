@@ -761,7 +761,7 @@ export default function InventoryCardsRegistry() {
           headerStyle: globalSettings.institution.headerStyle || 'official',
           country: globalSettings.institution.country || 'الجمهورية الجزائرية الديمقراطية الشعبية',
           ministry: globalSettings.institution.ministry || 'وزارة التربية الوطنية',
-          laboratory: globalSettings.institution.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+          laboratory: globalSettings.institution.laboratory || 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
           logoUrl: globalSettings.institution.customLogoUrl || '',
           showRepublicHeader: isTableOut ? (globalSettings.institution.showRepublicHeader ?? true) : false,
           showMinistry: isTableOut ? (globalSettings.institution.showMinistry ?? true) : false,
@@ -883,7 +883,7 @@ export default function InventoryCardsRegistry() {
       headerStyle: globalSettings.institution.headerStyle || 'official',
       country: globalSettings.institution.country || 'الجمهورية الجزائرية الديمقراطية الشعبية',
       ministry: globalSettings.institution.ministry || 'وزارة التربية الوطنية',
-      laboratory: globalSettings.institution.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+      laboratory: globalSettings.institution.laboratory || 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
       logoUrl: globalSettings.institution.customLogoUrl || '',
       showRepublicHeader: isTableOut ? (globalSettings.institution.showRepublicHeader ?? true) : false,
       showMinistry: isTableOut ? (globalSettings.institution.showMinistry ?? true) : false,
@@ -1156,7 +1156,7 @@ export default function InventoryCardsRegistry() {
                 <div className="text-right">
                   {directorate}<br />
                   {formatSchoolWithCommune(schoolName, commune)}<br />
-                  مخبر العلوم الفيزيائية والعلوم الطبيعية
+                  مخبر العلوم الفيزيائية و العلوم الطبيعية
                 </div>
                 <div className="text-center">
                   <div className="text-sm font-black whitespace-nowrap">الجمهورية الجزائرية الديمقراطية الشعبية</div>
@@ -1245,7 +1245,7 @@ export default function InventoryCardsRegistry() {
                         {includeOfficialHeader && (
                           <div className="border-b-2 border-[#2b3d22] pb-1 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-[6.8pt] font-bold">
                             <div className="text-right truncate">{formatSchoolWithCommune(schoolName, commune)}</div>
-                            <div className="text-center font-black text-[#2b3d22] whitespace-nowrap">{globalSettings.institution.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية'}</div>
+                            <div className="text-center font-black text-[#2b3d22] whitespace-nowrap">{globalSettings.institution.laboratory || 'مخبر العلوم الفيزيائية و العلوم الطبيعية'}</div>
                             <div className="text-left truncate">2.6.2</div>
                           </div>
                         )}
@@ -1498,7 +1498,7 @@ export default function InventoryCardsRegistry() {
                   : `${t('inventory_cards.directorate_label', 'مديرية التربية لولاية:')} ${directorate || ''}`.trim()}
               </p>
               <p className="font-bold text-on-surface/80">{formatSchoolWithCommune(schoolName, commune)}</p>
-              <p className="text-xs font-bold text-secondary">مخبر العلوم الفيزيائية والعلوم الطبيعية</p>
+              <p className="text-xs font-bold text-secondary">مخبر العلوم الفيزيائية و العلوم الطبيعية</p>
             </div>
 
             <div className="flex flex-col items-center justify-center text-center order-first md:order-none">

@@ -368,7 +368,7 @@ export default function BudgetPurchases() {
     commune,
     customLogoUrl: schoolLogo,
     academicYear: schoolAcademicYear || getCurrentAcademicYear(new Date(), true),
-    laboratoryName: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
+    laboratoryName: 'مخبر العلوم الفيزيائية و العلوم الطبيعية'
   });
 
   const buildPrintableOrder = (order: Partial<PurchaseOrder>): PrintablePurchaseOrder => ({

@@ -102,7 +102,7 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
     directorate: 'مديرية التربية لولاية الجزائر',
     school: 'مؤسسة التعليم الثانوي والتقني',
     commune: '',
-    laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+    laboratory: 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
     academicYear: getCurrentAcademicYear(),
     fiscalYear: getCurrentFiscalYear(),
     headerStyle: 'official',

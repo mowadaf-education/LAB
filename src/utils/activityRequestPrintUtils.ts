@@ -289,7 +289,7 @@ export function buildActivityRequestPrintHtml(options: ActivityRequestHtmlOption
   const schoolName = school.school || 'متوسطة قطاف الطاهر - عين كرشة';
   const commune = school.commune || 'عين كرشة';
   const formattedSchool = escapeActivityHtml(formatSchoolWithCommune(schoolName, commune) || 'المؤسسة التعليمية');
-  const laboratory = escapeActivityHtml(options.lab || school.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية');
+  const laboratory = escapeActivityHtml(options.lab || school.laboratory || 'مخبر العلوم الفيزيائية و العلوم الطبيعية');
   const academicYear = escapeActivityHtml(school.academicYear || getCurrentAcademicYear(new Date(), true));
   const requestDateVal = options.requestDate || new Date().toISOString().split('T')[0];
   const labOfficerTitle = escapeActivityHtml(resolveActiveLabRank(options.jobTitle, options.labManagerTitle));

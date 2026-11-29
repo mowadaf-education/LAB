@@ -1026,7 +1026,7 @@ export default function DailyReport() {
                     value={docDepartment}
                     onChange={(e) => setDocDepartment(e.target.value)}
                     className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-3 py-2 font-bold text-primary outline-none focus:border-primary"
-                    placeholder="مخبر العلوم الفيزيائية والعلوم الطبيعية"
+                    placeholder="مخبر العلوم الفيزيائية و العلوم الطبيعية"
                   />
                 </div>
 
@@ -1188,7 +1188,7 @@ export default function DailyReport() {
               <p>
                 المصلحة:{' '}
                 <span className="font-black border-b border-primary/40 px-1.5">
-                  {docDepartment || 'مخبر العلوم الفيزيائية والعلوم الطبيعية'}
+                  {docDepartment || 'مخبر العلوم الفيزيائية و العلوم الطبيعية'}
                 </span>
               </p>
             </div>

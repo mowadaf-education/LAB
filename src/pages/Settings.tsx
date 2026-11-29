@@ -1744,7 +1744,7 @@ export default function SettingsPage() {
                             <div className="text-right leading-relaxed font-bold">
                               <div>مديرية التربية لولاية: {currentDirData?.name || selectedDirectorate || 'الولاية'}</div>
                               <div className="text-primary">{customSchoolName || (schoolsList.find((s: any) => s.code === selectedSchool)?.name) || 'اسم المؤسسة التعليمية'}</div>
-                              <div className="text-neutral-500">مخبر العلوم الفيزيائية والعلوم الطبيعية</div>
+                              <div className="text-neutral-500">مخبر العلوم الفيزيائية و العلوم الطبيعية</div>
                             </div>
 
                             <div className="w-16 h-16 md:w-20 md:h-20 p-1 flex items-center justify-center">

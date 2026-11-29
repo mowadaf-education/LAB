@@ -150,7 +150,7 @@ function getAdministrativeTemplates(activeLabRank: string): AdminTemplateItem[] 
     routingType: 'financial',
     recipientDefault: 'السيد: مدير المؤسسة — عن طريق السيد: المقتصد (المسير المالي والمادي)',
     senderDefault: activeLabRank,
-    departmentDefault: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+    departmentDefault: 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
     academicYearDefault: '2026 / 2027',
     locationDefault: 'عين كرشة',
     subjectDefault: 'طلب إعداد وتوفير ختم الإمضاء الشخصي (Griffe) وختم المصلحة المستطيل الخاص بالمخبر',
@@ -181,7 +181,7 @@ function getAdministrativeTemplates(activeLabRank: string): AdminTemplateItem[] 
       {
         col1: '02',
         col2: 'ختم المصلحة المستطيل (Cachet rectangulaire)',
-        col3: 'السطر 1: متوسطة قطاف الطاهر - عين كرشة\nالسطر 2: مخبر العلوم الفيزيائية والعلوم الطبيعية',
+        col3: 'السطر 1: متوسطة قطاف الطاهر - عين كرشة\nالسطر 2: مخبر العلوم الفيزيائية و العلوم الطبيعية',
         col4: '47 × 18 مم',
         col5: 'إطار مستطيل رسمي مزدوج (اسم المؤسسة والبلدية + اسم المخبر فقط)'
       }
@@ -200,7 +200,7 @@ function getAdministrativeTemplates(activeLabRank: string): AdminTemplateItem[] 
     routingType: 'financial',
     recipientDefault: 'السيد: مدير المؤسسة — عن طريق السيد: المقتصد (المسير المالي)',
     senderDefault: `عسول فيصل / ${activeLabRank}`,
-    departmentDefault: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+    departmentDefault: 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
     academicYearDefault: '2026 / 2027',
     locationDefault: 'عين كرشة',
     subjectDefault: 'طلب صنع وتوفير ختم الإمضاء الإداري الشخصي (Griffe de signature)',
@@ -231,7 +231,7 @@ function getAdministrativeTemplates(activeLabRank: string): AdminTemplateItem[] 
     routingType: 'financial',
     recipientDefault: 'السيد: مدير المؤسسة — عن طريق السيد: المقتصد (المسير المالي والمادي)',
     senderDefault: activeLabRank,
-    departmentDefault: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+    departmentDefault: 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
     academicYearDefault: '2026 / 2027',
     locationDefault: 'عين كرشة',
     subjectDefault: 'طلب اعتماد وصنع ختم المصلحة المستطيل (Cachet de service rectangulaire) الخاص بالمخبر',
@@ -244,7 +244,7 @@ function getAdministrativeTemplates(activeLabRank: string): AdminTemplateItem[] 
     tableHeaders: ['السطر', 'البيان المطلوب نقشه', 'النص المحدد للختم', 'المقاس والشكل'],
     defaultRows: [
       { col1: 'السطر 1', col2: 'اسم المؤسسة والبلدية فقط', col3: 'متوسطة قطاف الطاهر - عين كرشة', col4: 'إطار مستطيل رسمي مزدوج — خط بارز' },
-      { col1: 'السطر 2', col2: 'اسم المصلحة / المخبر', col3: 'مخبر العلوم الفيزيائية والعلوم الطبيعية', col4: 'خط واضح مميز — مقاس: 47 × 18 مم' },
+      { col1: 'السطر 2', col2: 'اسم المصلحة / المخبر', col3: 'مخبر العلوم الفيزيائية و العلوم الطبيعية', col4: 'خط واضح مميز — مقاس: 47 × 18 مم' },
       { col1: 'ملاحظة', col2: 'الشكل ونوع الحبر', col3: 'ختم أوتوماتيكي محبر ذاتياً (أزرق إداري)', col4: 'حبر أزرق عالي الثبات' }
     ],
     signers: [`${activeLabRank} / الأستاذ المنسق`, 'المصالح الاقتصادية', 'قرار ومصادقة السيد المدير']
@@ -258,11 +258,11 @@ function getAdministrativeTemplates(activeLabRank: string): AdminTemplateItem[] 
     routingType: 'direct',
     recipientDefault: 'السيد: مدير المؤسسة',
     senderDefault: activeLabRank,
-    departmentDefault: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+    departmentDefault: 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
     academicYearDefault: '2026 / 2027',
     locationDefault: 'عين كرشة',
     subjectDefault: 'طلب توفير سجلات وبطاقات الجرد الخاصة بالمخبر',
-    contentDefault: `نرجو من سيادتكم توفير السجلات وبطاقات المتابعة الموضحة في الجدول أدناه، وذلك لضمان التنظيم الإداري، المتابعة الدقيقة للجرد، والتأشير القانوني لعتاد واستغلال مخبر العلوم الفيزيائية والعلوم الطبيعية:`,
+    contentDefault: `نرجو من سيادتكم توفير السجلات وبطاقات المتابعة الموضحة في الجدول أدناه، وذلك لضمان التنظيم الإداري، المتابعة الدقيقة للجرد، والتأشير القانوني لعتاد واستغلال مخبر العلوم الفيزيائية و العلوم الطبيعية:`,
     notesDefault: 'نرجو التكرم بالتأشير على السجلات المذكورة بعد توفيرها لتدخل قيد الاستغلال الرسمي.',
     hasTable: true,
     tableHeaders: ['الرقم', 'السجل', 'المرجع / الرمز', 'الكمية', 'ملاحظات / مواصفات'],
@@ -552,7 +552,7 @@ function getAdministrativeTemplates(activeLabRank: string): AdminTemplateItem[] 
     routingType: 'financial',
     recipientDefault: 'المصالح الاقتصادية للمؤسسة (المقتصد) / المورد المعتمد لصنع الأختام',
     senderDefault: 'مصلحة تسيير المخابر / المعني بالختم',
-    departmentDefault: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+    departmentDefault: 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
     academicYearDefault: '2026 / 2027',
     locationDefault: 'عين كرشة',
     subjectDefault: 'سند وبطاقة المواصفات الفنية لإنجاز ختم إمضاء (Griffe) وختم مصلحة مستطيل',
@@ -572,7 +572,7 @@ function getAdministrativeTemplates(activeLabRank: string): AdminTemplateItem[] 
       {
         col1: '02',
         col2: 'ختم المصلحة المستطيل (Cachet rectangulaire)',
-        col3: 'السطر 1: متوسطة قطاف الطاهر - عين كرشة\nالسطر 2: مخبر العلوم الفيزيائية والعلوم الطبيعية',
+        col3: 'السطر 1: متوسطة قطاف الطاهر - عين كرشة\nالسطر 2: مخبر العلوم الفيزيائية و العلوم الطبيعية',
         col4: '47 × 18 مم',
         col5: '01 ختم بإطار مستطيل رسمي مزدوج (اسم المؤسسة والبلدية + اسم المخبر فقط)'
       }
@@ -665,7 +665,7 @@ export default function AdministrativeDocuments() {
   const [docRef, setDocRef] = useState('');
   const [docSender, setDocSender] = useState('');
   const [docRecipient, setDocRecipient] = useState('');
-  const [docDepartment, setDocDepartment] = useState('مخبر العلوم الفيزيائية والعلوم الطبيعية');
+  const [docDepartment, setDocDepartment] = useState('مخبر العلوم الفيزيائية و العلوم الطبيعية');
   const [docAcademicYear, setDocAcademicYear] = useState(() => academicYear || '2026/2027');
 
   useEffect(() => {
@@ -709,7 +709,7 @@ export default function AdministrativeDocuments() {
   const [stampGriffeName, setStampGriffeName] = useState<string>('عسول فيصل');
   const [stampGriffeGrade, setStampGriffeGrade] = useState<string>(() => activeLabRank);
   const [stampServiceSchool, setStampServiceSchool] = useState<string>('');
-  const [stampServiceDept, setStampServiceDept] = useState<string>('مخبر العلوم الفيزيائية والعلوم الطبيعية');
+  const [stampServiceDept, setStampServiceDept] = useState<string>('مخبر العلوم الفيزيائية و العلوم الطبيعية');
   const [includeStampVisualDiagram, setIncludeStampVisualDiagram] = useState<boolean>(true);
 
   useEffect(() => {
@@ -871,7 +871,7 @@ export default function AdministrativeDocuments() {
       setDocSigners([...template.signers]);
     }
 
-    setDocDepartment(template.departmentDefault || 'مخبر العلوم الفيزيائية والعلوم الطبيعية');
+    setDocDepartment(template.departmentDefault || 'مخبر العلوم الفيزيائية و العلوم الطبيعية');
     setDocAcademicYear(template.academicYearDefault || academicYear || '2026 / 2027');
     setDocLocation(template.locationDefault || commune || 'عين كرشة');
     setDocSubject(template.subjectDefault);
@@ -908,13 +908,13 @@ export default function AdministrativeDocuments() {
       setStampGriffeName(baseName);
       setStampGriffeGrade(activeLabRank);
       setStampServiceSchool(formattedSchool || 'متوسطة قطاف الطاهر - عين كرشة');
-      setStampServiceDept(template.departmentDefault || 'مخبر العلوم الفيزيائية والعلوم الطبيعية');
+      setStampServiceDept(template.departmentDefault || 'مخبر العلوم الفيزيائية و العلوم الطبيعية');
       setIncludeStampVisualDiagram(true);
     } else {
       setStampGriffeName(template.senderDefault ? template.senderDefault.split('/')[0].trim() : '');
       setStampGriffeGrade(activeLabRank);
       setStampServiceSchool(formattedSchool || 'متوسطة قطاف الطاهر - عين كرشة');
-      setStampServiceDept(template.departmentDefault || 'مخبر العلوم الفيزيائية والعلوم الطبيعية');
+      setStampServiceDept(template.departmentDefault || 'مخبر العلوم الفيزيائية و العلوم الطبيعية');
       setIncludeStampVisualDiagram(false);
     }
 
@@ -934,7 +934,7 @@ export default function AdministrativeDocuments() {
       routingType: (savedDoc.routing as RoutingType) || 'direct',
       recipientDefault: savedDoc.recipient,
       senderDefault: savedDoc.sender,
-      departmentDefault: savedDoc.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+      departmentDefault: savedDoc.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
       academicYearDefault: savedDoc.academicYear || '2026 / 2027',
       locationDefault: savedDoc.location || 'عين كرشة',
       subjectDefault: savedDoc.subject,
@@ -952,7 +952,7 @@ export default function AdministrativeDocuments() {
     setDocRef(normalizedDoc.reference || '');
     setDocSender(normalizedDoc.sender || '');
     setDocRecipient(normalizedDoc.recipient || '');
-    setDocDepartment(normalizedDoc.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية');
+    setDocDepartment(normalizedDoc.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية');
     setDocAcademicYear(normalizedDoc.academicYear || '2026 / 2027');
     setDocLocation(normalizedDoc.location || commune || 'عين كرشة');
     setDocRouting((normalizedDoc.routing as RoutingType) || 'direct');
@@ -991,13 +991,13 @@ export default function AdministrativeDocuments() {
       setStampGriffeName(baseName);
       setStampGriffeGrade(activeLabRank);
       setStampServiceSchool(formattedSchool || 'متوسطة قطاف الطاهر - عين كرشة');
-      setStampServiceDept(savedDoc.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية');
+      setStampServiceDept(savedDoc.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية');
       setIncludeStampVisualDiagram(true);
     } else {
       setStampGriffeName(savedDoc.sender ? savedDoc.sender.split('/')[0].trim() : '');
       setStampGriffeGrade(activeLabRank);
       setStampServiceSchool(formattedSchool || 'متوسطة قطاف الطاهر - عين كرشة');
-      setStampServiceDept(savedDoc.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية');
+      setStampServiceDept(savedDoc.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية');
       setIncludeStampVisualDiagram(false);
     }
 
@@ -1339,7 +1339,7 @@ export default function AdministrativeDocuments() {
             <div style="font-size: 11px; font-weight: bold; color: #475569; margin-bottom: 5px;">2. ختم المصلحة المستطيل (Cachet rectangulaire) — قياس: 47×18 مم</div>
             <div style="display: inline-flex; flex-direction: column; justify-content: center; align-items: center; width: 270px; height: 78px; border: 3px double #1d4ed8; border-radius: 4px; padding: 6px 10px; color: #1e40af; font-family: 'Amiri', 'Cairo', serif; text-align: center; box-shadow: 0 1px 3px rgba(37,99,235,0.1); background-color: #eff6ff;">
               <div style="font-size: 13px; font-weight: 900; line-height: 1.3; color: #1e3a8a;">${stampServiceSchool || formattedSchool || 'متوسطة قطاف الطاهر - عين كرشة'}</div>
-              <div style="font-size: 12px; font-weight: bold; margin-top: 5px; border-top: 1px solid #1d4ed8; padding-top: 3px; color: #1d4ed8; width: 100%;">${stampServiceDept || docDepartment || 'مخبر العلوم الفيزيائية والعلوم الطبيعية'}</div>
+              <div style="font-size: 12px; font-weight: bold; margin-top: 5px; border-top: 1px solid #1d4ed8; padding-top: 3px; color: #1d4ed8; width: 100%;">${stampServiceDept || docDepartment || 'مخبر العلوم الفيزيائية و العلوم الطبيعية'}</div>
             </div>
             <div style="font-size: 10px; color: #64748b; margin-top: 3px;">إسم المؤسسة والبلدية فقط واسم المصلحة / المخبر (47×18 مم)</div>
           </div>
@@ -1454,7 +1454,7 @@ export default function AdministrativeDocuments() {
             <div>
               <div>${directorate || 'مديرية التربية'}</div>
               <div>${formattedSchool}</div>
-              <div style="margin-top: 3px; color: ${colors.primary}; font-size: 13px;"><strong>المصلحة:</strong> ${docDepartment || 'مخبر العلوم الفيزيائية والعلوم الطبيعية'}</div>
+              <div style="margin-top: 3px; color: ${colors.primary}; font-size: 13px;"><strong>المصلحة:</strong> ${docDepartment || 'مخبر العلوم الفيزيائية و العلوم الطبيعية'}</div>
             </div>
             <div style="text-align: left;" dir="ltr">
               <div style="font-size: 13px;"><strong>السنة الدراسية:</strong> ${docAcademicYear || '2026 / 2027'}</div>
@@ -1511,7 +1511,7 @@ export default function AdministrativeDocuments() {
 
     const sender = sanitizeNazirTerm(customData?.sender || (templateItem ? templateItem.senderDefault : docSender) || tpl.senderDefault);
     const recipient = sanitizeNazirTerm(customData?.recipient || (templateItem ? templateItem.recipientDefault : docRecipient) || tpl.recipientDefault);
-    const dept = customData?.department || (templateItem ? templateItem.departmentDefault : docDepartment) || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
+    const dept = customData?.department || (templateItem ? templateItem.departmentDefault : docDepartment) || 'مخبر العلوم الفيزيائية و العلوم الطبيعية';
     const academicYear = customData?.academicYear || (templateItem ? templateItem.academicYearDefault : docAcademicYear) || '2026 / 2027';
     const location = customData?.location || (templateItem ? templateItem.locationDefault : docLocation) || commune || 'عين كرشة';
     const subject = sanitizeNazirTerm(customData?.subject || (templateItem ? templateItem.subjectDefault : docSubject) || tpl.subjectDefault);
@@ -1594,7 +1594,7 @@ export default function AdministrativeDocuments() {
 
     const sender = sanitizeNazirTerm(customData?.sender || (templateItem ? templateItem.senderDefault : docSender) || tpl.senderDefault);
     const recipient = sanitizeNazirTerm(customData?.recipient || (templateItem ? templateItem.recipientDefault : docRecipient) || tpl.recipientDefault);
-    const dept = customData?.department || (templateItem ? templateItem.departmentDefault : docDepartment) || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
+    const dept = customData?.department || (templateItem ? templateItem.departmentDefault : docDepartment) || 'مخبر العلوم الفيزيائية و العلوم الطبيعية';
     const academicYear = customData?.academicYear || (templateItem ? templateItem.academicYearDefault : docAcademicYear) || '2026 / 2027';
     const location = customData?.location || (templateItem ? templateItem.locationDefault : docLocation) || commune || 'عين كرشة';
     const subject = sanitizeNazirTerm(customData?.subject || (templateItem ? templateItem.subjectDefault : docSubject) || tpl.subjectDefault);
@@ -1672,7 +1672,7 @@ export default function AdministrativeDocuments() {
 
     const sender = sanitizeNazirTerm(customData?.sender || (templateItem ? templateItem.senderDefault : docSender) || tpl.senderDefault);
     const recipient = sanitizeNazirTerm(customData?.recipient || (templateItem ? templateItem.recipientDefault : docRecipient) || tpl.recipientDefault);
-    const dept = customData?.department || (templateItem ? templateItem.departmentDefault : docDepartment) || "مخبر العلوم الفيزيائية والعلوم الطبيعية";
+    const dept = customData?.department || (templateItem ? templateItem.departmentDefault : docDepartment) || "مخبر العلوم الفيزيائية و العلوم الطبيعية";
     const academicYear = customData?.academicYear || (templateItem ? templateItem.academicYearDefault : docAcademicYear) || "2026 / 2027";
     const releaseLoc = customData?.location || (templateItem ? templateItem.locationDefault : docLocation) || commune || "عين كرشة";
     const subject = sanitizeNazirTerm(customData?.subject || (templateItem ? templateItem.subjectDefault : docSubject) || tpl.subjectDefault);
@@ -2875,7 +2875,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                                 type="text"
                                 value={docDepartment}
                                 onChange={(e) => setDocDepartment(e.target.value)}
-                                placeholder="مخبر العلوم الفيزيائية والعلوم الطبيعية"
+                                placeholder="مخبر العلوم الفيزيائية و العلوم الطبيعية"
                                 className="w-full bg-surface px-3 py-2 rounded-xl border border-outline-variant text-xs font-bold focus:border-primary focus:ring-1 focus:ring-primary outline-none"
                               />
                             </div>
@@ -3083,7 +3083,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                                   </span>
                                   <div className="w-64 h-20 rounded border-[3px] border-double border-blue-700 p-2 flex flex-col justify-center items-center text-blue-800 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-950/50 shadow-xs select-none gap-1">
                                     <span className="font-black text-xs text-blue-950 dark:text-blue-100">{stampServiceSchool || formattedSchool || 'متوسطة قطاف الطاهر - عين كرشة'}</span>
-                                    <span className="font-bold text-[11px] border-t border-blue-600 w-full text-center pt-1 text-blue-700 dark:text-blue-300">{stampServiceDept || docDepartment || 'مخبر العلوم الفيزيائية والعلوم الطبيعية'}</span>
+                                    <span className="font-bold text-[11px] border-t border-blue-600 w-full text-center pt-1 text-blue-700 dark:text-blue-300">{stampServiceDept || docDepartment || 'مخبر العلوم الفيزيائية و العلوم الطبيعية'}</span>
                                   </div>
                                   <span className="text-[10px] text-slate-500 mt-1.5 font-mono">المؤسسة والبلدية + المصلحة/المخبر (47×18 مم)</span>
                                 </div>
@@ -3138,7 +3138,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                                     type="text"
                                     value={stampServiceDept}
                                     onChange={(e) => setStampServiceDept(e.target.value)}
-                                    placeholder={docDepartment || "مخبر العلوم الفيزيائية والعلوم الطبيعية"}
+                                    placeholder={docDepartment || "مخبر العلوم الفيزيائية و العلوم الطبيعية"}
                                     className="w-full bg-white dark:bg-slate-800 px-3 py-2 rounded-xl border border-blue-200 dark:border-blue-800 text-xs font-bold text-blue-950 dark:text-blue-100 focus:ring-2 focus:ring-blue-500 outline-none"
                                   />
                                 </div>
@@ -3154,7 +3154,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                                     const newRows = [...docRows];
                                     if (newRows.length >= 2) {
                                       newRows[0].col3 = `السطر 1: ${stampGriffeGrade || activeLabRank}\nالسطر 2: ${stampGriffeName || 'عسول فيصل'}`;
-                                      newRows[1].col3 = `السطر 1: ${stampServiceSchool || formattedSchool || 'متوسطة قطاف الطاهر - عين كرشة'}\nالسطر 2: ${stampServiceDept || docDepartment || 'مخبر العلوم الفيزيائية والعلوم الطبيعية'}`;
+                                      newRows[1].col3 = `السطر 1: ${stampServiceSchool || formattedSchool || 'متوسطة قطاف الطاهر - عين كرشة'}\nالسطر 2: ${stampServiceDept || docDepartment || 'مخبر العلوم الفيزيائية و العلوم الطبيعية'}`;
                                       setDocRows(newRows);
                                       showNotification('تم تحديث نصوص الأختام في جدول الوثيقة بنجاح!', 'success');
                                     }

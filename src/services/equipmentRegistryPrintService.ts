@@ -555,7 +555,7 @@ export function buildEquipmentRegistryCustomHtml({
   const activeDirectorate = schoolInfo.directorate || inst.directorate || 'مديرية التربية لولاية';
   const activeSchool = schoolInfo.schoolName || inst.school || 'المؤسسة التعليمية';
   const activeCommune = schoolInfo.commune ?? inst.commune ?? '';
-  const activeLab = schoolInfo.laboratory || inst.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
+  const activeLab = schoolInfo.laboratory || inst.laboratory || 'مخبر العلوم الفيزيائية و العلوم الطبيعية';
   const activeYear = schoolInfo.academicYear || inst.academicYear || getCurrentAcademicYear(generatedDate, true);
   const activeLabRank = resolveActiveLabRank(schoolInfo.jobTitle, sig.labManagerTitle);
   const logoSrc = schoolInfo.logoUrl || inst.customLogoUrl || '/ministry-logo.png';

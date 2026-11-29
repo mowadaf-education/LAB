@@ -436,7 +436,7 @@ export default function ArchivePage() {
     });
     openPrintPreview({
       title: `التقرير اليومي للمخبر - ${report.date}`,
-      subtitle: `رقم المحضر: ${report.reportNumber || '—'} · المصلحة: ${report.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية'}`,
+      subtitle: `رقم المحضر: ${report.reportNumber || '—'} · المصلحة: ${report.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية'}`,
       type: 'custom',
       suggestedOrientation: 'portrait',
       customHtml: html,
@@ -470,7 +470,7 @@ export default function ArchivePage() {
       const pdfDoc = await PDFService.generateDailyReportPDF({
         date: report.date,
         reportNumber: report.reportNumber,
-        department: report.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+        department: report.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
         academicYear: report.academicYear || academicYear || '2026 / 2027',
         location: report.location || commune || '',
         routing: report.routing || 'hierarchical_nazir',
@@ -483,7 +483,7 @@ export default function ArchivePage() {
           school: schoolName || 'المؤسسة التعليمية',
           commune: commune || report.location || '',
           directorate: directorate || 'مديرية التربية الوطنية',
-          laboratory: report.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+          laboratory: report.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
         },
         observations: {
           labNotes: report.labNotes,
@@ -520,7 +520,7 @@ export default function ArchivePage() {
     PDFService.generateDailyReportWord({
       date: report.date,
       reportNumber: report.reportNumber,
-      department: report.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+      department: report.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
       academicYear: report.academicYear || academicYear || '2026 / 2027',
       location: report.location || commune || '',
       routing: report.routing || 'hierarchical_nazir',
@@ -533,7 +533,7 @@ export default function ArchivePage() {
         school: schoolName || 'المؤسسة التعليمية',
         commune: commune || report.location || '',
         directorate: directorate || 'مديرية التربية الوطنية',
-        laboratory: report.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+        laboratory: report.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
       },
       observations: {
         labNotes: report.labNotes,
@@ -1581,7 +1581,7 @@ export default function ArchivePage() {
                       <p>
                         المصلحة:{' '}
                         <span className="font-black">
-                          {previewDaily.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية'}
+                          {previewDaily.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية'}
                         </span>
                       </p>
                     </div>

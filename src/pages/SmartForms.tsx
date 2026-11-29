@@ -88,7 +88,7 @@ export default function SmartForms() {
           school: formData.establishment || schoolName,
           commune: commune,
           directorate: directorate,
-          laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
+          laboratory: 'مخبر العلوم الفيزيائية و العلوم الطبيعية'
         },
         notes: formData.content || undefined
       }
@@ -262,7 +262,7 @@ export default function SmartForms() {
                             ['المؤسسة التربوية', formData.establishment || schoolName],
                             ['تاريخ التحرير', formData.date || new Date().toLocaleDateString('ar-DZ')],
                             ['الرقم المرجعي', formData.reference || '—'],
-                            ['المصلحة / المخبر', 'مخبر العلوم الفيزيائية والعلوم الطبيعية'],
+                            ['المصلحة / المخبر', 'مخبر العلوم الفيزيائية و العلوم الطبيعية'],
                             ['محتوى وموضوع الاستمارة', formData.content || 'نموذج رسمي مصادق عليه']
                           ]
                         });

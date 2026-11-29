@@ -561,7 +561,7 @@ export function useEquipmentLogic(isNested = false) {
         'تعيين الشيء': 'مجهر ضوئي ثنائي العينية تعليمي عالي الدقة',
         'مصدره': 'ميزانية المؤسسة (الباب 22)',
         'قیمته': '45000.00 دج',
-        'التعيين': 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+        'التعيين': 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
         'خروجه': '---',
         'ملاحظات': 'بحالة جيدة جداً، مع الملحقات وعدسات التكبير'
       },
@@ -926,7 +926,7 @@ export function useEquipmentLogic(isNested = false) {
         schoolInfo: {
           school: schoolName,
           directorate: directorate,
-          laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
+          laboratory: 'مخبر العلوم الفيزيائية و العلوم الطبيعية'
         },
         summaryCards: [
           { label: 'إجمالي أصناف الجرد', value: filteredEquipment.length },
@@ -964,7 +964,7 @@ export function useEquipmentLogic(isNested = false) {
         schoolInfo: {
           school: schoolName,
           directorate: directorate,
-          laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
+          laboratory: 'مخبر العلوم الفيزيائية و العلوم الطبيعية'
         },
         summaryCards: [
           { label: 'إجمالي أصناف الجرد', value: filteredEquipment.length },

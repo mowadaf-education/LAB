@@ -1538,7 +1538,7 @@ export class PrintService {
     const sig = settings.signatures;
     const formattedSchool = formatSchoolWithCommune(inst.school, inst.commune) || 'المؤسسة التعليمية';
     const directorate = inst.directorate || 'مديرية التربية لولاية';
-    const labName = inst.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
+    const labName = inst.laboratory || 'مخبر العلوم الفيزيائية و العلوم الطبيعية';
     const academicYear = inst.academicYear || getCurrentAcademicYear(new Date(), true);
     const dateStr = new Date().toLocaleDateString('ar-DZ', { year: 'numeric', month: 'long', day: 'numeric' });
 

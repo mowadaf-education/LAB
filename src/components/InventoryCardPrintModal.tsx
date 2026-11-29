@@ -235,7 +235,7 @@ export default function InventoryCardPrintModal({
   const [directorateOverride, setDirectorateOverride] = useState<string>(schoolInfo.directorate);
   const [schoolNameOverride, setSchoolNameOverride] = useState<string>(schoolInfo.schoolName);
   const [communeOverride, setCommuneOverride] = useState<string>(schoolInfo.commune);
-  const [laboratoryOverride, setLaboratoryOverride] = useState<string>(globalSettings.institution.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية');
+  const [laboratoryOverride, setLaboratoryOverride] = useState<string>(globalSettings.institution.laboratory || 'مخبر العلوم الفيزيائية و العلوم الطبيعية');
   const [academicYearOverride, setAcademicYearOverride] = useState<string>(schoolInfo.academicYear || globalSettings.institution.academicYear || '2026/2027');
   const [customLogoUrl, setCustomLogoUrl] = useState<string>(globalSettings.institution.customLogoUrl || '');
 
@@ -310,7 +310,7 @@ export default function InventoryCardPrintModal({
       setDirectorateOverride(schoolInfo.directorate || globalSettings.institution.directorate);
       setSchoolNameOverride(schoolInfo.schoolName || globalSettings.institution.school);
       setCommuneOverride(schoolInfo.commune || globalSettings.institution.commune || '');
-      setLaboratoryOverride(globalSettings.institution.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية');
+      setLaboratoryOverride(globalSettings.institution.laboratory || 'مخبر العلوم الفيزيائية و العلوم الطبيعية');
       setAcademicYearOverride(schoolInfo.academicYear || globalSettings.institution.academicYear || '2026/2027');
       setCustomLogoUrl(globalSettings.institution.customLogoUrl || '');
       setShowPrintDateTime(globalSettings.appearance.showPrintDateTime ?? true);
@@ -380,7 +380,7 @@ export default function InventoryCardPrintModal({
         totalQuantity: 4,
         supplier: 'الديوان الوطني للمطبوعات المدرسية',
         price: '45000.00 دج',
-        location: 'مخبر العلوم الفيزيائية والعلوم الطبيعية - خزانة 02',
+        location: 'مخبر العلوم الفيزيائية و العلوم الطبيعية - خزانة 02',
         status: 'جيدة',
         notes: 'معدات بصرية كاملة الملحقات'
       };

@@ -451,7 +451,7 @@ export class PDFService {
     doc.text(this.processArabic(formattedSchool), pageWidth - margin, currentY, { align: 'right' });
     doc.text(this.processArabic(`التاريخ: ${options.date}`), margin, currentY, { align: 'left' });
     currentY += 4.5;
-    doc.text(this.processArabic(options.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية'), pageWidth - margin, currentY, { align: 'right' });
+    doc.text(this.processArabic(options.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية'), pageWidth - margin, currentY, { align: 'right' });
     doc.text(this.processArabic(`رقم التقرير: ${reportNum}`), margin, currentY, { align: 'left' });
     currentY += 7;
 
@@ -601,7 +601,7 @@ export class PDFService {
     const academicYear = options.academicYear || getCurrentAcademicYear(new Date(), true);
     const reportNum = options.reportNumber || '01';
     const activeDate = options.date || new Date().toISOString().split('T')[0];
-    const dept = options.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
+    const dept = options.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية';
     const isNoAct = Boolean(options.noActivities);
     const noActReason = options.noActivitiesReason || 'لا توجد أنشطة تطبيقية مبرمجة لهذا اليوم بالمخبر';
     const rawRows = options.rows || [];
