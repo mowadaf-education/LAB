@@ -133701,6 +133701,203 @@ async function startServer() {
       res.status(500).json({ error: isDev ? error.message || "Failed" : "\u062E\u0637\u0623 \u0641\u064A \u062E\u0627\u062F\u0645 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A." });
     }
   });
+  app.post("/api/gemini/glassware-identify", requireAuth, userGeminiLimiter, async (req, res) => {
+    try {
+      const apiKey = process.env.API_KEY || process.env.GEMINI_API_KEY;
+      if (!apiKey) {
+        return res.status(500).json({ error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645." });
+      }
+      const rawQuery = typeof req.body?.query === "string" ? req.body.query.trim().slice(0, 1e3) : "";
+      const rawImageBase64 = typeof req.body?.imageBase64 === "string" ? req.body.imageBase64.trim() : "";
+      const rawMimeType = typeof req.body?.mimeType === "string" ? req.body.mimeType.trim() : "image/jpeg";
+      const catalogSummary = Array.isArray(req.body?.catalogSummary) ? req.body.catalogSummary.slice(0, 80) : [];
+      if (!rawQuery && !rawImageBase64) {
+        return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0631\u0641\u0639 \u0635\u0648\u0631\u0629 \u0627\u0644\u0632\u062C\u0627\u062C\u064A\u0629 \u0623\u0648 \u0643\u062A\u0627\u0628\u0629 \u062A\u0633\u0645\u064A\u062A\u0647\u0627 \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644." });
+      }
+      if (rawImageBase64.length > 35e5) {
+        return res.status(400).json({ error: "\u062D\u062C\u0645 \u0627\u0644\u0635\u0648\u0631\u0629 \u0643\u0628\u064A\u0631 \u062C\u062F\u0627\u064B. \u064A\u0631\u062C\u0649 \u0627\u062E\u062A\u064A\u0627\u0631 \u0635\u0648\u0631\u0629 \u0623\u0635\u063A\u0631." });
+      }
+      const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
+      const safeMimeType = ALLOWED_MIME_TYPES.includes(rawMimeType) ? rawMimeType : "image/jpeg";
+      const GLASSWARE_IMAGE_KEYS = [
+        "beaker",
+        "erlenmeyer",
+        "graduated_cylinder",
+        "volumetric_flask",
+        "mohr_burette",
+        "volumetric_pipette",
+        "graduated_pipette",
+        "test_tube",
+        "round_flask",
+        "stirring_rod",
+        "separatory_funnel",
+        "liebig_condenser",
+        "filter_funnel",
+        "woulfe_bottle",
+        "petri_dish",
+        "watch_glass",
+        "dropper_bottle",
+        "porcelain_crucible",
+        "desiccator",
+        "alcohol_lamp",
+        "mortar_pestle",
+        "crystallizer",
+        "buchner_funnel",
+        "reagent_bottle",
+        "lab_thermometer",
+        "kipp_apparatus",
+        "microscope_slides",
+        "evaporating_dish",
+        "wash_bottle",
+        "soxhlet_extractor",
+        "vigreux_column",
+        "u_tube_electrolysis",
+        "gas_syringe",
+        "dropping_funnel",
+        "reagent_bottle_clear",
+        "buchner_vacuum_flask",
+        "allihn_condenser",
+        "vacuum_bell_jar",
+        "side_arm_test_tube",
+        "footed_glass"
+      ];
+      const compactCatalogHint = catalogSummary.map((c) => `${String(c.id || "")}: ${String(c.nameAr || "")} (${String(c.designationFr || "")}) [img:${String(c.imageKey || "")}]`).join("\n");
+      const promptText = `You are an expert Algerian Ministry of National Education physics, chemistry, and biology laboratory curator & equipment specialist.
+Identify the laboratory glassware or porcelain item described by the user or shown in the uploaded image.
+
+${rawQuery ? `User query / name hint: "${rawQuery}"` : "User uploaded an image without text; identify the glassware precisely from visual shape, necks, graduations, spouts, stoppers, or side-arms."}
+
+Existing catalog reference (check if it matches an exact existing model, or leave matchedCatalogId empty if this is a distinct new model such as a 3-neck flask, Graham coil condenser, Soxhlet adapter, Thiele tube, Dean-Stark trap, etc.):
+${compactCatalogHint || "(none provided)"}
+
+Return strictly structured JSON using professional Algerian Arabic scientific terminology and accurate French designation:
+- nameAr: concise Arabic model name without forcing capacity if multi-size (e.g. "\u062D\u0648\u062C\u0644\u0629 \u0643\u0631\u0648\u064A\u0629 \u0628\u062B\u0644\u0627\u062B \u0623\u0639\u0646\u0627\u0642")
+- designationFr: accurate French lab designation (e.g. "Ballon tricol \xE0 cols rod\xE9s en verre borosilicat\xE9")
+- type: short Arabic type label (e.g. "\u062D\u0648\u062C\u0644\u0629 \u062B\u0644\u0627\u062B\u064A\u0629 \u0627\u0644\u0623\u0639\u0646\u0627\u0642", "\u0645\u0643\u062B\u0641", "\u0642\u0645\u0639")
+- category: one of ['heating_mixing', 'volumetric_measuring', 'titration_pipetting', 'tubes_rods', 'distillation_separation', 'biology_containers', 'storage_general']
+- categoryAr: Arabic category title matching category
+- material: construction material in Arabic (e.g. "\u0632\u062C\u0627\u062C \u0627\u0644\u0628\u0648\u0631\u0648\u0633\u064A\u0644\u064A\u0643\u0627\u062A 3.3 (Pyrex)")
+- capacities: array of 2-5 standard lab capacities/dimensions (e.g. ["100 ml", "250 ml", "500 ml"])
+- defaultCapacity: primary capacity from capacities array (or matching user query)
+- precisionClass: accuracy or design class in Arabic
+- thermalResistance: thermal/chemical resistance note in Arabic
+- primaryUses: practical school/university laboratory uses in Arabic (1-2 sentences)
+- careAndSafety: cleaning, storage, and breakage prevention rules in Arabic (1-2 sentences)
+- defaultUnit: "\u0642\u0637\u0639\u0629" or "\u0639\u0644\u0628\u0629" or "\u0643\u063A"
+- defaultLocation: recommended cabinet/shelf location in Arabic (e.g. "\u062E\u0632\u0627\u0646\u0629 \u0627\u0644\u0641\u0635\u0644 \u0648\u0627\u0644\u062A\u0642\u0637\u064A\u0631 \u2014 \u0627\u0644\u0631\u0641 E2")
+- suggestedQuantity: sensible integer stock quantity (e.g. 2 to 10)
+- keywords: 4-6 search keywords in Arabic and French
+- matchedCatalogId: exact matching ID from existing catalog ONLY if it is the exact same apparatus; otherwise ""
+- imageKey: closest visual silhouette key from the allowed enum
+- confidenceNote: 1 short Arabic sentence explaining what was detected`;
+      const parts = [{ text: promptText }];
+      if (rawImageBase64) {
+        parts.push({
+          inlineData: {
+            mimeType: safeMimeType,
+            data: rawImageBase64
+          }
+        });
+      }
+      const ai = new import_genai.GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build"
+          }
+        }
+      });
+      const candidateModels = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
+      let lastError = null;
+      for (const currentModel of candidateModels) {
+        try {
+          const response = await ai.models.generateContent({
+            model: currentModel,
+            contents: [{ role: "user", parts }],
+            config: {
+              temperature: 0.2,
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: import_genai.Type.OBJECT,
+                properties: {
+                  nameAr: { type: import_genai.Type.STRING },
+                  designationFr: { type: import_genai.Type.STRING },
+                  type: { type: import_genai.Type.STRING },
+                  category: {
+                    type: import_genai.Type.STRING,
+                    enum: [
+                      "heating_mixing",
+                      "volumetric_measuring",
+                      "titration_pipetting",
+                      "tubes_rods",
+                      "distillation_separation",
+                      "biology_containers",
+                      "storage_general"
+                    ]
+                  },
+                  categoryAr: { type: import_genai.Type.STRING },
+                  material: { type: import_genai.Type.STRING },
+                  capacities: { type: import_genai.Type.ARRAY, items: { type: import_genai.Type.STRING } },
+                  defaultCapacity: { type: import_genai.Type.STRING },
+                  precisionClass: { type: import_genai.Type.STRING },
+                  thermalResistance: { type: import_genai.Type.STRING },
+                  primaryUses: { type: import_genai.Type.STRING },
+                  careAndSafety: { type: import_genai.Type.STRING },
+                  defaultUnit: { type: import_genai.Type.STRING },
+                  defaultLocation: { type: import_genai.Type.STRING },
+                  suggestedQuantity: { type: import_genai.Type.NUMBER },
+                  keywords: { type: import_genai.Type.ARRAY, items: { type: import_genai.Type.STRING } },
+                  matchedCatalogId: { type: import_genai.Type.STRING },
+                  imageKey: { type: import_genai.Type.STRING, enum: GLASSWARE_IMAGE_KEYS },
+                  confidenceNote: { type: import_genai.Type.STRING }
+                },
+                required: [
+                  "nameAr",
+                  "designationFr",
+                  "type",
+                  "category",
+                  "material",
+                  "capacities",
+                  "defaultCapacity",
+                  "precisionClass",
+                  "thermalResistance",
+                  "primaryUses",
+                  "careAndSafety",
+                  "defaultUnit",
+                  "defaultLocation",
+                  "suggestedQuantity",
+                  "keywords",
+                  "matchedCatalogId",
+                  "imageKey",
+                  "confidenceNote"
+                ]
+              }
+            }
+          });
+          const rawText = (response.text ?? "{}").trim();
+          const parsed = JSON.parse(rawText);
+          return res.status(200).json(parsed);
+        } catch (err) {
+          lastError = err;
+          const status = err?.status || err?.code;
+          const msg = err?.message || String(err);
+          const isDemandError = status === 503 || status === 429 || msg.includes("503") || msg.includes("429") || msg.includes("high demand") || msg.includes("UNAVAILABLE") || msg.includes("RESOURCE_EXHAUSTED");
+          if (isDemandError) {
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            continue;
+          }
+          break;
+        }
+      }
+      throw lastError;
+    } catch (error) {
+      const isDev = process.env.NODE_ENV !== "production";
+      if (isDev) console.error("Glassware identify error:", error);
+      return res.status(500).json({
+        error: isDev ? error?.message || "\u0641\u0634\u0644 \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0632\u062C\u0627\u062C\u064A\u0629 \u0628\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A." : "\u062A\u0639\u0630\u0631 \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0632\u062C\u0627\u062C\u064A\u0629 \u0628\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u062D\u0627\u0644\u064A\u0627\u064B. \u064A\u0631\u062C\u0649 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u062C\u062F\u062F\u0627\u064B."
+      });
+    }
+  });
   app.post("/api/admin/ai-insights", requireAuth, userGeminiLimiter, async (req, res) => {
     try {
       if (!req.isOwner) {
