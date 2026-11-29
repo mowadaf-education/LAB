@@ -7,7 +7,7 @@ import {
   PrintSettings,
   StockCardPrintOptions,
 } from '../types/printSettings';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { formatSchoolWithCommune, getCurrentAcademicYear, getCurrentFiscalYear, resolveActiveFiscalYear } from '../lib/utils';
 import {
   computeStockCardRowCounts,
   escapeHtml,
@@ -23,6 +23,7 @@ export interface GlasswareStockCardSchoolInfo {
   directorate: string;
   commune?: string;
   academicYear?: string;
+  fiscalYear?: string;
   officerRank?: string;
   officerRankCandidates?: Array<string | null | undefined>;
   educationLevel?: string;
@@ -282,7 +283,10 @@ export function renderGlasswareStockCardsHtml(
     schoolInfo.directorate || settings.institution.directorate || 'مديرية التربية'
   );
   const academicYear = escapeHtml(
-    schoolInfo.academicYear || settings.institution.academicYear || '2025 / 2026'
+    schoolInfo.academicYear || settings.institution.academicYear || getCurrentAcademicYear(new Date(), true)
+  );
+  const fiscalYear = escapeHtml(
+    schoolInfo.fiscalYear || settings.institution.fiscalYear || resolveActiveFiscalYear() || getCurrentFiscalYear()
   );
   const officerRankTitle = escapeHtml(
     (cardOpts.officerTitleOverride || '').trim() ||
@@ -646,7 +650,7 @@ export function renderGlasswareStockCardsHtml(
                   </tr>
                 </thead>
                 <tbody>
-                  <tr><td>${academicYear}</td><td></td><td>.... / .... / ....</td></tr>
+                  <tr><td>${fiscalYear}</td><td></td><td>.... / .... / ....</td></tr>
                 </tbody>
               </table>
             </div>

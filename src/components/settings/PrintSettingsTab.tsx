@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { usePrintSettings } from '../../context/PrintSettingsContext';
 import { useSchool } from '../../context/SchoolContext';
+import { resolveActiveLabRank } from '../../lib/utils';
 import { 
   PrintPaperSize, 
   PrintOrientation, 
@@ -40,7 +41,8 @@ export default function PrintSettingsTab() {
     openPrintPreview
   } = usePrintSettings();
 
-  const { schoolName } = useSchool();
+  const { schoolName, jobTitle } = useSchool();
+  const activeLabRank = resolveActiveLabRank(jobTitle, settings.signatures.labManagerTitle);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isTestPrinting, setIsTestPrinting] = useState(false);
 
@@ -522,7 +524,7 @@ export default function PrintSettingsTab() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div className="p-4 bg-surface-container rounded-2xl space-y-3">
                 <label className="flex items-center justify-between font-bold text-xs text-primary">
-                  <span>خانة المسؤول عن المخبر</span>
+                  <span>خانة {activeLabRank}</span>
                   <input
                     type="checkbox"
                     checked={sig.showLabManager}
@@ -534,7 +536,7 @@ export default function PrintSettingsTab() {
                   type="text"
                   value={sig.labManagerTitle}
                   onChange={(e) => updateSettings({ signatures: { ...sig, labManagerTitle: e.target.value } })}
-                  placeholder="الصفة الرسمية (مثال: المسؤول عن المخبر)"
+                  placeholder={`الصفة الرسمية (مثال: ${activeLabRank})`}
                   className="w-full px-4 py-2.5 rounded-xl bg-surface border border-outline-variant/30 text-xs font-semibold"
                 />
               </div>

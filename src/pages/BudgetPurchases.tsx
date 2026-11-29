@@ -24,7 +24,7 @@ import {
 } from '../services/purchaseOrderPrintService';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { useFeedback } from '../context/FeedbackContext';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { formatSchoolWithCommune, getCurrentAcademicYear, getCurrentFiscalYear, resolveActiveFiscalYear } from '../lib/utils';
 
 interface Supplier {
   id: string;
@@ -62,10 +62,11 @@ interface PurchaseOrder {
 interface BudgetConfig {
   annualBudget: number;
   fiscalYear: string;
+  fiscalYearMode?: 'auto' | 'manual';
 }
 
 export default function BudgetPurchases() {
-  const { schoolId, schoolName, directorate, commune, schoolLogo } = useSchool();
+  const { schoolId, schoolName, directorate, commune, schoolLogo, academicYear: schoolAcademicYear, fiscalYear: schoolFiscalYear } = useSchool();
   const { openPdfPreview } = usePdfPreview();
   const { openPrintPreview } = usePrintSettings();
   const { notify, confirm } = useFeedback();
@@ -76,7 +77,8 @@ export default function BudgetPurchases() {
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [budgetConfig, setBudgetConfig] = useState<BudgetConfig>({ 
     annualBudget: 0, 
-    fiscalYear: new Date().getFullYear().toString() 
+    fiscalYear: schoolFiscalYear || getCurrentFiscalYear(),
+    fiscalYearMode: 'auto'
   });
   const [lowStockSuggestions, setLowStockSuggestions] = useState<any[]>([]);
 
@@ -115,7 +117,13 @@ export default function BudgetPurchases() {
       // Fetch budget
       const budgetDoc = await getDoc(doc(getUserCollection(schoolId, 'budget_config'), 'budget'));
       if (budgetDoc.exists()) {
-        setBudgetConfig(budgetDoc.data() as BudgetConfig);
+        const rawBudget = budgetDoc.data() as BudgetConfig;
+        const fMode = rawBudget.fiscalYearMode === 'manual' ? 'manual' : 'auto';
+        setBudgetConfig({
+          ...rawBudget,
+          fiscalYearMode: fMode,
+          fiscalYear: resolveActiveFiscalYear(rawBudget.fiscalYear, fMode)
+        });
       }
 
       // Fetch suppliers
@@ -275,7 +283,16 @@ export default function BudgetPurchases() {
   const handleSaveBudget = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await setDoc(doc(getUserCollection(schoolId, 'budget_config'), 'budget'), budgetConfig);
+      const autoFiscal = getCurrentFiscalYear();
+      const mode: 'auto' | 'manual' =
+        budgetConfig.fiscalYear?.trim() === autoFiscal || !budgetConfig.fiscalYear?.trim() ? 'auto' : 'manual';
+      const payload: BudgetConfig = {
+        ...budgetConfig,
+        fiscalYear: mode === 'auto' ? autoFiscal : budgetConfig.fiscalYear.trim(),
+        fiscalYearMode: mode,
+      };
+      await setDoc(doc(getUserCollection(schoolId, 'budget_config'), 'budget'), payload);
+      setBudgetConfig(payload);
       setShowBudgetModal(false);
       fetchData();
     } catch (err) {
@@ -350,7 +367,7 @@ export default function BudgetPurchases() {
     schoolName,
     commune,
     customLogoUrl: schoolLogo,
-    academicYear: budgetConfig.fiscalYear ? `${budgetConfig.fiscalYear} / ${Number(budgetConfig.fiscalYear) + 1}` : '2025 / 2026',
+    academicYear: schoolAcademicYear || getCurrentAcademicYear(new Date(), true),
     laboratoryName: 'مخبر العلوم الفيزيائية والعلوم الطبيعية'
   });
 
@@ -1848,14 +1865,28 @@ export default function BudgetPurchases() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-primary mb-1">السنة المالية / الدراسية</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-primary">السنة المالية</label>
+                    <button
+                      type="button"
+                      onClick={() => setBudgetConfig({ ...budgetConfig, fiscalYear: getCurrentFiscalYear(), fiscalYearMode: 'auto' })}
+                      className="text-[10px] font-bold text-emerald-700 hover:underline"
+                    >
+                      ضبط آلي ({getCurrentFiscalYear()})
+                    </button>
+                  </div>
                   <input 
                     required 
                     type="text" 
                     value={budgetConfig.fiscalYear || ''} 
-                    onChange={e => setBudgetConfig({...budgetConfig, fiscalYear: e.target.value})} 
+                    onChange={e => setBudgetConfig({
+                      ...budgetConfig,
+                      fiscalYear: e.target.value,
+                      fiscalYearMode: e.target.value.trim() === getCurrentFiscalYear() ? 'auto' : 'manual'
+                    })} 
                     className="w-full bg-surface-container px-4 py-2.5 rounded-xl border border-outline-variant focus:border-primary outline-none text-xs" 
                   />
+                  <p className="text-[10px] text-secondary mt-1">تبدأ السنة المالية من جانفي ({getCurrentFiscalYear()})</p>
                 </div>
                 
                 <div className="pt-3 flex gap-3">

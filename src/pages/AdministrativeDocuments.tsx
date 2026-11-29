@@ -42,7 +42,8 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSchool } from '../context/SchoolContext';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { useUserRole } from '../context/UserRoleContext';
+import { formatSchoolWithCommune, normalizeLabSignersList, replaceDefaultAndLegacyLabRanks, resolveActiveLabRank } from '../lib/utils';
 import { PrintService } from '../services/printService';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
@@ -134,7 +135,8 @@ export interface SavedAdminDoc {
   createdAt: any;
 }
 
-const TEMPLATES: AdminTemplateItem[] = [
+function getAdministrativeTemplates(activeLabRank: string): AdminTemplateItem[] {
+  return [
   // --- 1. الطلبات الإدارية (Requests) ---
   {
     id: 'req-signature-griffe-and-service-stamp',
@@ -147,7 +149,7 @@ const TEMPLATES: AdminTemplateItem[] = [
     keywords: ['أختام', 'اختام', 'ختم', 'إمضاء', 'امضاء', 'مصلحة', 'مستطيل', 'griffe', 'cachet', 'طابع', 'توقيع', 'المقتصد', 'المصالح الاقتصادية', 'trodat'],
     routingType: 'financial',
     recipientDefault: 'السيد: مدير المؤسسة — عن طريق السيد: المقتصد (المسير المالي والمادي)',
-    senderDefault: 'الملحق الرئيس بالمخابر / مسير المخبر',
+    senderDefault: activeLabRank,
     departmentDefault: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
     academicYearDefault: '2026 / 2027',
     locationDefault: 'عين كرشة',
@@ -172,7 +174,7 @@ const TEMPLATES: AdminTemplateItem[] = [
       {
         col1: '01',
         col2: 'ختم الإمضاء الشخصي (Griffe de signature)',
-        col3: 'السطر 1: الملحق الرئيس بالمخابر\nالسطر 2: عسول فيصل',
+        col3: `السطر 1: ${activeLabRank}\nالسطر 2: عسول فيصل`,
         col4: '38 × 14 مم',
         col5: 'ختم أوتوماتيكي محبر ذاتياً (الرتبة والاسم فقط — حبر أزرق إداري)'
       },
@@ -197,20 +199,20 @@ const TEMPLATES: AdminTemplateItem[] = [
     keywords: ['أختام', 'اختام', 'ختم', 'إمضاء', 'امضاء', 'شخصي', 'griffe', 'signature', 'توقيع', 'المقتصد', 'رتبة', '38x14'],
     routingType: 'financial',
     recipientDefault: 'السيد: مدير المؤسسة — عن طريق السيد: المقتصد (المسير المالي)',
-    senderDefault: 'عسول فيصل / الملحق الرئيس بالمخابر',
+    senderDefault: `عسول فيصل / ${activeLabRank}`,
     departmentDefault: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
     academicYearDefault: '2026 / 2027',
     locationDefault: 'عين كرشة',
     subjectDefault: 'طلب صنع وتوفير ختم الإمضاء الإداري الشخصي (Griffe de signature)',
     contentDefault: `أتشرف بأن أتقدم إلى سيادتكم المحترمة بهذا الطلب قصد التكرم بالموافقة على إنجاز ختم الإمضاء الإداري الخاص بي (Griffe de signature).
 
-نحيطكم علماً بأن هذا الختم يقتصر حصراً وفق التنظيم الإداري المعمول به على سطرين: الرتبة والاسم فقط (الملحق الرئيس بالمخابر / عسول فيصل) بمقاس 38 × 14 مم، وتستلزم مهامنا التقنية والإدارية اليومية بالمخبر توظيفه للتأشير والمصادقة على السجلات الرسمية والوثائق الدورية (كبطاقات جرد العتاد، كشوفات استهلاك المحاليل، وسندات تحضير الحصص المخبرية) لتفادي أي التباس وتأكيد الصفة القانونية.`,
+نحيطكم علماً بأن هذا الختم يقتصر حصراً وفق التنظيم الإداري المعمول به على سطرين: الرتبة والاسم فقط (${activeLabRank} / عسول فيصل) بمقاس 38 × 14 مم، وتستلزم مهامنا التقنية والإدارية اليومية بالمخبر توظيفه للتأشير والمصادقة على السجلات الرسمية والوثائق الدورية (كبطاقات جرد العتاد، كشوفات استهلاك المحاليل، وسندات تحضير الحصص المخبرية) لتفادي أي التباس وتأكيد الصفة القانونية.`,
     notesDefault: 'ملاحظة: يحتوي الختم حصراً على الرتبة والاسم فقط بمقاس معتمد 38 × 14 مم (دون أي عبارات أو أسطر إضافية).',
     closingFormulaDefault: 'وتقبلوا منا، سيدي المدير، فائق التقدير والاحترام وعظيم الامتنان.',
     hasTable: true,
     tableHeaders: ['الرقم', 'عنصر البيانات', 'النص المطلوب نقشه على الختم', 'المواصفة والنوع'],
     defaultRows: [
-      { col1: '01', col2: 'الرتبة والصفة (السطر 1)', col3: 'الملحق الرئيس بالمخابر', col4: 'خط واضح' },
+      { col1: '01', col2: 'الرتبة والصفة (السطر 1)', col3: activeLabRank, col4: 'خط واضح' },
       { col1: '02', col2: 'الاسم واللقب (السطر 2)', col3: 'عسول فيصل', col4: 'خط واضح عريض' },
       { col1: '03', col2: 'المقاس ونوع الجهاز', col3: '38 × 14 مم', col4: 'أوتوماتيكي مع وسادة حبر مدمجة (Trodat / Colop)' },
       { col1: '04', col2: 'لون الحبر والمواصفة', col3: 'أزرق إداري كلاسيكي (Bleu)', col4: 'يحتوي على الرتبة والاسم فقط' }
@@ -228,7 +230,7 @@ const TEMPLATES: AdminTemplateItem[] = [
     keywords: ['أختام', 'اختام', 'ختم', 'مصلحة', 'مستطيل', 'cachet', 'service', 'rectangulaire', 'طابع', 'إطار مزدوج', '47x18'],
     routingType: 'financial',
     recipientDefault: 'السيد: مدير المؤسسة — عن طريق السيد: المقتصد (المسير المالي والمادي)',
-    senderDefault: 'الملحق الرئيس بالمخابر / مسير المخبر',
+    senderDefault: activeLabRank,
     departmentDefault: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
     academicYearDefault: '2026 / 2027',
     locationDefault: 'عين كرشة',
@@ -245,7 +247,7 @@ const TEMPLATES: AdminTemplateItem[] = [
       { col1: 'السطر 2', col2: 'اسم المصلحة / المخبر', col3: 'مخبر العلوم الفيزيائية والعلوم الطبيعية', col4: 'خط واضح مميز — مقاس: 47 × 18 مم' },
       { col1: 'ملاحظة', col2: 'الشكل ونوع الحبر', col3: 'ختم أوتوماتيكي محبر ذاتياً (أزرق إداري)', col4: 'حبر أزرق عالي الثبات' }
     ],
-    signers: ['مسؤول المخبر / الأستاذ المنسق', 'المصالح الاقتصادية', 'قرار ومصادقة السيد المدير']
+    signers: [`${activeLabRank} / الأستاذ المنسق`, 'المصالح الاقتصادية', 'قرار ومصادقة السيد المدير']
   },
   {
     id: 'req-inventory-registers-cards',
@@ -255,7 +257,7 @@ const TEMPLATES: AdminTemplateItem[] = [
     tag: 'سجلات وبطاقات الجرد',
     routingType: 'direct',
     recipientDefault: 'السيد: مدير المؤسسة',
-    senderDefault: 'الملحق الرئيس بالمخابر',
+    senderDefault: activeLabRank,
     departmentDefault: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
     academicYearDefault: '2026 / 2027',
     locationDefault: 'عين كرشة',
@@ -269,7 +271,7 @@ const TEMPLATES: AdminTemplateItem[] = [
       { col1: '2', col2: 'سجل استعمال واستغلال الوسائل المخبرية', col3: '(نموذج 36.3)', col4: '1', col5: 'سجل' },
       { col1: '3', col2: 'بطاقات الجرد الفردية للوسائل والتجهيزات', col3: '(نموذج 2.6.2)', col4: '200', col5: 'بطاقة كرتونية' }
     ],
-    signers: ['الملحق الرئيس بالمخابر', 'مدير المؤسسة']
+    signers: [activeLabRank, 'مدير المؤسسة']
   },
   {
     id: 'req-equipment-purchase',
@@ -278,7 +280,7 @@ const TEMPLATES: AdminTemplateItem[] = [
     subTitle: 'نموذج موجه للمدير والمقتصد لطلب وسائل تعليمية ومحاليل كيميائية',
     tag: 'طلب اقتناء',
     recipientDefault: 'السيد: مدير المؤسسة التربوية (عن طريق السيد المقتصد)',
-    senderDefault: 'الأستاذ المسؤول عن مادة العلوم الفيزيائية / مسير المخبر',
+    senderDefault: `الأستاذ المسؤول عن مادة العلوم الفيزيائية / ${activeLabRank}`,
     subjectDefault: 'طلب تزويد المخبر بالعتاد والمواد الكيميائية الضرورية للموسم الدراسي',
     contentDefault: `يشرفني أن أتقدم إلى سيادتكم المحترمة بهذا الطلب قصد التكرم بالموافقة على تزويد المخبر بالعتاد والوسائل التعليمية والمواد الكيميائية المبينة في الجدول أسفله، وذلك قصد تمكين الأساتذة والتلاميذ من إنجاز الأعمال التطبيقية والتجارب المقررة في المناهج الرسمية في أحسن الظروف ووفق المعايير البيداغوجية المعتمدة.`,
     notesDefault: 'ملاحظة: تم ترتيب المواد حسب درجة الأولوية والاستعجال لإنجاز البرامج البيداغوجية المقررة.',
@@ -290,7 +292,7 @@ const TEMPLATES: AdminTemplateItem[] = [
       { col1: '03', col2: 'أنابيب اختبار زجاجية قياس 16*160', col3: '50 أنبوب', col4: 'مع حوامل خشبية' },
       { col1: '04', col2: 'ميزان إلكتروني حساس دقة 0.01g', col3: '02 جهاز', col4: 'مع محول كهربائي' }
     ],
-    signers: ['الأستاذ / مسير المخبر', 'المصالح المالية والمادية (المقتصد)', 'تأشيرة وموافقة السيد المدير']
+    signers: [`الأستاذ / ${activeLabRank}`, 'المصالح المالية والمادية (المقتصد)', 'تأشيرة وموافقة السيد المدير']
   },
   {
     id: 'req-maintenance-repair',
@@ -310,7 +312,7 @@ const TEMPLATES: AdminTemplateItem[] = [
       { col1: '02', col2: 'مولد تيار مستمر ومتناوب 0-12V', col3: 'انقطاع المنصهرة وحرق بالمقاومة', col4: 'صيانة كهربائية داخلية' },
       { col1: '03', col2: 'ميزان رقمي دقيق N°02', col3: 'عدم استقرار القراءة والصفير', col4: 'معايرة الحساس الداخلي' }
     ],
-    signers: ['مسير المخبر', 'المقتصد', 'السيد المدير']
+    signers: [activeLabRank, 'المقتصد', 'السيد المدير']
   },
   {
     id: 'req-safety-equipment',
@@ -366,7 +368,7 @@ const TEMPLATES: AdminTemplateItem[] = [
     defaultRows: [
       { col1: 'مساء الثلاثاء', col2: 'من 14:30 إلى 16:30', col3: 'تجارب تحضير الروبوت ومعايرة المحاليل', col4: '12 تلميذاً مع أستاذ مؤطر' }
     ],
-    signers: ['الأستاذ المؤطر', 'مسير المخبر', 'مدير المؤسسة']
+    signers: ['الأستاذ المؤطر', activeLabRank, 'مدير المؤسسة']
   },
   {
     id: 'req-leave-absence',
@@ -400,7 +402,7 @@ const TEMPLATES: AdminTemplateItem[] = [
     defaultRows: [
       { col1: '2026/10/04 - 10:15 صباحاً', col2: 'طاولة التجريب رقم 03', col3: 'انكسار أنبوب وتسرب طفيف لمحلول حمضي مخفف دون إصابات بشرية', col4: 'معادلة الحمض ببيكربونات الصوديوم وتهوية القاعة فوراً' }
     ],
-    signers: ['أستاذ الحصة الشاهد', 'مسير المخبر', 'طبيب / ممرض الصحة المدرسية', 'مدير المؤسسة']
+    signers: ['أستاذ الحصة الشاهد', activeLabRank, 'طبيب / ممرض الصحة المدرسية', 'مدير المؤسسة']
   },
   {
     id: 'rep-trimester-status',
@@ -439,7 +441,7 @@ const TEMPLATES: AdminTemplateItem[] = [
       { col1: 'جهاز راسم الاهتزاز المهبطي أنالوج', col2: 'جرد: 88/11', col3: '2011', col4: 'حرق بالمحول عالي التوتر وانعدام قطع الغيار الأصلية' },
       { col1: 'مضخة تفريغ الهواء يدوية', col2: 'جرد: 205/14', col3: '2014', col4: 'تلف الأسطوانة والمانومتر وتسرب مستمر' }
     ],
-    signers: ['تقني / مسير المخبر', 'أستاذ المادة ذو الخبرة', 'المقتصد', 'مدير المؤسسة']
+    signers: [activeLabRank, 'أستاذ المادة ذو الخبرة', 'المقتصد', 'مدير المؤسسة']
   },
   {
     id: 'rep-expired-chemicals',
@@ -498,7 +500,7 @@ const TEMPLATES: AdminTemplateItem[] = [
       { col1: '042/PHY', col2: 'راسم اهتزاز مهبطي قديم', col3: '2005', col4: '00.00 دج (هالك)', col5: 'شطب وتحويل لمستودع الخردة' } as any,
       { col1: '115/BIO', col2: 'مجموعة زجاجيات متصدعة ومشروخة', col3: '2012', col4: '00.00 دج (متلاشٍ)', col5: 'إتلاف تام' } as any
     ],
-    signers: ['مسير المخبر', 'المقتصد', 'أستاذ ممثل عن المادة', 'مدير المؤسسة']
+    signers: [activeLabRank, 'المقتصد', 'أستاذ ممثل عن المادة', 'مدير المؤسسة']
   },
   {
     id: 'min-breakage-loss',
@@ -515,12 +517,12 @@ const TEMPLATES: AdminTemplateItem[] = [
     defaultRows: [
       { col1: 'اسم التلميذ هنا', col2: '2 ع ت 1 - فوج أ', col3: 'مخبار مدرج زجاجي 250 مل', col4: 'سقوط عرضي - تعويض عيني بالمطابقة' }
     ],
-    signers: ['التلميذ(ة) المعني', 'أستاذ الحصة', 'مسير المخبر', 'المقتصد']
+    signers: ['التلميذ(ة) المعني', 'أستاذ الحصة', activeLabRank, 'المقتصد']
   },
   {
     id: 'min-coordination-meeting',
     category: 'minutes',
-    title: 'محضر جلسة تنسيقية لأساتذة المادة ومسؤول المخبر',
+    title: `محضر جلسة تنسيقية لأساتذة المادة و${activeLabRank}`,
     subTitle: 'تنسيق رزنامة التجارب، توزيع القاعات، ومتابعة الاحتياجات الدورية',
     tag: 'جلسة تنسيقية',
     recipientDefault: 'السيد: مدير المؤسسة ومفتش المادة البيداغوجي',
@@ -531,10 +533,10 @@ const TEMPLATES: AdminTemplateItem[] = [
     hasTable: true,
     tableHeaders: ['نقطة جدول الأعمال', 'المناقشات والآراء المطروحة', 'القرار والاتفاق المتخذ', 'المسؤول عن التنفيذ'],
     defaultRows: [
-      { col1: 'رزنامة الأعمال التطبيقية', col2: 'تنسيق التوقيت وتفادي التداخل بين الأساتذة', col3: 'اعتماد الرزنامة الأسبوعية الموحدة', col4: 'مسير المخبر والأساتذة' },
+      { col1: 'رزنامة الأعمال التطبيقية', col2: 'تنسيق التوقيت وتفادي التداخل بين الأساتذة', col3: 'اعتماد الرزنامة الأسبوعية الموحدة', col4: `${activeLabRank} والأساتذة` },
       { col1: 'تدابير السلامة والنفايات', col2: 'عزل المحاليل الخطرة وعدم سكبها في المجاري', col3: 'توفير عبوات خاصة لجمع النفايات', col4: 'الجميع' }
     ],
-    signers: ['أساتذة المادة الحاضرون', 'مسير المخبر', 'منسق المادة', 'تأشيرة مدير المؤسسة']
+    signers: ['أساتذة المادة الحاضرون', activeLabRank, 'منسق المادة', 'تأشيرة مدير المؤسسة']
   },
 
   // --- 4. الاستمارات وبطاقات التسيير (Forms & Management Cards) ---
@@ -563,7 +565,7 @@ const TEMPLATES: AdminTemplateItem[] = [
       {
         col1: '01',
         col2: 'ختم الإمضاء الشخصي (Griffe de signature)',
-        col3: 'السطر 1: الملحق الرئيس بالمخابر\nالسطر 2: عسول فيصل',
+        col3: `السطر 1: ${activeLabRank}\nالسطر 2: عسول فيصل`,
         col4: '38 × 14 مم',
         col5: '01 جهاز أوتوماتيكي محبر ذاتياً (الرتبة والاسم فقط)'
       },
@@ -575,7 +577,7 @@ const TEMPLATES: AdminTemplateItem[] = [
         col5: '01 ختم بإطار مستطيل رسمي مزدوج (اسم المؤسسة والبلدية + اسم المخبر فقط)'
       }
     ],
-    signers: ['صاحب الختم / مسؤول المخبر', 'المقتصد (تأشيرة الاعتماد وسند الطلب)', 'تأشيرة وختم مدير المؤسسة (أمر بالصرف)']
+    signers: [`صاحب الختم / ${activeLabRank}`, 'المقتصد (تأشيرة الاعتماد وسند الطلب)', 'تأشيرة وختم مدير المؤسسة (أمر بالصرف)']
   },
   {
     id: 'form-equipment-loan',
@@ -586,14 +588,14 @@ const TEMPLATES: AdminTemplateItem[] = [
     recipientDefault: 'أرشيف تسيير المخبر وسجل الإعارات',
     senderDefault: 'الأستاذ المستعير: ...................... / مادة التدريس: ......................',
     subjectDefault: 'استمارة تسليم واسترجاع وسائل تعليمية مخبرية',
-    contentDefault: `أقر أنا الموقع أدناه، الأستاذ(ة) المذكور، بأنني استلمت من مسير المخبر التجهيزات والوسائل التعليمية المبينة بالجدول في حالة جيدة وسليمة وصالحة للاستعمال، وأتعهد باستغلالها في الإطار البيداغوجي المخصص لها، وإعادتها فور انتهاء الحصة المقررة بحالتها الأصلية.`,
+    contentDefault: `أقر أنا الموقع أدناه، الأستاذ(ة) المذكور، بأنني استلمت من ${activeLabRank} التجهيزات والوسائل التعليمية المبينة بالجدول في حالة جيدة وسليمة وصالحة للاستعمال، وأتعهد باستغلالها في الإطار البيداغوجي المخصص لها، وإعادتها فور انتهاء الحصة المقررة بحالتها الأصلية.`,
     hasTable: true,
     tableHeaders: ['اسم العتاد والوسيلة', 'الرقم التسلسلي / الكود', 'تاريخ الاستلام وساعة الخروج', 'تاريخ وساعة الإرجاع وحالة العتاد'],
     defaultRows: [
       { col1: 'مجسم الجهاز الهضمي للإنسان', col2: 'BIO-MOD-08', col3: '2026/10/04 - 08:30', col4: '2026/10/04 - 10:30 (سليم)' },
       { col1: 'صندوق عدسات ومرايا بصرية', col2: 'OPT-BOX-02', col3: '2026/10/04 - 10:30', col4: 'قيد الاستعمال' }
     ],
-    signers: ['الأستاذ المستعير', 'مسير المخبر (عند التسليم)', 'مسير المخبر (عند الاسترجاع)']
+    signers: ['الأستاذ المستعير', `${activeLabRank} (عند التسليم)`, `${activeLabRank} (عند الاسترجاع)`]
   },
   {
     id: 'form-tech-equipment-sheet',
@@ -633,10 +635,14 @@ const TEMPLATES: AdminTemplateItem[] = [
     signers: ['الأستاذ المستلم', 'المسؤول عن خزانة المواد الكيميائية', 'تأشيرة مدير المؤسسة']
   }
 ];
+}
 
 export default function AdministrativeDocuments() {
   const navigate = useNavigate();
-  const { schoolName, directorate, commune, academicYear } = useSchool();
+  const { schoolName, directorate, commune, academicYear, jobTitle } = useSchool();
+  const { userProfile } = useUserRole();
+  const activeLabRank = resolveActiveLabRank(jobTitle, userProfile?.grade);
+  const templates = useMemo(() => getAdministrativeTemplates(activeLabRank), [activeLabRank]);
   const country = 'الجمهورية الجزائرية الديمقراطية الشعبية';
   const ministry = 'وزارة التربية الوطنية';
   const { openPdfPreview } = usePdfPreview();
@@ -701,10 +707,14 @@ export default function AdministrativeDocuments() {
 
   // Stamp Customization & Visual Diagram States
   const [stampGriffeName, setStampGriffeName] = useState<string>('عسول فيصل');
-  const [stampGriffeGrade, setStampGriffeGrade] = useState<string>('الملحق الرئيس بالمخابر');
+  const [stampGriffeGrade, setStampGriffeGrade] = useState<string>(() => activeLabRank);
   const [stampServiceSchool, setStampServiceSchool] = useState<string>('');
   const [stampServiceDept, setStampServiceDept] = useState<string>('مخبر العلوم الفيزيائية والعلوم الطبيعية');
   const [includeStampVisualDiagram, setIncludeStampVisualDiagram] = useState<boolean>(true);
+
+  useEffect(() => {
+    setStampGriffeGrade(activeLabRank);
+  }, [activeLabRank]);
 
   const handleSelectFormatType = (fmt: DocFormatType) => {
     setDocFormatType(fmt);
@@ -748,15 +758,21 @@ export default function AdministrativeDocuments() {
     loadSavedDocuments();
   }, []);
 
-  const sanitizeNazirTerm = (val?: string) => (val ? String(val).replace(/ناظر\s*الدروس/g, 'الناظر') : '');
+  const sanitizeTerm = (val?: string) => {
+    const nazirCleaned = val ? String(val).replace(/ناظر\s*الدروس/g, 'الناظر') : '';
+    return replaceDefaultAndLegacyLabRanks(nazirCleaned, activeLabRank);
+  };
+  const sanitizeNazirTerm = sanitizeTerm;
 
   const normalizeSavedDoc = (doc: SavedAdminDoc): SavedAdminDoc => ({
     ...doc,
-    recipient: sanitizeNazirTerm(doc.recipient),
-    subject: sanitizeNazirTerm(doc.subject),
-    content: sanitizeNazirTerm(doc.content),
-    notes: doc.notes ? sanitizeNazirTerm(doc.notes) : doc.notes,
-    signers: Array.isArray(doc.signers) ? doc.signers.map(s => sanitizeNazirTerm(s)) : doc.signers
+    title: sanitizeTerm(doc.title),
+    sender: sanitizeTerm(doc.sender),
+    recipient: sanitizeTerm(doc.recipient),
+    subject: sanitizeTerm(doc.subject),
+    content: sanitizeTerm(doc.content),
+    notes: doc.notes ? sanitizeTerm(doc.notes) : doc.notes,
+    signers: Array.isArray(doc.signers) ? doc.signers.map(s => sanitizeTerm(s)) : doc.signers
   });
 
   const loadSavedDocuments = async () => {
@@ -800,7 +816,7 @@ export default function AdministrativeDocuments() {
     let signersList: string[] = [];
 
     const currentSender = customSender || docSender;
-    const baseSender = currentSender ? currentSender.split('/')[0].trim() : 'الملحق الرئيس بالمخابر';
+    const baseSender = currentSender ? replaceDefaultAndLegacyLabRanks(currentSender.split('/')[0].trim(), activeLabRank) : activeLabRank;
 
     switch (type) {
       case 'hierarchical_nazir':
@@ -840,7 +856,7 @@ export default function AdministrativeDocuments() {
     const chosenRouting = overrideRouting || template.routingType || 'direct';
     setDocRouting(chosenRouting);
 
-    const baseSender = template.senderDefault ? template.senderDefault.split('/')[0].trim() : 'الملحق الرئيس بالمخابر';
+    const baseSender = template.senderDefault ? template.senderDefault.split('/')[0].trim() : activeLabRank;
     if (chosenRouting === 'hierarchical_nazir') {
       setDocRecipient('السيد: مدير المؤسسة — تحت إشراف السيد: الناظر');
       setDocSigners([baseSender, 'تحت إشراف الناظر', 'مدير المؤسسة']);
@@ -890,13 +906,13 @@ export default function AdministrativeDocuments() {
       const namePart = rawSender.includes('/') ? rawSender.split('/')[0].trim() : rawSender;
       const baseName = namePart && !namePart.includes('الملحق') && !namePart.includes('الموظف') && !namePart.includes('المسؤول') ? namePart : 'عسول فيصل';
       setStampGriffeName(baseName);
-      setStampGriffeGrade('الملحق الرئيس بالمخابر');
+      setStampGriffeGrade(activeLabRank);
       setStampServiceSchool(formattedSchool || 'متوسطة قطاف الطاهر - عين كرشة');
       setStampServiceDept(template.departmentDefault || 'مخبر العلوم الفيزيائية والعلوم الطبيعية');
       setIncludeStampVisualDiagram(true);
     } else {
       setStampGriffeName(template.senderDefault ? template.senderDefault.split('/')[0].trim() : '');
-      setStampGriffeGrade('الملحق الرئيس بالمخابر');
+      setStampGriffeGrade(activeLabRank);
       setStampServiceSchool(formattedSchool || 'متوسطة قطاف الطاهر - عين كرشة');
       setStampServiceDept(template.departmentDefault || 'مخبر العلوم الفيزيائية والعلوم الطبيعية');
       setIncludeStampVisualDiagram(false);
@@ -908,7 +924,7 @@ export default function AdministrativeDocuments() {
 
   // Open saved document
   const handleOpenSavedDoc = (savedDoc: SavedAdminDoc) => {
-    const parentTpl = TEMPLATES.find(t => t.id === savedDoc.templateId) || {
+    const parentTpl = templates.find(t => t.id === savedDoc.templateId) || {
       id: savedDoc.templateId || 'custom',
       category: (savedDoc.category as any) || 'requests',
       formatType: savedDoc.formatType || 'correspondence',
@@ -944,7 +960,7 @@ export default function AdministrativeDocuments() {
     setDocContent(normalizedDoc.content || '');
     setDocNotes(normalizedDoc.notes || '');
     setDocRows(normalizedDoc.rows || []);
-    setDocSigners(normalizedDoc.signers || ['الملحق الرئيس بالمخابر', 'مدير المؤسسة']);
+    setDocSigners(normalizedDoc.signers || [activeLabRank, 'مدير المؤسسة']);
     setDocTableHeaders(normalizedDoc.tableHeaders || parentTpl.tableHeaders || ['الرقم', 'البيان والتعيين', 'الكمية / المواصفة', 'الملاحظات']);
 
     // Restore format & paper preferences
@@ -973,13 +989,13 @@ export default function AdministrativeDocuments() {
       const namePart = rawSender.includes('/') ? rawSender.split('/')[0].trim() : rawSender;
       const baseName = namePart && !namePart.includes('الملحق') && !namePart.includes('الموظف') && !namePart.includes('المسؤول') ? namePart : 'عسول فيصل';
       setStampGriffeName(baseName);
-      setStampGriffeGrade('الملحق الرئيس بالمخابر');
+      setStampGriffeGrade(activeLabRank);
       setStampServiceSchool(formattedSchool || 'متوسطة قطاف الطاهر - عين كرشة');
       setStampServiceDept(savedDoc.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية');
       setIncludeStampVisualDiagram(true);
     } else {
       setStampGriffeName(savedDoc.sender ? savedDoc.sender.split('/')[0].trim() : '');
-      setStampGriffeGrade('الملحق الرئيس بالمخابر');
+      setStampGriffeGrade(activeLabRank);
       setStampServiceSchool(formattedSchool || 'متوسطة قطاف الطاهر - عين كرشة');
       setStampServiceDept(savedDoc.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية');
       setIncludeStampVisualDiagram(false);
@@ -1276,12 +1292,13 @@ export default function AdministrativeDocuments() {
     ` : '';
 
     // Signers and Official Stamps
+    const normalizedHtmlSigners = normalizeLabSignersList(docSigners, activeLabRank);
     const signaturesHtml = `
       <div style="display: flex; justify-content: space-between; margin-top: 30px; padding-top: 10px; text-align: center;">
-        ${docSigners.map(sig => `
+        ${normalizedHtmlSigners.map(sig => `
           <div style="flex: 1; margin: 0 10px; border-top: 1px dashed #94a3b8; padding-top: 8px;">
             <div style="font-weight: bold; font-size: 13px; color: #1e293b;">${sig}</div>
-            <div style="height: 25px; margin-top: 4px; color: #64748b; font-size: 11px;">(التوقيع والختم)</div>
+            <div style="height: 25px; margin-top: 4px; color: #64748b; font-size: 11px;">(الختم والإمضاء)</div>
             ${showStampSpace ? `
               <div style="width: 72px; height: 72px; margin: 6px auto 0; border: 1.5px dashed #cbd5e1; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 9.5px; color: #94a3b8; line-height: 1.2;">
                 موضع الختم الرسمي
@@ -1312,7 +1329,7 @@ export default function AdministrativeDocuments() {
           <div style="text-align: center; margin: 6px 0;">
             <div style="font-size: 11px; font-weight: bold; color: #475569; margin-bottom: 5px;">1. ختم الإمضاء الشخصي (Griffe de signature) — قياس: 38×14 مم</div>
             <div style="display: inline-flex; flex-direction: column; justify-content: center; align-items: center; width: 220px; height: 68px; border: 1.5px solid #1d4ed8; border-radius: 4px; padding: 6px 10px; color: #1e40af; font-family: 'Cairo', 'Segoe UI', sans-serif; text-align: center; box-shadow: 0 1px 3px rgba(37,99,235,0.1); background-color: #eff6ff;">
-              <div style="font-size: 12px; font-weight: bold; color: #1d4ed8; line-height: 1.3;">${stampGriffeGrade || 'الملحق الرئيس بالمخابر'}</div>
+              <div style="font-size: 12px; font-weight: bold; color: #1d4ed8; line-height: 1.3;">${sanitizeTerm(stampGriffeGrade) || activeLabRank}</div>
               <div style="font-size: 14px; font-weight: 900; line-height: 1.3; margin-top: 3px; color: #1e3a8a;">${stampGriffeName || 'عسول فيصل'}</div>
             </div>
             <div style="font-size: 10px; color: #64748b; margin-top: 3px;">الرتبة والاسم فقط (38×14 مم — طابع أوتوماتيكي محبر ذاتياً)</div>
@@ -1448,13 +1465,13 @@ export default function AdministrativeDocuments() {
 
           ${formatHeaderHtml}
 
-          <div class="body-content">${docContent}</div>
+          <div class="body-content">${sanitizeTerm(docContent)}</div>
 
           ${tableHtml}
 
           ${stampVisualDiagramHtml}
 
-          ${docNotes ? `<div class="notes-box"><strong>ملاحظة هامة:</strong> ${docNotes}</div>` : ''}
+          ${docNotes ? `<div class="notes-box"><strong>ملاحظة هامة:</strong> ${sanitizeTerm(docNotes)}</div>` : ''}
 
           ${(closingFormula && closingFormula !== 'بدون عبارة ختامية') ? `<div class="closing-formula">${closingFormula}</div>` : ''}
 
@@ -1768,7 +1785,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
     const normQuery = normalizeSearch(searchQuery);
     const queryTokens = normQuery.split(/\s+/).filter(Boolean);
 
-    return TEMPLATES.filter(t => {
+    return templates.filter(t => {
       // Category filter
       let matchesCategory = false;
       if (activeTab === 'all') {
@@ -1877,13 +1894,13 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                 subTitle: 'نموذج فارغ قابل للتعديل والطباعة المباشرة',
                 tag: 'وثيقة مخصصة',
                 recipientDefault: 'السيد: مدير المؤسسة التربوية',
-                senderDefault: 'مسؤول المخبر / أستاذ المادة',
+                senderDefault: `${activeLabRank} / أستاذ المادة`,
                 subjectDefault: 'الموضوع: ............................................',
                 contentDefault: 'يشرفني أن أتقدم إلى سيادتكم المحترمة بهذه المراسلة قصد .................................................',
                 hasTable: true,
                 tableHeaders: ['الرقم', 'البيان', 'الكمية', 'ملاحظات'],
                 defaultRows: [{ col1: '01', col2: '', col3: '', col4: '' }],
-                signers: ['المحرر / مسؤول المخبر', 'المقتصد', 'مدير المؤسسة']
+                signers: [`المحرر / ${activeLabRank}`, 'المقتصد', 'مدير المؤسسة']
               });
             }}
             className="px-5 py-3.5 bg-surface text-primary border border-outline-variant/40 hover:bg-surface-container rounded-2xl font-bold transition-all flex items-center gap-2 text-sm shadow-xs"
@@ -1907,7 +1924,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
             }`}
           >
             <span>جميع النماذج</span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/15 font-mono">{TEMPLATES.length}</span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/15 font-mono">{templates.length}</span>
           </button>
 
           {/* DEDICATED STAMPS TAB */}
@@ -1922,7 +1939,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
             <Stamp size={14} className={activeTab === 'stamps' ? 'text-white' : 'text-blue-600 dark:text-blue-400'} />
             <span>أختام الإدارة والمصلحة (Griffe & Cachet)</span>
             <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/15 font-mono">
-              {TEMPLATES.filter(t => t.isStamp || t.id.includes('stamp') || t.id.includes('griffe') || t.tag.includes('ختم')).length}
+              {templates.filter(t => t.isStamp || t.id.includes('stamp') || t.id.includes('griffe') || t.tag.includes('ختم')).length}
             </span>
           </button>
 
@@ -1936,7 +1953,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
           >
             <span>الطلبات الإدارية</span>
             <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/15 font-mono">
-              {TEMPLATES.filter(t => t.category === 'requests').length}
+              {templates.filter(t => t.category === 'requests').length}
             </span>
           </button>
 
@@ -1950,7 +1967,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
           >
             <span>التقارير وحوادث المخبر</span>
             <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/15 font-mono">
-              {TEMPLATES.filter(t => t.category === 'reports').length}
+              {templates.filter(t => t.category === 'reports').length}
             </span>
           </button>
 
@@ -1964,7 +1981,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
           >
             <span>المحاضر الرسمية</span>
             <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/15 font-mono">
-              {TEMPLATES.filter(t => t.category === 'minutes').length}
+              {templates.filter(t => t.category === 'minutes').length}
             </span>
           </button>
 
@@ -1978,7 +1995,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
           >
             <span>الاستمارات وبطاقات التسيير</span>
             <span className="px-2 py-0.5 rounded-full text-[10px] bg-black/15 font-mono">
-              {TEMPLATES.filter(t => t.category === 'forms').length}
+              {templates.filter(t => t.category === 'forms').length}
             </span>
           </button>
 
@@ -2112,7 +2129,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          const matchedTpl = TEMPLATES.find(t => t.id === doc.templateId) || {
+                          const matchedTpl = templates.find(t => t.id === doc.templateId) || {
                             id: doc.templateId,
                             category: doc.category as any,
                             title: doc.title,
@@ -2122,7 +2139,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                             senderDefault: doc.sender,
                             subjectDefault: doc.subject,
                             contentDefault: doc.content,
-                            signers: doc.signers || ['مسير المخبر', 'المدير'],
+                            signers: doc.signers || [activeLabRank, 'المدير'],
                             hasTable: !!(doc.rows && doc.rows.length > 0)
                           };
                           handleDownloadWord(matchedTpl, doc);
@@ -2137,7 +2154,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          const matchedTpl = TEMPLATES.find(t => t.id === doc.templateId) || {
+                          const matchedTpl = templates.find(t => t.id === doc.templateId) || {
                             id: doc.templateId,
                             category: doc.category as any,
                             title: doc.title,
@@ -2147,7 +2164,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                             senderDefault: doc.sender,
                             subjectDefault: doc.subject,
                             contentDefault: doc.content,
-                            signers: doc.signers || ['مسير المخبر', 'المدير'],
+                            signers: doc.signers || [activeLabRank, 'المدير'],
                             hasTable: !!(doc.rows && doc.rows.length > 0)
                           };
                           handleDownloadPdf(matchedTpl, doc);
@@ -2205,7 +2222,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                   <button
                     type="button"
                     onClick={() => {
-                      const t = TEMPLATES.find(x => x.id === 'req-signature-griffe-and-service-stamp');
+                      const t = templates.find(x => x.id === 'req-signature-griffe-and-service-stamp');
                       if (t) handleOpenTemplate(t, 'financial');
                     }}
                     className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition-all"
@@ -2229,7 +2246,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
 
               {/* Quick Visual Grid for the 4 Official Stamp Templates */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {TEMPLATES.filter(t => t.isStamp).map((stampTpl) => (
+                {templates.filter(t => t.isStamp).map((stampTpl) => (
                   <div
                     key={stampTpl.id}
                     onClick={() => handleOpenTemplate(stampTpl, stampTpl.routingType || 'financial')}
@@ -2954,7 +2971,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
                               <label className="block text-xs font-black text-primary mb-1">
-                                المرسِل / المحرر (صفة مسؤول المخبر)
+                                المرسِل / المحرر (صفة {activeLabRank})
                               </label>
                               <input
                                 type="text"
@@ -3052,7 +3069,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                                     <span>1. ختم الإمضاء الشخصي (Griffe de signature) — 38×14 مم</span>
                                   </span>
                                   <div className="w-56 h-18 rounded border-2 border-blue-700 p-2 flex flex-col justify-center items-center text-blue-800 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-950/50 shadow-xs select-none gap-0.5">
-                                    <span className="font-bold text-xs text-blue-700 dark:text-blue-400">{stampGriffeGrade || 'الملحق الرئيس بالمخابر'}</span>
+                                    <span className="font-bold text-xs text-blue-700 dark:text-blue-400">{stampGriffeGrade || activeLabRank}</span>
                                     <span className="font-black text-sm leading-none text-blue-950 dark:text-blue-100">{stampGriffeName || 'عسول فيصل'}</span>
                                   </div>
                                   <span className="text-[10px] text-slate-500 mt-1.5 font-mono">الرتبة والاسم فقط (38×14 مم — محبر ذاتياً)</span>
@@ -3082,7 +3099,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                                     type="text"
                                     value={stampGriffeGrade}
                                     onChange={(e) => setStampGriffeGrade(e.target.value)}
-                                    placeholder="الملحق الرئيس بالمخابر"
+                                    placeholder={activeLabRank}
                                     className="w-full bg-white dark:bg-slate-800 px-3 py-2 rounded-xl border border-blue-200 dark:border-blue-800 text-xs font-bold text-blue-950 dark:text-blue-100 focus:ring-2 focus:ring-blue-500 outline-none"
                                   />
                                 </div>
@@ -3136,7 +3153,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                                   onClick={() => {
                                     const newRows = [...docRows];
                                     if (newRows.length >= 2) {
-                                      newRows[0].col3 = `السطر 1: ${stampGriffeGrade || 'الملحق الرئيس بالمخابر'}\nالسطر 2: ${stampGriffeName || 'عسول فيصل'}`;
+                                      newRows[0].col3 = `السطر 1: ${stampGriffeGrade || activeLabRank}\nالسطر 2: ${stampGriffeName || 'عسول فيصل'}`;
                                       newRows[1].col3 = `السطر 1: ${stampServiceSchool || formattedSchool || 'متوسطة قطاف الطاهر - عين كرشة'}\nالسطر 2: ${stampServiceDept || docDepartment || 'مخبر العلوم الفيزيائية والعلوم الطبيعية'}`;
                                       setDocRows(newRows);
                                       showNotification('تم تحديث نصوص الأختام في جدول الوثيقة بنجاح!', 'success');

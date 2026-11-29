@@ -4,6 +4,7 @@ import { auth, db } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { findGradeByCodeOrName, cleanGradeName, OFFICIAL_GRADES, getWorkspaceRoleForGrade } from '../constants/grades';
+import { DEFAULT_FALLBACK_LAB_RANK, getCurrentAcademicYear, isGenericLabRolePlaceholder, resolveActiveLabRank } from '../lib/utils';
 
 export type UserRole = 'director' | 'censor' | 'teacher' | 'lab_manager' | 'economist';
 
@@ -46,7 +47,7 @@ export interface RoleInfo {
 export const ROLE_CONFIGS: Record<UserRole, RoleInfo> = {
   director: {
     role: 'director',
-    label: 'مدير المؤسسة التعليمية',
+    label: 'مدير المؤسسة',
     shortLabel: 'المدير',
     badgeClass: 'bg-indigo-100 text-indigo-900 border-indigo-300 dark:bg-indigo-950/60 dark:text-indigo-200 dark:border-indigo-800',
     defaultPath: '/director-portal',
@@ -54,7 +55,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleInfo> = {
   },
   censor: {
     role: 'censor',
-    label: 'الناظر (المشرف البيداغوجي)',
+    label: 'الناظر',
     shortLabel: 'الناظر',
     badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800',
     defaultPath: '/censor-portal',
@@ -70,8 +71,8 @@ export const ROLE_CONFIGS: Record<UserRole, RoleInfo> = {
   },
   lab_manager: {
     role: 'lab_manager',
-    label: 'مسؤول / ملحق المخبر',
-    shortLabel: 'مسؤول المخبر',
+    label: DEFAULT_FALLBACK_LAB_RANK,
+    shortLabel: DEFAULT_FALLBACK_LAB_RANK,
     badgeClass: 'bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-800',
     defaultPath: '/',
     description: 'إدارة الجرد، تحضير التجارب، الصيانة، وإصدار التقارير اليومية'
@@ -258,7 +259,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
         commune: input.commune,
         directorate: input.directorate,
         educationLevel: eduLevel,
-        academicYear: '2026/2027',
+        academicYear: getCurrentAcademicYear(),
         directorUid: uid,
         directorName: input.fullName,
         directorEmail: currentUser.email || '',
@@ -421,7 +422,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
 
       // Fallback to settings/{uid} if users/{uid} lacks grade or educationLevel
       let settingsFallback: any = null;
-      if (!data?.grade || data?.grade === 'مسؤول / ملحق المخبر' || !data?.educationLevel) {
+      if (!data?.grade || isGenericLabRolePlaceholder(data?.grade) || !data?.educationLevel) {
         try {
           const settingsSnap = await getDoc(doc(db, 'settings', uid));
           if (settingsSnap.exists()) {
@@ -433,7 +434,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
       }
 
       const rawUserGrade =
-        data?.grade && data.grade !== 'مسؤول / ملحق المخبر' && data.grade !== 'المسؤول / ملحق المخبر'
+        data?.grade && !isGenericLabRolePlaceholder(data.grade)
           ? data.grade
           : settingsFallback?.jobTitle || '';
 
@@ -544,7 +545,12 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   };
 
-  const roleConfig = ROLE_CONFIGS[currentRole] || ROLE_CONFIGS.lab_manager;
+  const baseRoleConfig = ROLE_CONFIGS[currentRole] || ROLE_CONFIGS.lab_manager;
+  const activeLabRank = resolveActiveLabRank(userProfile?.grade);
+  const roleConfig =
+    currentRole === 'lab_manager'
+      ? { ...baseRoleConfig, label: activeLabRank, shortLabel: activeLabRank }
+      : baseRoleConfig;
 
   return (
     <UserRoleContext.Provider

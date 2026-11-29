@@ -59,7 +59,7 @@ import {
 } from 'lucide-react';
 import { useState, useRef, useEffect, Suspense, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { cn } from '../lib/utils';
+import { cn, resolveActiveLabRank } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import ErrorBoundary from './ErrorBoundary';
 import { doc, getDoc, onSnapshot, query, where, setDoc } from 'firebase/firestore';
@@ -74,6 +74,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useUserRole, ROLE_CONFIGS, UserRole } from '../context/UserRoleContext';
 import { useSystemConfig } from '../context/SystemConfigContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { useSchool } from '../context/SchoolContext';
 import RoleProtectedRoute from './RoleProtectedRoute';
 import StatutoryProfileModal from './StatutoryProfileModal';
 
@@ -91,6 +92,8 @@ export default function Layout() {
     setIsStatutoryModalOpen
   } = useUserRole();
   const { openPrintSettingsModal } = usePrintSettings();
+  const { jobTitle } = useSchool();
+  const activeLabRank = resolveActiveLabRank(jobTitle, userProfile?.grade);
   const { config: systemConfig, isRouteEffectivelyAllowed } = useSystemConfig();
   const [isOwner, setIsOwner] = useState<boolean>(() => isProjectOwner(auth.currentUser));
   const [isAccountDisabled, setIsAccountDisabled] = useState<boolean>(false);
@@ -172,7 +175,7 @@ export default function Layout() {
   const navigationGroups = [
     {
       title: currentRole === 'lab_manager' 
-        ? 'فضاء مسؤول المخبر' 
+        ? `فضاء ${activeLabRank}` 
         : currentRole === 'teacher' 
         ? 'فضاء الأستاذ' 
         : currentRole === 'censor' 
@@ -183,7 +186,7 @@ export default function Layout() {
       icon: currentRole === 'lab_manager' ? FlaskConical : currentRole === 'teacher' ? GraduationCap : currentRole === 'censor' ? FileCheck : currentRole === 'director' ? Building2 : Wallet,
       items: [
         ...(currentRole === 'lab_manager' ? [
-          { name: 'لوحة القيادة (مسؤول المخبر)', path: ROUTES.HOME, icon: LayoutDashboard },
+          { name: `لوحة القيادة (${activeLabRank})`, path: ROUTES.HOME, icon: LayoutDashboard },
           { name: t('nav.inventory_dashboard', 'لوحة الجرد الشاملة'), path: ROUTES.INVENTORY_DASHBOARD, icon: Database },
           { name: t('nav.pedagogical_dashboard', 'اللوحة البيداغوجية'), path: ROUTES.PEDAGOGICAL_DASHBOARD, icon: BookOpen },
           { name: t('nav.safety_hub', 'قطب الأمن والسلامة'), path: ROUTES.SAFETY_HUB, icon: ShieldAlert },
@@ -325,7 +328,7 @@ export default function Layout() {
     })).filter(group => group.items.length > 0);
   }, [navigationGroups, currentRole, isOwner, isRouteEffectivelyAllowed]);
 
-  const activeRoleGroupTitle = navigationGroups[0]?.title || 'فضاء مسؤول المخبر';
+  const activeRoleGroupTitle = navigationGroups[0]?.title || `فضاء ${activeLabRank}`;
   const [expandedGroups, setExpandedGroups] = useState<string[]>([
     activeRoleGroupTitle,
     t('nav.inventory_group', 'الجرد والمخزون'),

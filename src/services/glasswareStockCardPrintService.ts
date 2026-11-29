@@ -4,6 +4,7 @@ import { GlasswareItem } from '../lib/api/glassware';
 import { findGlasswareCatalogMatch, GlasswareCatalogTemplate } from '../data/glasswareCatalog';
 import { PrintPreviewData, PrintSettings, StockCardPrintOptions } from '../types/printSettings';
 import { isGenericRolePlaceholder } from './chemicalStockCardPrintService';
+import { resolveActiveAcademicYear, resolveActiveFiscalYear } from '../lib/utils';
 import {
   buildGlasswareSummaryTable,
   GlasswareStockCardSchoolInfo,
@@ -50,6 +51,7 @@ export async function resolveGlasswareCardSchoolInfo(base: {
   directorate?: string;
   commune?: string;
   academicYear?: string;
+  fiscalYear?: string;
   jobTitle?: string;
   userGrade?: string;
   educationLevel?: string;
@@ -59,6 +61,10 @@ export async function resolveGlasswareCardSchoolInfo(base: {
   let settingsCycle: string | undefined;
   let settingsSchoolName: string | undefined;
   let settingsSchoolLogo: string | undefined;
+  let settingsAcademicYear: string | undefined;
+  let settingsAcademicMode: string | undefined;
+  let settingsFiscalYear: string | undefined;
+  let settingsFiscalMode: string | undefined;
   let userDocGrade: string | undefined;
   let userDocLevel: string | undefined;
 
@@ -73,6 +79,10 @@ export async function resolveGlasswareCardSchoolInfo(base: {
       settingsCycle = sData?.cycle || sData?.educationLevel;
       settingsSchoolName = sData?.schoolName || sData?.school;
       settingsSchoolLogo = sData?.schoolLogo || sData?.logoUrl || sData?.printSettings?.institution?.customLogoUrl;
+      settingsAcademicYear = sData?.academicYear || sData?.schoolYear;
+      settingsAcademicMode = sData?.academicYearMode;
+      settingsFiscalYear = sData?.fiscalYear;
+      settingsFiscalMode = sData?.fiscalYearMode;
     }
     if (userRes.status === 'fulfilled' && userRes.value.exists()) {
       const uData = userRes.value.data();
@@ -108,7 +118,8 @@ export async function resolveGlasswareCardSchoolInfo(base: {
     schoolName: settingsSchoolName || base.schoolName || 'المؤسسة التربوية',
     directorate: base.directorate || 'مديرية التربية',
     commune: base.commune,
-    academicYear: base.academicYear,
+    academicYear: base.academicYear || resolveActiveAcademicYear(settingsAcademicYear, settingsAcademicMode),
+    fiscalYear: base.fiscalYear || resolveActiveFiscalYear(settingsFiscalYear, settingsFiscalMode),
     officerRank: resolvedRank,
     officerRankCandidates: rankCandidates,
     educationLevel: resolvedEducationLevel,

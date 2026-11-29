@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, FileSpreadsheet, Download, FileDown, Settings, RefreshCw, Printer } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import { PDFService } from '../services/pdfService';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 
@@ -22,7 +22,7 @@ const MEDIUM_EQUATIONS = [
 
 export default function WorksheetGenerator() {
   const navigate = useNavigate();
-  const { schoolName, commune } = useSchool();
+  const { schoolName, commune, jobTitle } = useSchool();
   const { openPrintPreview } = usePrintSettings();
   const [difficulty, setDifficulty] = useState('easy');
   const [count, setCount] = useState(5);
@@ -66,7 +66,7 @@ export default function WorksheetGenerator() {
       notes: 'التعليمة للتلميذ: وازن المعادلات الكيميائية أعلاه مع تحديد المعاملات الستوكيومترية المناسبة بدقة.',
       showSignatures: true,
       labManagerTitle: 'أستاذ المادة',
-      principalTitle: 'المسؤول عن المخبر'
+      principalTitle: resolveActiveLabRank(jobTitle)
     });
   };
 
@@ -101,7 +101,7 @@ export default function WorksheetGenerator() {
       notes: 'التعليمة للتلميذ: وازن المعادلات الكيميائية أعلاه مع تحديد المعاملات الستوكيومترية المناسبة بدقة.',
       showSignatures: true,
       labManagerTitle: 'أستاذ المادة',
-      principalTitle: 'المسؤول عن المخبر',
+      principalTitle: resolveActiveLabRank(jobTitle),
       save: true
     });
   };

@@ -21,7 +21,7 @@ import {
   Eye
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn, formatSchoolWithCommune } from '../lib/utils';
+import { cn, formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
@@ -52,7 +52,7 @@ interface Equipment {
 }
 
 export default function LoanRequest() {
-  const { schoolId, schoolName, directorate, commune, academicYear } = useSchool();
+  const { schoolId, schoolName, directorate, commune, academicYear, jobTitle } = useSchool();
   const { openPdfPreview } = usePdfPreview();
   const { openPrintPreview } = usePrintSettings();
   const { confirm } = useFeedback();
@@ -180,7 +180,7 @@ export default function LoanRequest() {
       school: schoolName || 'المؤسسة التعليمية',
       commune,
       laboratory: 'مخبر الوسائل والتجهيزات العلمية',
-      academicYear: '2025 / 2026',
+      academicYear: '2026 / 2027',
       date: requestDate
     };
 
@@ -208,7 +208,7 @@ export default function LoanRequest() {
       ],
       notes: 'يتعهد المستعير بالحفاظ على سلامة العتاد وإرجاعه فور الانتهاء من النشاط في حالته الأصلية.',
       schoolInfo,
-      labManagerTitle: 'مسؤول المخبر (الملحق بالمخبر)',
+      labManagerTitle: resolveActiveLabRank(jobTitle),
       principalTitle: 'المستعير (المستفيد من الإعارة)'
     };
   };

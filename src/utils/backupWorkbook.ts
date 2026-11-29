@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { resolveActiveLabRank } from '../lib/utils';
 
 export type BackupCategory = 'inventory' | 'pedagogy' | 'finance' | 'system';
 
@@ -502,7 +503,7 @@ export function buildExcelWorkbook(
     ['الجمهورية الجزائرية الديمقراطية الشعبية — نظام مخبري للنسخ الاحتياطي'],
     ['المؤسسة التعليمية', meta.schoolName || 'غير محددة', 'معرف المؤسسة', meta.schoolId],
     ['مديرية التربية', meta.directorate || 'غير محددة', 'السنة الدراسية', meta.academicYear || '2026/2027'],
-    ['تاريخ التصدير', exportedAt, 'بواسطة', meta.exportedBy || 'مسؤول المخبر'],
+    ['تاريخ التصدير', exportedAt, 'بواسطة', meta.exportedBy || resolveActiveLabRank()],
     ['إجمالي السجلات', totalRows, 'أوراق البيانات', exportedSheetsCount],
     [],
   ];

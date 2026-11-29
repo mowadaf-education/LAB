@@ -6,6 +6,7 @@ import {
   resolveStockCardDimensionsMm,
 } from './chemicalStockCardPrintService';
 import { DEFAULT_PRINT_SETTINGS } from '../types/printSettings';
+import { getCurrentFiscalYear } from '../lib/utils';
 import type { Chemical } from '../types/chemicals';
 
 const SAMPLE_CHEMICAL: Chemical = {
@@ -127,7 +128,7 @@ test('buildChemicalStockCardsHtml toggles card sections, institution logo, and Q
   assert.ok(defaultHtml.includes('<svg'));
   assert.equal(defaultHtml.includes('السنة الدراسية:'), false);
   assert.equal(defaultHtml.includes('ph-l-year'), false);
-  assert.ok(defaultHtml.includes(`<tr><td>${SCHOOL_INFO.academicYear}</td>`));
+  assert.ok(defaultHtml.includes(`<tr><td>${getCurrentFiscalYear()}</td>`));
   assert.ok(defaultHtml.includes('grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);'));
   assert.ok(defaultHtml.includes('align-items: center;'));
   assert.ok(defaultHtml.includes('justify-content: center; justify-self: center;'));

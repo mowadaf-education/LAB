@@ -32,7 +32,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { QRCodeSVG } from 'qrcode.react';
 import * as XLSX from 'xlsx';
-import { cn, formatSchoolWithCommune } from '../lib/utils';
+import { cn, formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import logo from '/ministry-logo.png';
@@ -97,12 +97,12 @@ type PrintScope = 'single' | 'all' | 'table';
 
 export default function InventoryCardsRegistry() {
   const { t, i18n } = useTranslation();
-  const { schoolId, schoolName, directorate, commune, academicYear, schoolLogo } = useSchool();
+  const { schoolId, schoolName, directorate, commune, academicYear, schoolLogo, jobTitle } = useSchool();
   const [headerLogoSrc, setHeaderLogoSrc] = useState<string>(() => (schoolLogo || '').trim() || logo);
   useEffect(() => {
     setHeaderLogoSrc((schoolLogo || '').trim() || logo);
   }, [schoolLogo]);
-  const { openPrintSettingsModal, openPrintPreview } = usePrintSettings();
+  const { settings: globalSettings, openPrintSettingsModal, openPrintPreview } = usePrintSettings();
   const { notify } = useFeedback();
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -718,17 +718,19 @@ export default function InventoryCardsRegistry() {
   // Export Standalone HTML Print Package
   const handleExportHtmlCards = () => {
     try {
+      const effectiveScope: PrintScope = printModalMode === 'blank' ? 'single' : printScope;
+      const isTableOut = effectiveScope === 'table';
       downloadInventoryCardsHtml(
         {
           items: effectivePrintableItems,
           paperFormat,
           printSides,
-          printScope: printModalMode === 'blank' ? 'single' : printScope,
+          printScope: effectiveScope,
           cardTemplate,
-          directorate,
-          schoolName,
-          commune,
-          academicYear,
+          directorate: directorate || globalSettings.institution.directorate,
+          schoolName: schoolName || globalSettings.institution.school,
+          commune: commune || globalSettings.institution.commune,
+          academicYear: academicYear || globalSettings.institution.academicYear || '2026/2027',
           includeOfficialHeader,
           includeQrCode,
           includeSupervisorStamp,
@@ -745,6 +747,43 @@ export default function InventoryCardsRegistry() {
           showDualCutLine,
           cardBorderStyle,
           versoRowDensity,
+          orientation: globalSettings.layout.orientation,
+          gutterMm: globalSettings.layout.gutterMm ?? 0,
+          fontFamily: globalSettings.layout.fontFamily || 'Cairo',
+          customScalePercent: globalSettings.layout.customScalePercent ?? 100,
+          lineHeight: globalSettings.layout.lineHeight || 'normal',
+          tableStriped: isTableOut ? (globalSettings.appearance.tableStriped ?? false) : false,
+          compactRows: globalSettings.appearance.compactRows ?? false,
+          highContrastBorders: globalSettings.appearance.highContrastBorders ?? false,
+          printBackgrounds: globalSettings.appearance.printBackgrounds ?? true,
+          watermark: globalSettings.appearance.watermark || 'none',
+          customWatermarkText: globalSettings.appearance.customWatermarkText || '',
+          headerStyle: globalSettings.institution.headerStyle || 'official',
+          country: globalSettings.institution.country || 'الجمهورية الجزائرية الديمقراطية الشعبية',
+          ministry: globalSettings.institution.ministry || 'وزارة التربية الوطنية',
+          laboratory: globalSettings.institution.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+          logoUrl: globalSettings.institution.customLogoUrl || '',
+          showRepublicHeader: isTableOut ? (globalSettings.institution.showRepublicHeader ?? true) : false,
+          showMinistry: isTableOut ? (globalSettings.institution.showMinistry ?? true) : false,
+          showInstitutionDetails: globalSettings.institution.showInstitutionDetails !== false,
+          showLogo: isTableOut ? Boolean(globalSettings.institution.showLogo) : false,
+          showDate: isTableOut ? (globalSettings.institution.showDate ?? true) : false,
+          showPrintDateTime: globalSettings.appearance.showPrintDateTime ?? true,
+          customDisclaimer: '',
+          showSignatures: globalSettings.signatures.showSignatures ?? true,
+          showEconomist: true,
+          economistTitle: 'المقتصد / مسير المصالح الاقتصادية',
+          showLabManager: globalSettings.signatures.showLabManager ?? true,
+          labManagerTitle: resolveActiveLabRank(jobTitle, globalSettings.signatures.labManagerTitle),
+          nazirTitle: globalSettings.signatures.nazirTitle || 'الناظر (الختم والإمضاء)',
+          showTeacher: globalSettings.signatures.showTeacher ?? false,
+          teacherTitle: globalSettings.signatures.teacherTitle || 'الأستاذ المؤطر',
+          showInspector: globalSettings.signatures.showInspector ?? false,
+          inspectorTitle: globalSettings.signatures.inspectorTitle || 'مفتش المادة',
+          showPrincipal: globalSettings.signatures.showPrincipal ?? true,
+          principalTitle: globalSettings.signatures.principalTitle || 'مدير المؤسسة',
+          reserveStampSpace: globalSettings.signatures.reserveStampSpace ?? false,
+          includeCardSignatures: false,
         },
         `بطاقات_الجرد_${schoolName || 'المؤسسة'}_${paperFormat}.html`
       );
@@ -802,16 +841,18 @@ export default function InventoryCardsRegistry() {
       targetItems = single ? [applyDidacticDefaults(single)] : [];
     }
 
+    const effectiveScope: PrintScope = printModalMode === 'blank' ? 'single' : scope;
+    const isTableOut = effectiveScope === 'table';
     return {
       items: targetItems,
       paperFormat,
       printSides,
-      printScope: printModalMode === 'blank' ? ('single' as PrintScope) : scope,
+      printScope: effectiveScope,
       cardTemplate,
-      directorate,
-      schoolName,
-      commune,
-      academicYear,
+      directorate: directorate || globalSettings.institution.directorate,
+      schoolName: schoolName || globalSettings.institution.school,
+      commune: commune || globalSettings.institution.commune,
+      academicYear: academicYear || globalSettings.institution.academicYear || '2026/2027',
       includeOfficialHeader,
       includeQrCode,
       includeSupervisorStamp,
@@ -828,6 +869,43 @@ export default function InventoryCardsRegistry() {
       showDualCutLine,
       cardBorderStyle,
       versoRowDensity,
+      orientation: globalSettings.layout.orientation,
+      gutterMm: globalSettings.layout.gutterMm ?? 0,
+      fontFamily: globalSettings.layout.fontFamily || 'Cairo',
+      customScalePercent: globalSettings.layout.customScalePercent ?? 100,
+      lineHeight: globalSettings.layout.lineHeight || 'normal',
+      tableStriped: isTableOut ? (globalSettings.appearance.tableStriped ?? false) : false,
+      compactRows: globalSettings.appearance.compactRows ?? false,
+      highContrastBorders: globalSettings.appearance.highContrastBorders ?? false,
+      printBackgrounds: globalSettings.appearance.printBackgrounds ?? true,
+      watermark: globalSettings.appearance.watermark || 'none',
+      customWatermarkText: globalSettings.appearance.customWatermarkText || '',
+      headerStyle: globalSettings.institution.headerStyle || 'official',
+      country: globalSettings.institution.country || 'الجمهورية الجزائرية الديمقراطية الشعبية',
+      ministry: globalSettings.institution.ministry || 'وزارة التربية الوطنية',
+      laboratory: globalSettings.institution.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
+      logoUrl: globalSettings.institution.customLogoUrl || '',
+      showRepublicHeader: isTableOut ? (globalSettings.institution.showRepublicHeader ?? true) : false,
+      showMinistry: isTableOut ? (globalSettings.institution.showMinistry ?? true) : false,
+      showInstitutionDetails: globalSettings.institution.showInstitutionDetails !== false,
+      showLogo: isTableOut ? Boolean(globalSettings.institution.showLogo) : false,
+      showDate: isTableOut ? (globalSettings.institution.showDate ?? true) : false,
+      showPrintDateTime: globalSettings.appearance.showPrintDateTime ?? true,
+      customDisclaimer: '',
+      showSignatures: globalSettings.signatures.showSignatures ?? true,
+      showEconomist: true,
+      economistTitle: 'المقتصد / مسير المصالح الاقتصادية',
+      showLabManager: globalSettings.signatures.showLabManager ?? true,
+      labManagerTitle: resolveActiveLabRank(jobTitle, globalSettings.signatures.labManagerTitle),
+      nazirTitle: globalSettings.signatures.nazirTitle || 'الناظر (الختم والإمضاء)',
+      showTeacher: globalSettings.signatures.showTeacher ?? false,
+      teacherTitle: globalSettings.signatures.teacherTitle || 'الأستاذ المؤطر',
+      showInspector: globalSettings.signatures.showInspector ?? false,
+      inspectorTitle: globalSettings.signatures.inspectorTitle || 'مفتش المادة',
+      showPrincipal: globalSettings.signatures.showPrincipal ?? true,
+      principalTitle: globalSettings.signatures.principalTitle || 'مدير المؤسسة',
+      reserveStampSpace: globalSettings.signatures.reserveStampSpace ?? false,
+      includeCardSignatures: false,
     };
   };
 
@@ -1113,7 +1191,7 @@ export default function InventoryCardsRegistry() {
                 <div className="w-36 border-b border-black mx-auto"></div>
               </div>
               <div>
-                <p className="mb-14">مسؤول المخبر الرئيسي</p>
+                <p className="mb-14">{resolveActiveLabRank(jobTitle, globalSettings.signatures.labManagerTitle)}</p>
                 <div className="w-36 border-b border-black mx-auto"></div>
               </div>
               <div>
@@ -1148,7 +1226,8 @@ export default function InventoryCardsRegistry() {
                         {includeOfficialHeader && (
                           <div className="border-b-2 border-[#2b3d22] pb-1 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-[6.8pt] font-bold">
                             <div className="text-right truncate">{formatSchoolWithCommune(schoolName, commune)}</div>
-                            <div className="text-left truncate">مخبر العلوم الفيزيائية والعلوم الطبيعية</div>
+                            <div className="text-center font-black text-[#2b3d22] whitespace-nowrap">{globalSettings.institution.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية'}</div>
+                            <div className="text-left truncate">2.6.2</div>
                           </div>
                         )}
 
@@ -2470,7 +2549,7 @@ export default function InventoryCardsRegistry() {
                         </>
                       ) : (
                         <label className="flex items-center justify-between p-2.5 rounded-xl bg-primary/10 border border-primary/20 text-primary transition-colors cursor-pointer">
-                          <span>تضمين خانة الناظر (التوقيع والختم)</span>
+                          <span>تضمين خانة الناظر (الختم والإمضاء)</span>
                           <input
                             type="checkbox"
                             checked={includeSupervisorStamp}

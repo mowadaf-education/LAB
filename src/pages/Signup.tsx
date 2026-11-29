@@ -40,7 +40,7 @@ import {
 } from 'lucide-react';
 import { getWilayasList, getWilayaDetail } from '../services/schoolDirectoryService';
 import logo from '/ministry-logo.png';
-import { cn } from '../lib/utils';
+import { cn, resolveActiveLabRank } from '../lib/utils';
 import { useTheme } from '../context/ThemeContext';
 import { useSystemConfig } from '../context/SystemConfigContext';
 import { useUserRole, UserRole, UserProfileData, ROLE_CONFIGS } from '../context/UserRoleContext';
@@ -766,7 +766,7 @@ export default function Signup() {
               ) : (
                 <div className="p-3.5 bg-primary/5 rounded-2xl border border-primary/20 flex items-center gap-3 text-xs text-primary font-bold">
                   <ShieldCheck size={20} className="shrink-0 text-secondary" />
-                  <span>يرجى النقر واختيار رتبتك الرسمية أعلاه لتحديد فضاء العمل الخاص بك تلقائياً (فضاء المدير، فضاء الناظر، فضاء الأستاذ، فضاء مسؤول المخبر، فضاء المقتصد).</span>
+                  <span>يرجى النقر واختيار رتبتك الرسمية أعلاه لتحديد فضاء العمل الخاص بك تلقائياً (فضاء المدير، فضاء الناظر، فضاء الأستاذ، فضاء {resolveActiveLabRank()}، فضاء المقتصد).</span>
                 </div>
               )}
             </div>

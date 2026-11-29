@@ -332,6 +332,7 @@ test('generateInventoryCardsHtml applies extended layout, typography, gutter, wa
     compactRows: true,
     highContrastBorders: true,
     printBackgrounds: false,
+    standaloneToolbar: true,
     watermark: 'custom',
     customWatermarkText: '<script>alert(9)</script>أرشيف رسمي',
     headerStyle: 'modern',
@@ -352,13 +353,15 @@ test('generateInventoryCardsHtml applies extended layout, typography, gutter, wa
     ...SCHOOL_INFO,
   });
 
-  // Font @font-face & font family
+  // Font @font-face & font family + Google Fonts
   assert.ok(html.includes("font-family: 'ManaraDocs'"));
   assert.ok(html.includes('/ManaraDocs_Amatti.ttf'));
+  assert.ok(html.includes('fonts.googleapis.com'));
   // Landscape orientation override on A5 -> A5 landscape
   assert.ok(html.includes('size: A5 landscape;'));
-  // Binding gutter padding right (calc(4.5mm + 12mm))
-  assert.ok(html.includes('calc(4.5mm + 12mm)'));
+  // Binding gutter padding right (screen: calc(4mm + 12mm), print: 0 12mm 0 0)
+  assert.ok(html.includes('calc(4mm + 12mm)'));
+  assert.ok(html.includes('padding: 0 12mm 0 0;'));
   // Scale 120% -> baseFontPt (7) * 1.2 = 8.40pt
   assert.ok(html.includes('font-size: 8.40pt;'));
   // Relaxed line height
@@ -367,10 +370,12 @@ test('generateInventoryCardsHtml applies extended layout, typography, gutter, wa
   assert.ok(html.includes('class="card-watermark"'));
   assert.equal(html.includes('<script>alert(9)</script>'), false);
   assert.ok(html.includes('&lt;script&gt;alert(9)&lt;/script&gt;أرشيف رسمي'));
-  // Republic, ministry, logo, date banner
+  // Republic, ministry, logo, date banner & 3-column institution bar
   assert.ok(html.includes('الجمهورية الجزائرية الديمقراطية الشعبية'));
   assert.ok(html.includes('وزارة التربية الوطنية'));
   assert.ok(html.includes('/ministry-logo.png'));
+  assert.ok(html.includes('مخبر العلوم الفيزيائية والعلوم الطبيعية'));
+  assert.ok(html.includes('2.6.2'));
   // Stamp box disabled
   assert.equal(html.includes("Cachet de l'établissement"), false);
   // Footer disclaimer & card signatures
@@ -403,8 +408,29 @@ test('table registry renders dynamic signatures, striped rows, compact rows, and
   assert.ok(tableHtml.includes('size: A4 portrait;'));
   assert.ok(tableHtml.includes('table-striped'));
   assert.ok(tableHtml.includes('compact-rows'));
+  assert.ok(tableHtml.includes('تعيين الشيء ومواصفاته'));
+  assert.ok(tableHtml.includes('الجرد التأسيسي'));
+  assert.ok(tableHtml.includes('المراجعة العشرية'));
+  assert.ok(tableHtml.includes('الحالة'));
+  assert.ok(tableHtml.includes('ملاحظات'));
   assert.ok(tableHtml.includes('الأستاذ المؤطر للفيزياء'));
   assert.ok(tableHtml.includes('مفتش التربية الوطنية'));
   assert.ok(tableHtml.includes('stamp-reserve-oval'));
   assert.ok(tableHtml.includes('جدول مصادق عليه'));
 });
+
+test('A4_DUAL uses flex sizing for equal half-page cards without overflow', () => {
+  const dualHtml = generateInventoryCardsHtml({
+    items: [SAMPLE_ITEM, { ...SAMPLE_ITEM, id: 'eq-2', serialNumber: '2025/099' }],
+    paperFormat: 'A4_DUAL',
+    printSides: 'both',
+    printScope: 'all',
+    standaloneToolbar: true,
+    ...SCHOOL_INFO,
+  });
+
+  assert.ok(dualHtml.includes('flex: 1 1 0;'));
+  assert.ok(dualHtml.includes('class="dual-page-wrapper"'));
+  assert.ok(dualHtml.includes('class="has-standalone-toolbar"') || dualHtml.includes('has-standalone-toolbar'));
+});
+

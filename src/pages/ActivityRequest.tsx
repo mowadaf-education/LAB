@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn, formatSchoolWithCommune, formatOfficialRankTitle } from '../lib/utils';
+import { cn, formatSchoolWithCommune, formatOfficialRankTitle, resolveActiveLabRank } from '../lib/utils';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { useFeedback } from '../context/FeedbackContext';
@@ -85,25 +85,7 @@ export default function ActivityRequest() {
 
   // Resolve official laboratory officer rank chosen in settings / statutory profile
   // The activity request is submitted to the lab officer, never to the director.
-  const resolvedLabOfficerRank = (() => {
-    // 1. Check userProfile grade if not director and not teacher
-    if (userProfile?.grade && !userProfile.grade.includes('مدير') && !userProfile.grade.includes('أستاذ')) {
-      return userProfile.grade;
-    }
-    // 2. Check localStorage saved lab rank
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('algeria_lab_job_title') || localStorage.getItem('algeria_lab_statutory_grade');
-      if (stored && !stored.includes('مدير') && !stored.includes('أستاذ')) {
-        return stored;
-      }
-    }
-    // 3. Check schoolContext jobTitle if not director and not teacher
-    if (jobTitle && !jobTitle.includes('مدير') && !jobTitle.includes('أستاذ')) {
-      return jobTitle;
-    }
-    // 4. Fallback default official rank
-    return 'ملحق رئيس بالمخابر';
-  })();
+  const resolvedLabOfficerRank = resolveActiveLabRank(userProfile?.grade, jobTitle);
 
   const officialLabOfficerTitle = formatOfficialRankTitle(resolvedLabOfficerRank);
   const { openPdfPreview } = usePdfPreview();
@@ -599,7 +581,7 @@ export default function ActivityRequest() {
                 طلب تحضير نشاط تجريبي / تطبيقي
               </h2>
               <p className="text-xs sm:text-sm text-[#e6f0dc] font-bold m-0 mt-1.5">
-                تقدم هذه الاستمارة لدى مسؤول المخبر قبل 48 ساعة على الأقل من موعد إنجاز الحصة لضمان التحضير الأمثل للعتاد والمحاليل
+                تقدم هذه الاستمارة لدى {officialLabOfficerTitle} قبل 48 ساعة على الأقل من موعد إنجاز الحصة لضمان التحضير الأمثل للعتاد والمحاليل
               </p>
             </div>
           </div>
@@ -1006,7 +988,7 @@ export default function ActivityRequest() {
               
               <div className="h-32 w-64 border-2 border-dashed border-primary/20 rounded-2xl flex flex-col items-center justify-center bg-surface-container-low/20 gap-2 p-3 text-center">
                 <p className="text-[12px] font-black text-primary">{officialLabOfficerTitle}</p>
-                <p className="text-[10px] text-on-surface/50 font-medium">(التوقيع والختم)</p>
+                <p className="text-[10px] text-on-surface/50 font-medium">(الختم والإمضاء)</p>
               </div>
             </div>
           </div>

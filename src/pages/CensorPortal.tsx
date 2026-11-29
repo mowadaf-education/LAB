@@ -27,12 +27,12 @@ import {
 } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn } from '../lib/utils';
+import { cn, resolveActiveLabRank } from '../lib/utils';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 
 export default function CensorPortal() {
-  const { schoolId, schoolName } = useSchool();
+  const { schoolId, schoolName, jobTitle } = useSchool();
   const { setRole } = useUserRole();
 
   const [activeTab, setActiveTab] = useState<'requests' | 'reports' | 'stats' | 'breakages'>('requests');
@@ -589,7 +589,7 @@ export default function CensorPortal() {
                         تقرير يوم: {report.date} ({report.dayName || 'سجل الحصص'})
                       </h3>
                       <p className="text-xs text-secondary mt-0.5">
-                        عدد الحصص المنجزة: <strong>{report.sessions?.length || 0}</strong> • مسؤول المخبر: {report.sender || 'محرر التقرير'}
+                        عدد الحصص المنجزة: <strong>{report.sessions?.length || 0}</strong> • {resolveActiveLabRank(jobTitle)}: {report.sender || 'محرر التقرير'}
                       </p>
                     </div>
 

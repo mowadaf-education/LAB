@@ -48,7 +48,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn, formatSchoolWithCommune } from '../lib/utils';
+import { cn, formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import { getEquipmentIntelligence, ensureApiKey } from '../services/geminiService';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import QRScanner from '../components/QRScanner';
@@ -180,7 +180,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
             <p className="font-bold text-sm">وزارة التربية الوطنية</p>
           </div>
           <div className="text-left text-sm font-bold">
-            <p>السنة الدراسية: 2025 - 2026</p>
+            <p>السنة الدراسية: 2027/2026</p>
           </div>
         </div>
         <h2 className="text-center text-2xl font-black underline mt-6">{t('equipment.title', 'جرد مخزون الزجاجيات والعتاد — مخبر الوسائل التعليمية')}</h2>
@@ -1870,7 +1870,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                     <p className="text-[10px] text-zinc-400">الختم والتوقيع</p>
                   </div>
                   <div className="border border-zinc-400 dark:border-zinc-700 rounded-2xl p-4">
-                    <p className="mb-12">مسؤول المخبر / الأستاذ المشرف</p>
+                    <p className="mb-12">{resolveActiveLabRank(jobTitle, userProfile?.grade)} / الأستاذ المشرف</p>
                     <p className="text-[10px] text-zinc-400">الختم والتوقيع</p>
                   </div>
                   <div className="border border-zinc-400 dark:border-zinc-700 rounded-2xl p-4">

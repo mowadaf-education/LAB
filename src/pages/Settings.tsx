@@ -57,7 +57,14 @@ import { doc, getDoc, setDoc, writeBatch, serverTimestamp, getDocFromServer, del
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { ROUTES } from '../config/routes';
 import * as XLSX from 'xlsx';
-import { cn } from '../lib/utils';
+import {
+  cn,
+  getCurrentAcademicYear,
+  getCurrentFiscalYear,
+  resolveActiveAcademicYear,
+  resolveActiveFiscalYear,
+  resolveActiveLabRank,
+} from '../lib/utils';
 import LocationCard, { InstitutionSuggestion } from '../components/LocationCard';
 import { OFFICIAL_GRADES, OFFICIAL_PERSONNEL_CATEGORIES, cleanGradeName, findGradeByCodeOrName, getWorkspaceRoleForGrade } from '../constants/grades';
 
@@ -67,21 +74,51 @@ export default function SettingsPage() {
     schoolLogo, 
     setSchoolLogo, 
     academicYear: contextAcademicYear, 
-    setAcademicYear: setContextAcademicYear 
+    academicYearMode: contextAcademicYearMode,
+    setAcademicYear: setContextAcademicYear,
+    fiscalYear: contextFiscalYear,
+    fiscalYearMode: contextFiscalYearMode,
+    setFiscalYear: setContextFiscalYear,
   } = useSchool();
   const { userProfile, syncUserRoleFromAuth } = useUserRole();
+  const [academicYearMode, setAcademicYearMode] = useState<'auto' | 'manual'>(contextAcademicYearMode || 'auto');
   const [academicYear, setAcademicYear] = useState(() => {
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('algeria_lab_academic_year') || contextAcademicYear || '2026/2027';
+      return resolveActiveAcademicYear(
+        localStorage.getItem('algeria_lab_academic_year') || contextAcademicYear,
+        localStorage.getItem('algeria_lab_academic_year_mode') || contextAcademicYearMode
+      );
     }
-    return contextAcademicYear || '2026/2027';
+    return contextAcademicYear || getCurrentAcademicYear();
+  });
+  const [fiscalYearMode, setFiscalYearMode] = useState<'auto' | 'manual'>(contextFiscalYearMode || 'auto');
+  const [fiscalYear, setFiscalYear] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return resolveActiveFiscalYear(
+        localStorage.getItem('algeria_lab_fiscal_year') || contextFiscalYear,
+        localStorage.getItem('algeria_lab_fiscal_year_mode') || contextFiscalYearMode
+      );
+    }
+    return contextFiscalYear || getCurrentFiscalYear();
   });
 
   useEffect(() => {
     if (contextAcademicYear) {
       setAcademicYear(contextAcademicYear);
     }
-  }, [contextAcademicYear]);
+    if (contextAcademicYearMode) {
+      setAcademicYearMode(contextAcademicYearMode);
+    }
+  }, [contextAcademicYear, contextAcademicYearMode]);
+
+  useEffect(() => {
+    if (contextFiscalYear) {
+      setFiscalYear(contextFiscalYear);
+    }
+    if (contextFiscalYearMode) {
+      setFiscalYearMode(contextFiscalYearMode);
+    }
+  }, [contextFiscalYear, contextFiscalYearMode]);
 
   const [displayName, setDisplayName] = useState(auth.currentUser?.displayName || '');
   const [email] = useState(auth.currentUser?.email || '');
@@ -797,9 +834,15 @@ export default function SettingsPage() {
           setSpecialty(data.specialty || '');
           setSchoolAddress(data.address || '');
           setEmployeeId(data.employeeId || '1010101010101010');
-          if (data.academicYear || data.schoolYear) {
-            setAcademicYear(data.academicYear || data.schoolYear);
-          }
+          const loadedAcademicMode: 'auto' | 'manual' = data.academicYearMode === 'manual' ? 'manual' : 'auto';
+          const resolvedLoadedAcademic = resolveActiveAcademicYear(data.academicYear || data.schoolYear, loadedAcademicMode);
+          setAcademicYearMode(loadedAcademicMode);
+          setAcademicYear(resolvedLoadedAcademic);
+
+          const loadedFiscalMode: 'auto' | 'manual' = data.fiscalYearMode === 'manual' ? 'manual' : 'auto';
+          const resolvedLoadedFiscal = resolveActiveFiscalYear(data.fiscalYear, loadedFiscalMode);
+          setFiscalYearMode(loadedFiscalMode);
+          setFiscalYear(resolvedLoadedFiscal);
           if (data.levels) setLevels(data.levels);
           if (data.timeSlots) setTimeSlots(data.timeSlots);
           const logoUrl = data.schoolLogo || data.institutionLogo || '';
@@ -816,7 +859,7 @@ export default function SettingsPage() {
             cycle: data.cycle || '',
             school: data.school || data.schoolName || '',
             schoolName: data.schoolName || '',
-            academicYear: data.academicYear || data.schoolYear || ''
+            academicYear: data.academicYear || data.schoolYear || getCurrentAcademicYear()
           });
         }
       } catch (error) {
@@ -878,7 +921,10 @@ export default function SettingsPage() {
 
   const handleSave = async () => {
     setIsSaving(true);
-    const cleanAcademicYear = academicYear.trim() || '2026/2027';
+    const autoAcademic = getCurrentAcademicYear();
+    const autoFiscal = getCurrentFiscalYear();
+    const cleanAcademicYear = academicYearMode === 'auto' ? autoAcademic : (academicYear.trim() || autoAcademic);
+    const cleanFiscalYear = fiscalYearMode === 'auto' ? autoFiscal : (fiscalYear.trim() || autoFiscal);
     const dirName = currentDirData?.name || selectedDirectorate || 'مديرية التربية';
     const comName = currentCommune?.name || selectedCommune || '';
     const matchedSchoolObj = schoolsList.find((s: any) => s.code === selectedSchool);
@@ -888,21 +934,31 @@ export default function SettingsPage() {
 
     try {
       // 1. Instantly apply to Context and LocalStorage so all pages and documents update immediately
-      setContextAcademicYear(cleanAcademicYear);
+      setAcademicYear(cleanAcademicYear);
+      setFiscalYear(cleanFiscalYear);
+      setContextAcademicYear(cleanAcademicYear, academicYearMode);
+      setContextFiscalYear(cleanFiscalYear, fiscalYearMode);
       if (typeof window !== 'undefined') {
         localStorage.setItem('algeria_lab_academic_year', cleanAcademicYear);
+        localStorage.setItem('algeria_lab_academic_year_mode', academicYearMode);
+        localStorage.setItem('algeria_lab_fiscal_year', cleanFiscalYear);
+        localStorage.setItem('algeria_lab_fiscal_year_mode', fiscalYearMode);
         localStorage.setItem('algeria_lab_school_name', resolvedSchoolName);
         localStorage.setItem('algeria_lab_directorate', dirName);
         if (comName) localStorage.setItem('algeria_lab_commune', comName);
         try {
           const storedPrint = localStorage.getItem('algeria_lab_print_settings');
+          const resolvedPrintRank = resolveActiveLabRank(jobTitle);
           if (storedPrint) {
             const parsed = JSON.parse(storedPrint);
             if (!parsed.institution) parsed.institution = {};
             parsed.institution.academicYear = cleanAcademicYear;
+            parsed.institution.fiscalYear = cleanFiscalYear;
             parsed.institution.school = resolvedSchoolName;
             parsed.institution.directorate = dirName;
             if (comName) parsed.institution.commune = comName;
+            if (!parsed.signatures) parsed.signatures = {};
+            parsed.signatures.labManagerTitle = resolvedPrintRank;
             localStorage.setItem('algeria_lab_print_settings', JSON.stringify(parsed));
           }
         } catch (e) {}
@@ -917,6 +973,7 @@ export default function SettingsPage() {
 
         // Broadcast change to all listening components, pages, and tabs
         window.dispatchEvent(new CustomEvent('academic_year_changed', { detail: cleanAcademicYear }));
+        window.dispatchEvent(new CustomEvent('fiscal_year_changed', { detail: cleanFiscalYear }));
         window.dispatchEvent(new Event('storage'));
       }
 
@@ -933,7 +990,10 @@ export default function SettingsPage() {
           grade,
           specialty,
           academicYear: cleanAcademicYear,
+          academicYearMode,
           schoolYear: cleanAcademicYear,
+          fiscalYear: cleanFiscalYear,
+          fiscalYearMode,
           directorate: selectedDirectorate,
           directorateName: dirName,
           commune: selectedCommune,
@@ -948,6 +1008,8 @@ export default function SettingsPage() {
           schoolLogo: customLogoUrl || null,
           institutionLogo: customLogoUrl || null,
           'printSettings.institution.academicYear': cleanAcademicYear,
+          'printSettings.institution.fiscalYear': cleanFiscalYear,
+          'printSettings.signatures.labManagerTitle': resolveActiveLabRank(jobTitle),
           updatedAt: new Date().toISOString()
         }, { merge: true });
 
@@ -983,6 +1045,9 @@ export default function SettingsPage() {
               commune: selectedCommune,
               communeName: comName,
               academicYear: cleanAcademicYear,
+              academicYearMode,
+              fiscalYear: cleanFiscalYear,
+              fiscalYearMode,
               schoolLogo: customLogoUrl || null,
               updatedAt: new Date().toISOString()
             }, { merge: true });
@@ -1278,7 +1343,7 @@ export default function SettingsPage() {
                 />
               </div>
               <h3 className="text-xl font-bold text-primary">{displayName || 'أحمد بن محمد'}</h3>
-              <p className="text-sm text-tertiary font-semibold px-3 py-1 bg-tertiary/10 rounded-full mt-2">{jobTitle || 'ملحق مخبري رئيسي'}</p>
+              <p className="text-sm text-tertiary font-semibold px-3 py-1 bg-tertiary/10 rounded-full mt-2">{jobTitle || resolveActiveLabRank()}</p>
               
               <div className="mt-6 flex flex-col gap-2 w-full">
                 <div className="flex justify-between items-center text-xs text-on-surface-variant bg-surface/50 p-3 rounded-lg group">
@@ -1627,8 +1692,8 @@ export default function SettingsPage() {
                             </div>
 
                             <div className="text-left leading-relaxed font-bold" dir="rtl">
-                              <div>السنة الدراسية: {academicYear || '2026/2027'}</div>
-                              <div className="text-neutral-500">الصفة: {jobTitle}</div>
+                              <div>السنة الدراسية: {academicYear || getCurrentAcademicYear()}</div>
+                              <div className="text-neutral-500">السنة المالية: {fiscalYear || getCurrentFiscalYear()} · {jobTitle}</div>
                             </div>
                           </div>
                         </div>
@@ -1764,26 +1829,83 @@ export default function SettingsPage() {
                       )}
                     </div>
 
-                    {/* السنة الدراسية الحالية */}
+                    {/* السنة الدراسية الحالية (تلقائية تبدأ في سبتمبر) */}
                     <div className="space-y-3">
-                      <div className="flex items-center justify-between mr-2">
+                      <div className="flex items-center justify-between mr-2 gap-2 flex-wrap">
                         <label className="text-sm font-black text-secondary flex items-center gap-2">
                           <Calendar size={16} className="text-primary" />
                           <span>السنة الدراسية الحالية</span>
                         </label>
-                        <span className="text-[11px] font-bold text-primary px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/20">
-                          تُطبّق على كافة الوثائق والصفحات
-                        </span>
+                        {academicYearMode === 'auto' ? (
+                          <span className="text-[11px] font-bold text-primary px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/20">
+                            آلي (يبدأ في سبتمبر — {getCurrentAcademicYear()})
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAcademicYearMode('auto');
+                              setAcademicYear(getCurrentAcademicYear());
+                            }}
+                            className="text-[11px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 px-2.5 py-0.5 rounded-full border border-amber-200 transition-colors"
+                          >
+                            يدوي — استعادة الضبط الآلي ({getCurrentAcademicYear()})
+                          </button>
+                        )}
                       </div>
                       <input 
                         type="text"
                         className="w-full bg-background border-2 border-transparent rounded-[20px] px-6 py-4 focus:ring-0 focus:border-primary transition-all font-bold text-base"
-                        placeholder="مثال: 2026/2027 أو 2026/2027"
+                        placeholder={`مثال: ${getCurrentAcademicYear()}`}
                         value={academicYear}
-                        onChange={(e) => setAcademicYear(e.target.value)}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setAcademicYear(val);
+                          setAcademicYearMode(val.trim() === getCurrentAcademicYear() ? 'auto' : 'manual');
+                        }}
                       />
                       <p className="text-[11px] text-on-surface/60 font-medium mr-2">
-                        تظهر تلقائياً في ترويسات كافة المحاضر الرسمية، بطاقات الجرد، جداول التوقيت، والتقارير اليومية وسندات الطلبيات.
+                        تتحدث آلياً في بداية سبتمبر من كل سنة (مثال: 01/09/2026 ← {getCurrentAcademicYear()}) وتُطبّق على كافة الوثائق والمحاضر.
+                      </p>
+                    </div>
+
+                    {/* السنة المالية الحالية (تلقائية تبدأ في جانفي) */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between mr-2 gap-2 flex-wrap">
+                        <label className="text-sm font-black text-secondary flex items-center gap-2">
+                          <Calendar size={16} className="text-primary" />
+                          <span>السنة المالية الحالية</span>
+                        </label>
+                        {fiscalYearMode === 'auto' ? (
+                          <span className="text-[11px] font-bold text-emerald-700 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200">
+                            آلي (تبدأ في جانفي — {getCurrentFiscalYear()})
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFiscalYearMode('auto');
+                              setFiscalYear(getCurrentFiscalYear());
+                            }}
+                            className="text-[11px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 px-2.5 py-0.5 rounded-full border border-amber-200 transition-colors"
+                          >
+                            يدوي — استعادة الضبط الآلي ({getCurrentFiscalYear()})
+                          </button>
+                        )}
+                      </div>
+                      <input 
+                        type="text"
+                        className="w-full bg-background border-2 border-transparent rounded-[20px] px-6 py-4 focus:ring-0 focus:border-primary transition-all font-bold text-base"
+                        placeholder={`مثال: ${getCurrentFiscalYear()}`}
+                        value={fiscalYear}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFiscalYear(val);
+                          setFiscalYearMode(val.trim() === getCurrentFiscalYear() ? 'auto' : 'manual');
+                        }}
+                      />
+                      <p className="text-[11px] text-on-surface/60 font-medium mr-2">
+                        تتحدث آلياً في بداية جانفي من كل سنة ({getCurrentFiscalYear()}) وتُعتمد في الميزانية وسندات الطلب وإطار غلق بطاقات المخزون.
                       </p>
                     </div>
                   </div>

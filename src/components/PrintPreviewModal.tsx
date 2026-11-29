@@ -27,6 +27,7 @@ import {
   CheckCheck
 } from 'lucide-react';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { useSchool } from '../context/SchoolContext';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { PrintService } from '../services/printService';
 import { PDFService } from '../services/pdfService';
@@ -48,7 +49,7 @@ import {
   StockCardAccentTheme,
   DEFAULT_STOCK_CARD_PRINT_OPTIONS
 } from '../types/printSettings';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import logo from '/ministry-logo.png';
 
 export default function PrintPreviewModal() {
@@ -60,7 +61,9 @@ export default function PrintPreviewModal() {
     updateSettings,
     saveSettingsToCloud
   } = usePrintSettings();
+  const { jobTitle } = useSchool();
   const { openPdfPreview } = usePdfPreview();
+  const activeLabRank = resolveActiveLabRank(jobTitle, globalSettings.signatures.labManagerTitle);
 
   // Local overrides for this specific print preview session
   const [localOrientation, setLocalOrientation] = useState<PrintOrientation | null>(null);
@@ -240,6 +243,7 @@ export default function PrintPreviewModal() {
       },
       signatures: {
         ...globalSettings.signatures,
+        labManagerTitle: activeLabRank,
         showSignatures,
         reserveStampSpace: stampSpace,
         showNazir,
@@ -250,6 +254,7 @@ export default function PrintPreviewModal() {
     };
   }, [
     globalSettings,
+    activeLabRank,
     orientation,
     paperSize,
     margins,
@@ -330,6 +335,7 @@ export default function PrintPreviewModal() {
         summaryCards: previewData.summaryCards || [],
         showSignatures,
         showNazir,
+        labManagerTitle: activeLabRank,
         notes: previewData.notes,
         save: true
       });
@@ -373,6 +379,7 @@ export default function PrintPreviewModal() {
         summaryCards: previewData.summaryCards || [],
         showSignatures,
         showNazir,
+        labManagerTitle: activeLabRank,
         notes: previewData.notes,
         save: false
       });
@@ -1205,7 +1212,7 @@ export default function PrintPreviewModal() {
                             <div className="text-left" dir="rtl">
                               <div><strong>السنة الدراسية:</strong> {inst.academicYear}</div>
                               {inst.showDate && <div><strong>تاريخ الإصدار:</strong> {currentDateFormatted}</div>}
-                              <div><strong>المسؤول:</strong> {sig.labManagerTitle}</div>
+                              <div><strong>المسؤول:</strong> {activeLabRank}</div>
                             </div>
                           </div>
                         </div>
@@ -1318,8 +1325,8 @@ export default function PrintPreviewModal() {
                           {sig.showLabManager && (
                             <div className="flex-1 border border-dashed border-neutral-300 rounded p-2 bg-neutral-50 flex flex-col justify-between min-h-[85px]">
                               <div>
-                                <div className="text-[11px] font-bold text-neutral-800">{sig.labManagerTitle}</div>
-                                <div className="text-[9px] text-neutral-500">(التوقيع والختم)</div>
+                                <div className="text-[11px] font-bold text-neutral-800">{activeLabRank}</div>
+                                <div className="text-[9px] text-neutral-500">(الختم والإمضاء)</div>
                               </div>
                               {stampSpace && (
                                 <div className="w-12 h-12 rounded-full border border-dotted border-neutral-300 mx-auto my-1 flex items-center justify-center text-[8px] text-neutral-400">
@@ -1333,7 +1340,7 @@ export default function PrintPreviewModal() {
                             <div className="flex-1 border border-dashed border-neutral-300 rounded p-2 bg-neutral-50 flex flex-col justify-between min-h-[85px]">
                               <div>
                                 <div className="text-[11px] font-bold text-neutral-800">{(sig.nazirTitle || 'الناظر').replace(/ناظر\s*الدروس/g, 'الناظر')}</div>
-                                <div className="text-[9px] text-neutral-500">(التوقيع والختم)</div>
+                                <div className="text-[9px] text-neutral-500">(الختم والإمضاء)</div>
                               </div>
                               {stampSpace && (
                                 <div className="w-12 h-12 rounded-full border border-dotted border-neutral-300 mx-auto my-1 flex items-center justify-center text-[8px] text-neutral-400">
@@ -1347,7 +1354,7 @@ export default function PrintPreviewModal() {
                             <div className="flex-1 border border-dashed border-neutral-300 rounded p-2 bg-neutral-50 flex flex-col justify-between min-h-[85px]">
                               <div>
                                 <div className="text-[11px] font-bold text-neutral-800">{sig.principalTitle}</div>
-                                <div className="text-[9px] text-neutral-500">(التوقيع والختم)</div>
+                                <div className="text-[9px] text-neutral-500">(الختم والإمضاء)</div>
                               </div>
                               {stampSpace && (
                                 <div className="w-12 h-12 rounded-full border border-dotted border-neutral-300 mx-auto my-1 flex items-center justify-center text-[8px] text-neutral-400">
@@ -2309,12 +2316,12 @@ export default function PrintPreviewModal() {
                                       {([
                                         {
                                           id: 'both',
-                                          label: 'المسؤول عن المخبر + مدير المؤسسة',
+                                          label: `${activeLabRank} + مدير المؤسسة`,
                                           desc: 'التخطيط الثنائي الرسمي في أسفل ظهر البطاقة'
                                         },
                                         {
                                           id: 'officer_only',
-                                          label: 'مسؤول المخبر فقط',
+                                          label: `${activeLabRank} فقط`,
                                           desc: 'خانة واحدة خاصة بالرتبة المسيرة للمخبر'
                                         },
                                         {
@@ -2406,7 +2413,7 @@ export default function PrintPreviewModal() {
                                             officerTitleOverride: e.target.value
                                           }))
                                         }
-                                        placeholder="الافتراضي: الرتبة القانونية لمسير المخبر"
+                                        placeholder={`الافتراضي: ${activeLabRank}`}
                                         className="w-full px-3 py-2 rounded-xl border border-outline-variant/30 text-xs font-bold bg-surface focus:border-primary outline-none"
                                       />
                                       <input
@@ -2446,9 +2453,9 @@ export default function PrintPreviewModal() {
                                   <label className="text-xs font-bold text-secondary block">عدد خانات التوقيع الرسمية</label>
                                   <div className="grid grid-cols-3 gap-1.5">
                                     {[
-                                      { count: 1, label: 'موقّع واحد', desc: 'مسير المخبر' },
-                                      { count: 2, label: 'موقّعان (2)', desc: 'المسير + المدير' },
-                                      { count: 3, label: '3 موقعين', desc: 'المسير + الناظر + المدير' }
+                                      { count: 1, label: 'موقّع واحد', desc: activeLabRank },
+                                      { count: 2, label: 'موقّعان (2)', desc: `${activeLabRank} + المدير` },
+                                      { count: 3, label: '3 موقعين', desc: `${activeLabRank} + الناظر + المدير` }
                                     ].map((s) => (
                                       <button
                                         key={s.count}
@@ -2489,7 +2496,7 @@ export default function PrintPreviewModal() {
                                   {/* Nazir signature and stamp */}
                                   <label className="flex items-center justify-between text-xs font-bold text-secondary cursor-pointer p-2.5 rounded-xl hover:bg-surface-container/50 border border-outline-variant/20 transition-colors">
                                     <div>
-                                      <span className="block font-bold text-primary">الناظر (التوقيع والختم)</span>
+                                      <span className="block font-bold text-primary">الناظر (الختم والإمضاء)</span>
                                       <span className="text-[10px] text-secondary font-normal">إدراج خانة تأشيرة وختم السيد الناظر في التقرير</span>
                                     </div>
                                     <input

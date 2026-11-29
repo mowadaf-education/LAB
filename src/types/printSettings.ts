@@ -1,3 +1,5 @@
+import { getCurrentAcademicYear, getCurrentFiscalYear } from '../lib/utils';
+
 export type PrintPaperSize = 'a4' | 'a3' | 'a5' | 'letter';
 export type PrintOrientation = 'portrait' | 'landscape' | 'auto';
 export type PrintMargins = 'compact' | 'standard' | 'spacious';
@@ -17,6 +19,7 @@ export interface InstitutionPrintSettings {
   commune?: string;
   laboratory: string;
   academicYear: string;
+  fiscalYear?: string;
   headerStyle: PrintHeaderStyle;
   showRepublicHeader: boolean;
   showMinistry: boolean;
@@ -100,7 +103,8 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
     school: 'مؤسسة التعليم الثانوي والتقني',
     commune: '',
     laboratory: 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
-    academicYear: '2026/2027',
+    academicYear: getCurrentAcademicYear(),
+    fiscalYear: getCurrentFiscalYear(),
     headerStyle: 'official',
     showRepublicHeader: true,
     showMinistry: true,
@@ -135,7 +139,7 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   signatures: {
     showSignatures: true,
     showLabManager: true,
-    labManagerTitle: 'المسؤول عن المخبر',
+    labManagerTitle: 'الملحق الرئيس بالمخابر',
     showPrincipal: true,
     principalTitle: 'مدير(ة) المؤسسة',
     showTeacher: false,

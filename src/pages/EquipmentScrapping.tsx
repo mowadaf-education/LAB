@@ -4,7 +4,7 @@ import { onSnapshot, query, addDoc, serverTimestamp, getDocs } from 'firebase/fi
 import { db, storage, auth, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
 import { saveFileWithResilientFallback } from '../lib/fileStorage';
 import { Helmet } from 'react-helmet-async';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import { 
   Plus, 
   Printer, 
@@ -74,7 +74,8 @@ interface AttachmentDoc {
 type Tab = 'list' | 'pv' | 'proposal' | 'attachments';
 
 export default function EquipmentScrapping() {
-  const { schoolId, schoolName, directorate, commune, academicYear } = useSchool();
+  const { schoolId, schoolName, directorate, commune, academicYear, jobTitle } = useSchool();
+  const activeLabRank = resolveActiveLabRank(jobTitle);
   const { openPdfPreview } = usePdfPreview();
   const { openPrintPreview } = usePrintSettings();
   const [activeTab, setActiveTab] = useState<Tab>('list');
@@ -117,7 +118,7 @@ export default function EquipmentScrapping() {
     date: new Date().toISOString().split('T')[0],
     location: `مخبر الوسائل التعليمية — ${schoolName}`,
     members: [
-      { id: '1', name: '', role: 'مسؤول المخبر', observations: '' },
+      { id: '1', name: '', role: activeLabRank, observations: '' },
       { id: '2', name: '', role: 'رئيس اللجنة', observations: '' }
     ],
     conclusion: ''
@@ -302,7 +303,7 @@ export default function EquipmentScrapping() {
       school: schoolName || 'المؤسسة التعليمية',
       commune,
       laboratory: 'مخبر الوسائل والتجهيزات التعليمية',
-      academicYear: '2025 / 2026',
+      academicYear: '2026 / 2027',
       date: new Date().toLocaleDateString('ar-DZ')
     };
 
@@ -330,7 +331,7 @@ export default function EquipmentScrapping() {
         ],
         notes: 'تمت معاينة هذه التجهيزات والتأكد من عدم جدوى إصلاحها تقنياً واقتصادياً.',
         schoolInfo,
-        labManagerTitle: 'مسؤول المخبر (الملحق)',
+        labManagerTitle: activeLabRank,
         principalTitle: 'مدير(ة) المؤسسة'
       };
     } else if (mode === 'pv') {
@@ -362,7 +363,7 @@ export default function EquipmentScrapping() {
         ['تاريخ التحرير', proposalData.date],
         ['الموجه إليه', proposalData.to],
         ['الموضوع', proposalData.subject],
-        ['المُقدّم / المقترح', proposalData.presenter || 'مسؤول المخبر'],
+        ['المُقدّم / المقترح', proposalData.presenter || activeLabRank],
         ['مبررات وأسباب الإسقاط', proposalData.justification || 'تلف المعدات وعدم صلاحيتها للعمليات البيداغوجية والتعليمية.']
       ];
       return {
@@ -373,7 +374,7 @@ export default function EquipmentScrapping() {
         fileName: `proposal_scrapping_${new Date().toISOString().split('T')[0]}`,
         notes: 'بناءً على التقرير التقني المعد من طرف اللجنة المشتركة، نقترح الموافقة على إجراءات الإسقاط.',
         schoolInfo,
-        labManagerTitle: 'مقدم الاقتراح (مسؤول المخبر)',
+        labManagerTitle: `مقدم الاقتراح (${activeLabRank})`,
         principalTitle: 'موافقة وتأشيرة مدير المؤسسة'
       };
     }
@@ -698,7 +699,7 @@ export default function EquipmentScrapping() {
                     <span>حرر بـ عين كرشة في:</span>
                     <span className="border-b-2 border-outline/10 h-8 min-w-[150px] inline-block">{new Date().toLocaleDateString('ar-DZ')}</span>
                   </div>
-                  <div className="h-40 w-72 border-2 border-dashed border-primary/10 rounded-[32px] flex items-center justify-center text-[10px] font-black text-primary/20 uppercase tracking-[0.3em]">توقيع مسؤول المخبر</div>
+                  <div className="h-40 w-72 border-2 border-dashed border-primary/10 rounded-[32px] flex items-center justify-center text-[10px] font-black text-primary/20 uppercase tracking-[0.3em]">توقيع {activeLabRank}</div>
                </div>
                
                <div className="h-48 w-80 border-2 border-dashed border-primary/10 rounded-[48px] flex flex-col items-center justify-center gap-4 group">

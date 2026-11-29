@@ -1,5 +1,7 @@
 import type { StorageAnalysisResult } from '../services/geminiService';
 
+import { resolveActiveLabRank } from '../lib/utils';
+
 export type ChemicalFamily =
   | 'acid'
   | 'base'
@@ -75,7 +77,7 @@ const FAMILY_META: Record<
     labelAr: 'المواد السامة والمقيدة',
     colorCode: 'blue',
     defaultShelf: 'الخزانة المقفلة للسموم (الرف المقفل T1)',
-    description: 'تُحفظ أملاح المعادن الثقيلة والمواد السامة في خزانة مغلقة بمفتاح وتحت رقابة مسؤول المخبر.',
+    description: `تُحفظ أملاح المعادن الثقيلة والمواد السامة في خزانة مغلقة بمفتاح وتحت رقابة ${resolveActiveLabRank()}.`,
   },
   indicator: {
     labelAr: 'الكواشف الملونة والمشعرات',

@@ -30,14 +30,15 @@ import {
 } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn } from '../lib/utils';
+import { cn, resolveActiveLabRank } from '../lib/utils';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import DirectorOnboardingModal from '../components/DirectorOnboardingModal';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 
 export default function DirectorPortal() {
-  const { schoolId, schoolName, directorate, commune, hasCompletedSchoolSetup } = useSchool();
+  const { schoolId, schoolName, directorate, commune, hasCompletedSchoolSetup, jobTitle } = useSchool();
+  const activeLabRank = resolveActiveLabRank(jobTitle);
   const { setRole } = useUserRole();
   const { openPrintPreview } = usePrintSettings();
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
@@ -334,7 +335,7 @@ export default function DirectorPortal() {
             <div>
               <h2 className="text-lg font-black text-primary">سجل تأشيرات ومصادقة المدير على التقارير اليومية</h2>
               <p className="text-xs text-secondary mt-0.5">
-                تأشيرة مدير المؤسسة الرسمية بعد فحص ومراجعة تأشيرة الناظر وملاحظات مسؤول المخبر.
+                تأشيرة مدير المؤسسة الرسمية بعد فحص ومراجعة تأشيرة الناظر وملاحظات {activeLabRank}.
               </p>
             </div>
             <Link
@@ -362,7 +363,7 @@ export default function DirectorPortal() {
                         تقرير يوم: {report.date} ({report.dayName || 'سجل الحصص'})
                       </h3>
                       <p className="text-xs text-secondary mt-0.5">
-                        عدد الحصص المنجزة: <strong>{report.sessions?.length || 0}</strong> • محرر التقرير: {report.sender || 'مسؤول المخبر'}
+                        عدد الحصص المنجزة: <strong>{report.sessions?.length || 0}</strong> • محرر التقرير: {report.sender || activeLabRank}
                       </p>
                     </div>
 
@@ -394,7 +395,7 @@ export default function DirectorPortal() {
                   {/* Observations preview */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-surface-container-low/50 p-4 rounded-2xl">
                     <div>
-                      <strong className="text-secondary block mb-1">ملاحظات مسؤول المخبر:</strong>
+                      <strong className="text-secondary block mb-1">ملاحظات {activeLabRank}:</strong>
                       <p className="text-primary font-bold">{report.observations?.labNotes || 'سير عادي بدون ملاحظات.'}</p>
                     </div>
 
@@ -563,7 +564,7 @@ export default function DirectorPortal() {
                     ['سجل جرد العتاد والأجهزة المخبرية', `${equipmentList.length} صنف مسجل في السجل العام`, 'مطابق للمخطط البيداغوجي المعتمد'],
                     ['سجل المواد الكيميائية والمستهلكات', `${chemicalsList.length} صنف مسجل في المستودع`, 'تخضع لمعايير السلامة والتخزين النظامي'],
                     ['سجل حوادث السلامة والتدخلات', `${incidents.length} بلاغ مسجل`, incidents.length === 0 ? 'لم تُسجل أي حوادث سلامة' : 'تم اتخاذ التدابير الوقائية المطلوبة'],
-                    ['السنة الدراسية والاعتماد', '2025 / 2026', 'الجمهورية الجزائرية الديمقراطية الشعبية — وزارة التربية الوطنية']
+                    ['السنة الدراسية والاعتماد', '2026 / 2027', 'الجمهورية الجزائرية الديمقراطية الشعبية — وزارة التربية الوطنية']
                   ]
                 });
               }}
@@ -601,7 +602,7 @@ export default function DirectorPortal() {
                 <textarea
                   rows={4}
                   required
-                  placeholder="مثال: صودق عليه واعتمد بعد الاطلاع على تأشيرة الناظر وملاحظات مسؤول المخبر..."
+                  placeholder={`مثال: صودق عليه واعتمد بعد الاطلاع على تأشيرة الناظر وملاحظات ${activeLabRank}...`}
                   value={directorRemarks}
                   onChange={e => setDirectorRemarks(e.target.value)}
                   className="w-full bg-surface-container p-3 rounded-2xl border border-outline-variant text-sm font-bold focus:border-indigo-500 outline-none resize-none"

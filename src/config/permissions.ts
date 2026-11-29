@@ -6,7 +6,7 @@ import { UserRole } from '../context/UserRoleContext';
  * Enforces strict role restriction: "تقييد كامل: إخفاء تام لأي صفحة أو بطاقة خارج اختصاص الرتبة"
  */
 export const ROLE_PERMITTED_ROUTES: Record<UserRole, string[]> = {
-  // 1. مدير المؤسسة التعليمية
+  // 1. مدير المؤسسة
   director: [
     ROUTES.DIRECTOR_PORTAL,
     ROUTES.HOME,
@@ -28,7 +28,7 @@ export const ROLE_PERMITTED_ROUTES: Record<UserRole, string[]> = {
     ROUTES.DIAGNOSTIC,
   ],
 
-  // 2. الناظر (المشرف البيداغوجي)
+  // 2. الناظر
   censor: [
     ROUTES.CENSOR_PORTAL,
     ROUTES.PEDAGOGICAL_DASHBOARD,
@@ -97,7 +97,7 @@ export const ROLE_PERMITTED_ROUTES: Record<UserRole, string[]> = {
     ROUTES.DIAGNOSTIC,
   ],
 
-  // 5. مسؤول / ملحق المخبر
+  // 5. موظف المخبر (الملحق / التقني بالمخابر حسب الرتبة المختارة في الإعدادات)
   lab_manager: [
     ROUTES.HOME,
     ROUTES.DASHBOARD,

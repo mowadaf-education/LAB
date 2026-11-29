@@ -12,7 +12,7 @@ import { PrintService } from '../services/printService';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import { Equipment, MaintenanceLog, getEquipmentStatusLabel } from '../types/equipment';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import { generateEquipmentStickersHtml } from '../services/equipmentStickerService';
 import { notifyGlobal, confirmGlobal } from '../context/FeedbackContext';
 import {
@@ -26,7 +26,7 @@ import {
 export { getPriceNumeric, getDateNumeric, getSerialNumeric, normalizeArabicForSort };
 
 export function useEquipmentLogic(isNested = false) {
-  const { schoolId, schoolName, directorate, commune, academicYear } = useSchool();
+  const { schoolId, schoolName, directorate, commune, academicYear, jobTitle } = useSchool();
   const { openPrintPreview, directPrint } = usePrintSettings();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -882,7 +882,7 @@ export function useEquipmentLogic(isNested = false) {
               <p>وزارة التربية الوطنية</p>
             </div>
             <div class="header-left">
-              <p>السنة الدراسية: 2025 - 2026</p>
+              <p>السنة الدراسية: 2027/2026</p>
             </div>
           </div>
 
@@ -911,7 +911,7 @@ export function useEquipmentLogic(isNested = false) {
 
           <div class="footer">
             <div class="sig-box"><p>المقتصد / مسير المصالح الاقتصادية</p>..........................</div>
-            <div class="sig-box"><p>مسؤول المخبر</p>..........................</div>
+            <div class="sig-box"><p>${resolveActiveLabRank(jobTitle)}</p>..........................</div>
             <div class="sig-box"><p>مدير المؤسسة</p>..........................</div>
           </div>
         </body>

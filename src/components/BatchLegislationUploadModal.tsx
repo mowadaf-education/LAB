@@ -28,6 +28,7 @@ import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { saveFileWithResilientFallback } from '../lib/fileStorage';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { LegislationDoc } from '../pages/SchoolLegislation';
+import { resolveActiveLabRank } from '../lib/utils';
 import { notifyGlobal, confirmGlobal } from '../context/FeedbackContext';
 
 export interface BatchItem {
@@ -353,7 +354,7 @@ export default function BatchLegislationUploadModal({
             fileName: uploadResult.fileName,
             storageType: uploadResult.storageType || null,
             isPublic: false,
-            publishedBy: auth.currentUser?.email || 'مسؤول المخبر',
+            publishedBy: auth.currentUser?.email || resolveActiveLabRank(),
             createdAt: serverTimestamp()
           });
         }

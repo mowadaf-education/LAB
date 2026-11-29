@@ -4,6 +4,13 @@ import { useSchool } from './SchoolContext';
 import { PrintService } from '../services/printService';
 import { auth, db } from '../firebase';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
+import {
+  isDefaultFallbackLabRank,
+  isGenericLabRolePlaceholder,
+  resolveActiveAcademicYear,
+  resolveActiveFiscalYear,
+  resolveActiveLabRank,
+} from '../lib/utils';
 
 const STORAGE_KEY = 'algeria_lab_print_settings';
 
@@ -34,7 +41,7 @@ const normalizeNazirTitle = (title?: string): string => {
 };
 
 export function PrintSettingsProvider({ children }: { children: React.ReactNode }) {
-  const { schoolName, directorate, commune, jobTitle, academicYear, schoolLogo } = useSchool();
+  const { schoolName, directorate, commune, jobTitle, academicYear, fiscalYear, schoolLogo } = useSchool();
   const [isSaving, setIsSaving] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [previewData, setPreviewData] = useState<PrintPreviewData | null>(null);
@@ -52,6 +59,7 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
             ...(parsed.signatures || {})
           };
           mergedSignatures.nazirTitle = normalizeNazirTitle(mergedSignatures.nazirTitle);
+          mergedSignatures.labManagerTitle = resolveActiveLabRank(mergedSignatures.labManagerTitle);
           return {
             ...DEFAULT_PRINT_SETTINGS,
             ...parsed,
@@ -78,67 +86,87 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
         console.warn('Error reading print settings from localStorage:', e);
       }
     }
-    return DEFAULT_PRINT_SETTINGS;
+    return {
+      ...DEFAULT_PRINT_SETTINGS,
+      signatures: {
+        ...DEFAULT_PRINT_SETTINGS.signatures,
+        labManagerTitle: resolveActiveLabRank()
+      }
+    };
   });
 
-  // Sync institution defaults from SchoolContext if current settings are blank or default placeholders
+  // Sync institution defaults and active lab rank from SchoolContext
   useEffect(() => {
-    if (schoolName && schoolName !== 'ثانوية عامة') {
-      setSettings(prev => {
-        // If current school is the default placeholder, auto-populate from school context
+    const resolvedRank = jobTitle && !isGenericLabRolePlaceholder(jobTitle) ? resolveActiveLabRank(jobTitle) : '';
+    setSettings(prev => {
+      let next = prev;
+      if (schoolName && schoolName !== 'ثانوية عامة') {
         if (prev.institution.school === DEFAULT_PRINT_SETTINGS.institution.school || !prev.institution.school) {
-          return {
-            ...prev,
+          next = {
+            ...next,
             institution: {
-              ...prev.institution,
+              ...next.institution,
               school: schoolName,
-              commune: commune || prev.institution.commune || '',
-              directorate: directorate && directorate !== 'مديرية التربية' ? directorate : prev.institution.directorate,
-              customLogoUrl: schoolLogo || prev.institution.customLogoUrl || ''
-            },
-            signatures: {
-              ...prev.signatures,
-              labManagerTitle: jobTitle || prev.signatures.labManagerTitle
+              commune: commune || next.institution.commune || '',
+              directorate: directorate && directorate !== 'مديرية التربية' ? directorate : next.institution.directorate,
+              customLogoUrl: schoolLogo || next.institution.customLogoUrl || ''
             }
           };
-        }
-        if (schoolLogo && prev.institution.customLogoUrl !== schoolLogo) {
-          return {
-            ...prev,
+        } else if (schoolLogo && prev.institution.customLogoUrl !== schoolLogo) {
+          next = {
+            ...next,
             institution: {
-              ...prev.institution,
+              ...next.institution,
               customLogoUrl: schoolLogo
             }
           };
         }
-        return prev;
-      });
-    } else if (schoolLogo) {
-      setSettings(prev => {
-        if (prev.institution.customLogoUrl === schoolLogo) {
-          return prev;
-        }
-        return {
-          ...prev,
+      } else if (schoolLogo && prev.institution.customLogoUrl !== schoolLogo) {
+        next = {
+          ...next,
           institution: {
-            ...prev.institution,
+            ...next.institution,
             customLogoUrl: schoolLogo
           }
         };
-      });
-    }
+      }
+
+      const currentSigTitle = next.signatures.labManagerTitle;
+      const shouldUpdateRank =
+        isGenericLabRolePlaceholder(currentSigTitle) ||
+        isDefaultFallbackLabRank(currentSigTitle) ||
+        Boolean(resolvedRank && currentSigTitle !== resolvedRank);
+
+      if (shouldUpdateRank) {
+        const nextRank = resolvedRank || resolveActiveLabRank(currentSigTitle);
+        if (nextRank !== currentSigTitle) {
+          next = {
+            ...next,
+            signatures: {
+              ...next.signatures,
+              labManagerTitle: nextRank
+            }
+          };
+        }
+      }
+
+      return next;
+    });
   }, [schoolName, directorate, commune, jobTitle, schoolLogo]);
 
-  // Synchronize academic year from SchoolContext into PrintSettings
+  // Synchronize academic year and fiscal year from SchoolContext into PrintSettings
   useEffect(() => {
-    if (academicYear) {
+    if (academicYear || fiscalYear) {
       setSettings(prev => {
-        if (prev.institution.academicYear !== academicYear) {
+        const nextAcademic = academicYear || prev.institution.academicYear;
+        const nextFiscal = fiscalYear || prev.institution.fiscalYear;
+        if (prev.institution.academicYear !== nextAcademic || prev.institution.fiscalYear !== nextFiscal) {
           const updated = {
             ...prev,
             institution: {
               ...prev.institution,
-              academicYear: academicYear
+              academicYear: nextAcademic,
+              fiscalYear: nextFiscal
             }
           };
           if (typeof window !== 'undefined') {
@@ -151,7 +179,7 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
         return prev;
       });
     }
-  }, [academicYear]);
+  }, [academicYear, fiscalYear]);
 
   // Load from Firestore if logged in
   useEffect(() => {
@@ -165,14 +193,22 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
         if (snap.exists()) {
           const data = snap.data();
           if (data.printSettings) {
-            const canonicalYear = data.academicYear || data.schoolYear || academicYear;
+            const canonicalYear = resolveActiveAcademicYear(
+              data.academicYear || data.schoolYear || academicYear,
+              data.academicYearMode
+            );
+            const canonicalFiscal = resolveActiveFiscalYear(
+              data.fiscalYear || fiscalYear,
+              data.fiscalYearMode
+            );
             setSettings(prev => ({
               ...prev,
               ...data.printSettings,
               institution: {
                 ...prev.institution,
                 ...(data.printSettings.institution || {}),
-                ...(canonicalYear ? { academicYear: canonicalYear } : {})
+                academicYear: canonicalYear,
+                fiscalYear: canonicalFiscal
               },
               layout: {
                 ...prev.layout,
@@ -185,7 +221,8 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
               signatures: {
                 ...prev.signatures,
                 ...(data.printSettings.signatures || {}),
-                nazirTitle: normalizeNazirTitle(data.printSettings.signatures?.nazirTitle || prev.signatures.nazirTitle)
+                nazirTitle: normalizeNazirTitle(data.printSettings.signatures?.nazirTitle || prev.signatures.nazirTitle),
+                labManagerTitle: resolveActiveLabRank(data.jobTitle, jobTitle, data.printSettings.signatures?.labManagerTitle, prev.signatures.labManagerTitle)
               },
               qrSticker: {
                 ...prev.qrSticker,
@@ -255,7 +292,7 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
       },
       signatures: {
         ...DEFAULT_PRINT_SETTINGS.signatures,
-        labManagerTitle: jobTitle || DEFAULT_PRINT_SETTINGS.signatures.labManagerTitle
+        labManagerTitle: resolveActiveLabRank(jobTitle, DEFAULT_PRINT_SETTINGS.signatures.labManagerTitle)
       }
     };
     setSettings(reset);

@@ -45,15 +45,140 @@ export function formatSchoolWithCommune(school?: string, commune?: string): stri
   return `${cleaned} - ${trimmedCommune}`;
 }
 
+export const DEFAULT_FALLBACK_LAB_RANK = 'الملحق الرئيسي بالمخابر';
+
+const GENERIC_LAB_ROLE_PATTERNS: RegExp[] = [
+  /المسؤول\s*\/\s*ملحق(?:\s+المخبر)?/g,
+  /مسؤول\s*\/\s*ملحق(?:\s+المخبر)?/g,
+  /المسؤول\s+عن\s+المخبر/g,
+  /مسؤول\s+المخبر(?:\s*\([^)]*\))?/g,
+  /مسير\s+المخبر/g,
+];
+
+const NON_LAB_SYSTEM_TITLES = [
+  'مدير المؤسسة',
+  'مدير متوسطة',
+  'مدير ثانوية',
+  'مدير مدرسة',
+  'الناظر',
+  'أستاذ المادة التعليمية',
+  'أستاذ التعليم',
+  'المقتصد / المسير المالي والمادي',
+  'مفتش التعليم',
+  'مفتش التربية',
+  'مفتش التوجيه',
+  'مفتش التسيير',
+];
+
+const DEFAULT_FALLBACK_RANK_VARIANTS = new Set([
+  'الملحق الرئيسي بالمخابر',
+  'الملحق الرئيس بالمخابر',
+  'ملحق رئيس بالمخابر',
+  'ملحق رئيسي بالمخابر',
+  'الملحق رئيسي بالمخابر',
+  'الملحق رئيس بالمخابر',
+  'ملحق مخبري رئيسي',
+  'المخبري الرئيسي',
+]);
+
+const DEFAULT_FALLBACK_RANK_PATTERNS: RegExp[] = [
+  /الملحق\s+الرئيس(?:ي)?\s+بالمخابر/g,
+  /الملحق\s+رئيس(?:ي)?\s+بالمخابر/g,
+  /ملحق\s+رئيس(?:ي)?\s+بالمخابر/g,
+  /ملحق\s+مخبري\s+رئيسي/g,
+  /المخبري\s+الرئيسي/g,
+];
+
+function stripExtinctionSuffix(rank: string): string {
+  return rank.replace(/\s*\(في طريق الزوال\)\s*/g, '').replace(/\s*\[.*?\]\s*/g, '').trim();
+}
+
+export function isDefaultFallbackLabRank(value?: string | null): boolean {
+  if (!value) return false;
+  const clean = stripExtinctionSuffix(String(value));
+  return DEFAULT_FALLBACK_RANK_VARIANTS.has(clean);
+}
+
+export function isGenericLabRolePlaceholder(value?: string | null): boolean {
+  if (!value) return true;
+  const clean = stripExtinctionSuffix(String(value));
+  if (!clean) return true;
+  if (clean.includes('مدير المؤسسة')) return true;
+  return GENERIC_LAB_ROLE_PATTERNS.some((re) => {
+    re.lastIndex = 0;
+    return re.test(clean);
+  });
+}
+
+function isNonLabStatutoryTitle(value: string): boolean {
+  const clean = stripExtinctionSuffix(value);
+  return NON_LAB_SYSTEM_TITLES.some((prefix) => clean === prefix || clean.startsWith(prefix));
+}
+
+function isLabCorpsGrade(value?: string | null): boolean {
+  if (!value) return false;
+  const clean = stripExtinctionSuffix(String(value));
+  if (!clean || isGenericLabRolePlaceholder(clean) || isNonLabStatutoryTitle(clean)) return false;
+  return (
+    clean.includes('ملحق') ||
+    clean.includes('مخبر') ||
+    clean.includes('المخابر') ||
+    clean.includes('عون تقني') ||
+    clean.includes('معاون تقني')
+  );
+}
+
+function getStoredSettingsLabRank(): string | null {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
+    return null;
+  }
+
+  const primaryKeys = ['algeria_lab_job_title', 'algeria_lab_statutory_grade'];
+  for (const key of primaryKeys) {
+    try {
+      const stored = stripExtinctionSuffix(localStorage.getItem(key) || '');
+      if (stored && !isGenericLabRolePlaceholder(stored) && !isNonLabStatutoryTitle(stored)) {
+        return formatOfficialRankTitle(stored);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  try {
+    const gradeName = stripExtinctionSuffix(localStorage.getItem('algeria_lab_grade_name') || '');
+    if (isLabCorpsGrade(gradeName)) {
+      return formatOfficialRankTitle(gradeName);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  try {
+    const savedProfileRaw = localStorage.getItem('current_user_profile');
+    if (savedProfileRaw) {
+      const savedProfile = JSON.parse(savedProfileRaw);
+      const profileGrade = typeof savedProfile?.grade === 'string' ? stripExtinctionSuffix(savedProfile.grade) : '';
+      if (isLabCorpsGrade(profileGrade)) {
+        return formatOfficialRankTitle(profileGrade);
+      }
+    }
+  } catch {
+    // Ignore JSON/storage errors
+  }
+
+  return null;
+}
+
 /**
  * Formats official Algerian laboratory corps rank title to include the definite article "ال",
  * e.g., "ملحق رئيس بالمخابر" -> "الملحق الرئيس بالمخابر",
  * as mandated in official administrative correspondence and signature blocks.
  */
 export function formatOfficialRankTitle(rank?: string): string {
-  if (!rank) return 'الملحق الرئيس بالمخابر';
-  const clean = rank.trim();
-  if (!clean) return 'الملحق الرئيس بالمخابر';
+  if (!rank) return DEFAULT_FALLBACK_LAB_RANK;
+  const clean = stripExtinctionSuffix(rank);
+  if (!clean) return DEFAULT_FALLBACK_LAB_RANK;
 
   // Normalize specific ranks in Algerian education lab corps
   if (
@@ -78,13 +203,13 @@ export function formatOfficialRankTitle(rank?: string): string {
     return 'العون التقني للمخابر';
   }
   if (clean === 'عون تقني بالمخابر' || clean === 'العون التقني بالمخابر') {
-    return 'العون التقني بالمخابر';
+    return 'العون التقني للمخابر';
   }
   if (clean === 'معاون تقني للمخابر' || clean === 'المعاون التقني للمخابر') {
     return 'المعاون التقني للمخابر';
   }
   if (clean === 'معاون تقني بالمخابر' || clean === 'المعاون التقني بالمخابر') {
-    return 'المعاون التقني بالمخابر';
+    return 'المعاون التقني للمخابر';
   }
 
   // Handle compound prefixes
@@ -118,6 +243,76 @@ export function formatOfficialRankTitle(rank?: string): string {
   }
 
   return 'ال' + clean;
+}
+
+/**
+ * Resolves the active official laboratory officer grade/rank configured in Settings,
+ * ignoring legacy generic placeholders and non-lab system roles, prioritizing explicit
+ * Settings ranks over the default fallback label ('الملحق الرئيس بالمخابر').
+ */
+export function resolveActiveLabRank(...candidates: Array<string | null | undefined>): string {
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const clean = stripExtinctionSuffix(String(candidate));
+    if (!clean || isGenericLabRolePlaceholder(clean) || isNonLabStatutoryTitle(clean)) continue;
+    if (isDefaultFallbackLabRank(clean)) continue;
+    if (
+      clean.includes('ملحق') ||
+      clean.includes('عون') ||
+      clean.includes('معاون') ||
+      clean.includes('مخبر') ||
+      clean.includes('المخابر')
+    ) {
+      return formatOfficialRankTitle(clean);
+    }
+    return clean;
+  }
+
+  const storedRank = getStoredSettingsLabRank();
+  if (storedRank) {
+    return storedRank;
+  }
+
+  return DEFAULT_FALLBACK_LAB_RANK;
+}
+
+/**
+ * Replaces legacy generic lab officer placeholders inside stored templates/documents
+ * with the active Settings rank (or safe fallback).
+ */
+export function replaceLegacyLabRolePlaceholders(text: string, rank?: string | null): string {
+  if (!text) return text;
+  const resolvedRank = resolveActiveLabRank(rank);
+  let result = text;
+  for (const pattern of GENERIC_LAB_ROLE_PATTERNS) {
+    result = result.replace(pattern, resolvedRank);
+  }
+  return result;
+}
+
+/**
+ * Replaces both legacy generic placeholders AND hardcoded default fallback rank strings
+ * ('الملحق الرئيس بالمخابر' / 'ملحق رئيس بالمخابر' / etc.) inside saved templates,
+ * signers, and documents with the active rank selected in Settings.
+ */
+export function replaceDefaultAndLegacyLabRanks(text: string, rank?: string | null): string {
+  if (!text) return text;
+  const resolvedRank = resolveActiveLabRank(rank);
+  let result = replaceLegacyLabRolePlaceholders(text, resolvedRank);
+  for (const pattern of DEFAULT_FALLBACK_RANK_PATTERNS) {
+    result = result.replace(pattern, resolvedRank);
+  }
+  return result;
+}
+
+/**
+ * Normalizes an array of signature block labels so any lab-officer default/placeholder
+ * automatically reflects the active Settings rank while preserving other administrative roles.
+ */
+export function normalizeLabSignersList(signers?: string[] | null, rank?: string | null): string[] {
+  if (!Array.isArray(signers)) return [];
+  const resolvedRank = resolveActiveLabRank(rank);
+  return signers.map((signer) => replaceDefaultAndLegacyLabRanks(String(signer || ''), resolvedRank));
 }
 
 /**
@@ -183,3 +378,74 @@ export function getNextWorkingDay(dateInput?: string | Date | null): string {
 
   return `${nextYear}-${nextMonth}-${nextDay}`;
 }
+
+/**
+ * Computes the Algerian academic year automatically from a calendar date.
+ * In Algeria, the academic year starts in September (month index >= 8):
+ * e.g., 2026-09-01 -> '2026/2027' (and '2025/2026' on 2026-08-31).
+ */
+export function getCurrentAcademicYear(date: Date = new Date(), spaced = false): string {
+  const validDate = Number.isNaN(date.getTime()) ? new Date() : date;
+  const year = validDate.getFullYear();
+  const month = validDate.getMonth(); // 0 = Jan, 8 = Sep
+  const startYear = month >= 8 ? year : year - 1;
+  const endYear = startYear + 1;
+  return spaced ? `${startYear} / ${endYear}` : `${startYear}/${endYear}`;
+}
+
+/**
+ * Computes the Algerian fiscal year automatically from a calendar date.
+ * The fiscal year starts on January 1 and ends on December 31 (e.g., '2026').
+ */
+export function getCurrentFiscalYear(date: Date = new Date()): string {
+  const validDate = Number.isNaN(date.getTime()) ? new Date() : date;
+  return String(validDate.getFullYear());
+}
+
+/**
+ * Resolves the active academic year. Uses automatic calculation by default
+ * (rolling over every September 1) unless explicitly set to manual mode.
+ */
+export function resolveActiveAcademicYear(
+  candidate?: string | null,
+  mode?: string | null,
+  date: Date = new Date(),
+  spaced = false
+): string {
+  let resolvedMode = mode;
+  if (resolvedMode === undefined && typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    try {
+      resolvedMode = localStorage.getItem('algeria_lab_academic_year_mode');
+    } catch {
+      resolvedMode = null;
+    }
+  }
+  if (resolvedMode === 'manual' && candidate && candidate.trim()) {
+    return candidate.trim();
+  }
+  return getCurrentAcademicYear(date, spaced);
+}
+
+/**
+ * Resolves the active fiscal year. Uses automatic calculation by default
+ * (rolling over every January 1) unless explicitly set to manual mode.
+ */
+export function resolveActiveFiscalYear(
+  candidate?: string | null,
+  mode?: string | null,
+  date: Date = new Date()
+): string {
+  let resolvedMode = mode;
+  if (resolvedMode === undefined && typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    try {
+      resolvedMode = localStorage.getItem('algeria_lab_fiscal_year_mode');
+    } catch {
+      resolvedMode = null;
+    }
+  }
+  if (resolvedMode === 'manual' && candidate && candidate.trim()) {
+    return candidate.trim();
+  }
+  return getCurrentFiscalYear(date);
+}
+

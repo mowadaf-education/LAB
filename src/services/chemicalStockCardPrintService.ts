@@ -11,13 +11,22 @@ import {
   StockCardPrintOptions
 } from '../types/printSettings';
 import { calculateMolarMass } from '../utils/chemistryCalc';
-import { formatOfficialRankTitle, formatSchoolWithCommune } from '../lib/utils';
+import {
+  formatOfficialRankTitle,
+  formatSchoolWithCommune,
+  getCurrentAcademicYear,
+  getCurrentFiscalYear,
+  isGenericLabRolePlaceholder,
+  resolveActiveFiscalYear,
+  resolveActiveLabRank,
+} from '../lib/utils';
 
 export interface ChemicalStockCardSchoolInfo {
   schoolName: string;
   directorate: string;
   commune?: string;
   academicYear?: string;
+  fiscalYear?: string;
   officerRank?: string;
   officerRankCandidates?: Array<string | null | undefined>;
   educationLevel?: string;
@@ -44,30 +53,25 @@ export interface BuildChemicalStockCardsOptions {
   cardOptions?: Partial<StockCardPrintOptions>;
 }
 
-const GENERIC_ROLE_PLACEHOLDERS = new Set([
-  'مسؤول / ملحق المخبر',
-  'المسؤول / ملحق المخبر',
-  'مسؤول المخبر',
-  'المسؤول عن المخبر',
-  'مسير المخبر',
-  'مدير المؤسسة التعليمية',
-  'الناظر (المشرف البيداغوجي)',
-  'أستاذ المادة التعليمية',
-  'المقتصد / المسير المالي والمادي',
-]);
-
 export function isGenericRolePlaceholder(value?: string | null): boolean {
   const clean = (value || '').trim();
   if (!clean) return true;
-  if (GENERIC_ROLE_PLACEHOLDERS.has(clean)) return true;
-  return clean.includes('مسؤول / ملحق') || clean.includes('المسؤول / ملحق');
+  if (
+    clean === 'مدير المؤسسة' ||
+    clean === 'الناظر' ||
+    clean === 'أستاذ المادة التعليمية' ||
+    clean === 'المقتصد / المسير المالي والمادي'
+  ) {
+    return true;
+  }
+  return isGenericLabRolePlaceholder(clean);
 }
 
 export function resolveOfficerRankTitle(rawRank?: string, candidates?: Array<string | null | undefined>): string {
   const pool = [rawRank, ...(candidates || [])];
   const selected = pool.find((candidate) => !isGenericRolePlaceholder(candidate));
   const clean = (selected || '').trim();
-  if (!clean) return 'الملحق الرئيس بالمخابر';
+  if (!clean) return resolveActiveLabRank();
   if (clean.includes('ملحق') || clean.includes('عون') || clean.includes('معاون')) {
     return formatOfficialRankTitle(clean);
   }
@@ -362,7 +366,12 @@ export function buildChemicalStockCardsHtml(
     )
   );
   const directorate = escapeHtml(schoolInfo.directorate || settings.institution.directorate || 'مديرية التربية');
-  const academicYear = escapeHtml(schoolInfo.academicYear || settings.institution.academicYear || '2025 / 2026');
+  const academicYear = escapeHtml(
+    schoolInfo.academicYear || settings.institution.academicYear || getCurrentAcademicYear(new Date(), true)
+  );
+  const fiscalYear = escapeHtml(
+    schoolInfo.fiscalYear || settings.institution.fiscalYear || resolveActiveFiscalYear() || getCurrentFiscalYear()
+  );
   const officerRankTitle = escapeHtml(
     (cardOpts.officerTitleOverride || '').trim() ||
       resolveOfficerRankTitle(schoolInfo.officerRank, schoolInfo.officerRankCandidates)
@@ -780,7 +789,7 @@ export function buildChemicalStockCardsHtml(
                   </tr>
                 </thead>
                 <tbody>
-                  <tr><td>${academicYear}</td><td></td><td>.... / .... / ....</td></tr>
+                  <tr><td>${fiscalYear}</td><td></td><td>.... / .... / ....</td></tr>
                 </tbody>
               </table>
             </div>

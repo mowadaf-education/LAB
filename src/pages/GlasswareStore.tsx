@@ -61,6 +61,7 @@ import {
   createGlasswarePrintPreviewData,
   resolveGlasswareCardSchoolInfo,
 } from '../services/glasswareStockCardPrintService';
+import { getCurrentAcademicYear } from '../lib/utils';
 
 type ActiveTab = 'stock' | 'catalog';
 
@@ -108,7 +109,7 @@ function GlasswareThumb({
 }
 
 export default function GlasswareStore() {
-  const { schoolName, directorate, commune, academicYear, jobTitle, educationLevel, schoolLogo } = useSchool();
+  const { schoolName, directorate, commune, academicYear, fiscalYear, jobTitle, educationLevel, schoolLogo } = useSchool();
   const { userProfile } = useUserRole();
   const { openPrintPreview } = usePrintSettings();
   const { openPdfPreview } = usePdfPreview();
@@ -607,6 +608,7 @@ export default function GlasswareStore() {
       directorate,
       commune,
       academicYear,
+      fiscalYear,
       jobTitle,
       userGrade: userProfile?.grade,
       educationLevel: userProfile?.educationLevel || educationLevel,
@@ -671,7 +673,7 @@ export default function GlasswareStore() {
     const cfg = getReportConfig();
     openPrintPreview({
       title: cfg.title,
-      subtitle: `${formatSchoolWithCommune(schoolName, commune)} · ${academicYear || '2026/2027'}`,
+      subtitle: `${formatSchoolWithCommune(schoolName, commune)} · ${academicYear || getCurrentAcademicYear()}`,
       type: 'table',
       suggestedOrientation: 'landscape',
       headers: cfg.headers,

@@ -30,7 +30,7 @@ import { fetchWithAuth } from '../lib/api/client';
 import { queryClient } from '../lib/queryClient';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
-import { cn } from '../lib/utils';
+import { cn, resolveActiveLabRank } from '../lib/utils';
 import {
   BACKUP_COLLECTIONS,
   BackupCategory,
@@ -215,7 +215,7 @@ async function fetchCollectionHybrid(
 }
 
 export default function BackupCenter() {
-  const { schoolId, schoolName, directorate, academicYear } = useSchool();
+  const { schoolId, schoolName, directorate, academicYear, jobTitle } = useSchool();
   const { userProfile } = useUserRole();
 
   const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
@@ -512,7 +512,7 @@ export default function BackupCenter() {
           schoolName,
           directorate,
           academicYear,
-          exportedBy: userProfile?.name || userProfile?.email || auth.currentUser?.email || 'مسؤول المخبر',
+          exportedBy: userProfile?.name || userProfile?.email || auth.currentUser?.email || resolveActiveLabRank(jobTitle, userProfile?.grade),
         },
         selectedMetas
       );

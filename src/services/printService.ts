@@ -1,5 +1,5 @@
 import { PrintSettings, PrintPreviewData, DEFAULT_PRINT_SETTINGS } from '../types/printSettings';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { formatSchoolWithCommune, getCurrentAcademicYear, resolveActiveLabRank, replaceDefaultAndLegacyLabRanks } from '../lib/utils';
 import { sanitizeCustomCss } from '../utils/printCssUtils';
 import logo from '/ministry-logo.png';
 import DOMPurify from 'dompurify';
@@ -160,14 +160,27 @@ export class PrintService {
 
       const autoPrint = options?.autoPrint !== false;
       if (autoPrint) {
-        setTimeout(() => {
+        const triggerTabPrint = () => {
           try {
-            targetWin?.focus();
-            targetWin?.print();
+            if (targetWin && !targetWin.closed) {
+              targetWin.focus();
+              targetWin.print();
+            }
           } catch (printErr) {
             console.warn('Failed to call print() on new tab:', printErr);
           }
-        }, 450);
+        };
+
+        const fontsReady = (targetWin.document as Document & { fonts?: FontFaceSet }).fonts?.ready;
+        if (fontsReady) {
+          await Promise.race([
+            fontsReady.catch(() => undefined),
+            new Promise((resolve) => setTimeout(resolve, 650)),
+          ]);
+          setTimeout(triggerTabPrint, 120);
+        } else {
+          setTimeout(triggerTabPrint, 450);
+        }
       }
     } catch (err) {
       console.error('Error populating new print tab:', err);
@@ -193,6 +206,8 @@ export class PrintService {
       customHtml: rawCustomHtml
     } = data;
 
+    const activeRank = resolveActiveLabRank(settings.signatures?.labManagerTitle);
+
     let extractedCustomBody = '';
     let extractedCustomStyles = '';
     if (rawCustomHtml) {
@@ -209,9 +224,9 @@ export class PrintService {
       }
       const bodyMatch = rawCustomHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
       if (bodyMatch) {
-        extractedCustomBody = sanitizeHtml(bodyMatch[1]);
+        extractedCustomBody = replaceDefaultAndLegacyLabRanks(sanitizeHtml(bodyMatch[1]), activeRank);
       } else {
-        extractedCustomBody = sanitizeHtml(rawCustomHtml);
+        extractedCustomBody = replaceDefaultAndLegacyLabRanks(sanitizeHtml(rawCustomHtml), activeRank);
       }
     }
 
@@ -1108,7 +1123,7 @@ export class PrintService {
         <div class="header-col-left">
           <div><strong>السنة الدراسية:</strong> ${inst.academicYear}</div>
           ${inst.showDate ? `<div><strong>تاريخ الإصدار:</strong> ${currentDate}</div>` : ''}
-          <div><strong>الصفة:</strong> ${sig.labManagerTitle}</div>
+          <div><strong>الصفة:</strong> ${resolveActiveLabRank(sig.labManagerTitle)}</div>
         </div>
       </div>
     </header>
@@ -1190,7 +1205,7 @@ export class PrintService {
     ${notes && !hasBuiltInHeader ? `
     <div class="notes-box">
       <strong>ملاحظات وإرشادات إدارية:</strong>
-      <div>${notes}</div>
+      <div>${replaceDefaultAndLegacyLabRanks(notes, activeRank)}</div>
     </div>
     ` : ''}
 
@@ -1199,8 +1214,8 @@ export class PrintService {
       ${sig.showLabManager ? `
       <div class="signature-card">
         <div>
-          <div class="signature-card-title">${sig.labManagerTitle}</div>
-          <div class="signature-card-subtitle">(الاسم، التوقيع والختم)</div>
+          <div class="signature-card-title">${resolveActiveLabRank(sig.labManagerTitle)}</div>
+          <div class="signature-card-subtitle">(الختم والإمضاء)</div>
         </div>
         ${sig.reserveStampSpace ? `<div class="stamp-circle-zone">موضع الختم</div>` : ''}
       </div>
@@ -1210,7 +1225,7 @@ export class PrintService {
       <div class="signature-card">
         <div>
           <div class="signature-card-title">${(sig.nazirTitle || 'الناظر').replace(/ناظر\s*الدروس/g, 'الناظر')}</div>
-          <div class="signature-card-subtitle">(التوقيع والختم)</div>
+          <div class="signature-card-subtitle">(الختم والإمضاء)</div>
         </div>
         ${sig.reserveStampSpace ? `<div class="stamp-circle-zone">موضع الختم</div>` : ''}
       </div>
@@ -1240,7 +1255,7 @@ export class PrintService {
       <div class="signature-card">
         <div>
           <div class="signature-card-title">${sig.principalTitle}</div>
-          <div class="signature-card-subtitle">(تأشيرة المصادقة والختم الرسمي)</div>
+          <div class="signature-card-subtitle">(الختم والإمضاء)</div>
         </div>
         ${sig.reserveStampSpace ? `<div class="stamp-circle-zone">موضع الختم</div>` : ''}
       </div>
@@ -1497,7 +1512,7 @@ export class PrintService {
     const formattedSchool = formatSchoolWithCommune(inst.school, inst.commune) || 'المؤسسة التعليمية';
     const directorate = inst.directorate || 'مديرية التربية لولاية';
     const labName = inst.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
-    const academicYear = inst.academicYear || `${new Date().getFullYear() - 1} / ${new Date().getFullYear()}`;
+    const academicYear = inst.academicYear || getCurrentAcademicYear(new Date(), true);
     const dateStr = new Date().toLocaleDateString('ar-DZ', { year: 'numeric', month: 'long', day: 'numeric' });
 
     return `
@@ -1773,20 +1788,20 @@ export class PrintService {
             <table class="signatures-table" dir="rtl">
               <tr>
                 <td style="width: ${sig.showNazir ? '33.3%' : '50%'};">
-                  <div class="sig-title">${sig.labManagerTitle || 'المسؤول عن المخبر'}</div>
-                  <div class="sig-space">(الاسم، التوقيع والختم)</div>
+                  <div class="sig-title">${resolveActiveLabRank(sig.labManagerTitle)}</div>
+                  <div class="sig-space">(الختم والإمضاء)</div>
                   <div style="font-size: 7.5pt; color: #777;">حرر بتاريخ: ....................</div>
                 </td>
                 ${sig.showNazir ? `
                 <td style="width: 33.3%;">
                   <div class="sig-title">${(sig.nazirTitle || 'الناظر').replace(/ناظر\s*الدروس/g, 'الناظر')}</div>
-                  <div class="sig-space">(التوقيع والختم)</div>
+                  <div class="sig-space">(الختم والإمضاء)</div>
                   <div style="font-size: 7.5pt; color: #777;">الختم ومصادقة</div>
                 </td>
                 ` : ''}
                 <td style="width: ${sig.showNazir ? '33.3%' : '50%'};">
                   <div class="sig-title">${sig.principalTitle || 'مدير(ة) المؤسسة'}</div>
-                  <div class="sig-space">(التوقيع والختم)</div>
+                  <div class="sig-space">(الختم والإمضاء)</div>
                   <div style="font-size: 7.5pt; color: #777;">في: .............................</div>
                 </td>
               </tr>

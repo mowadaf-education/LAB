@@ -25,7 +25,7 @@ import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import { PDFService } from '../services/pdfService';
 import { PrintService } from '../services/printService';
 import { Chemical, GHS_ICONS, GHS_LABELS, getGhsIcon, getGhsLabel } from '../types/chemicals';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { formatOfficialRankTitle, formatSchoolWithCommune, getCurrentAcademicYear, resolveActiveFiscalYear, resolveActiveLabRank } from '../lib/utils';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { ChevronUp, ChevronDown, ArrowUp, ArrowDown } from 'lucide-react';
 
@@ -33,10 +33,10 @@ export type ChemicalStatusFilter = 'all' | 'danger' | 'expiring' | 'low' | 'inco
 export type ChemicalStateFilter = 'all' | 'solid' | 'liquid' | 'gas';
 
 export function useChemicalsLogic(isNested = false) {
-  const { schoolId, schoolName, directorate: stateName, commune, academicYear: contextAcademicYear, jobTitle, educationLevel, schoolLogo } = useSchool();
+  const { schoolId, schoolName, directorate: stateName, commune, academicYear: contextAcademicYear, fiscalYear: contextFiscalYear, jobTitle, educationLevel, schoolLogo } = useSchool();
   const { userProfile } = useUserRole();
   const { openPrintPreview } = usePrintSettings();
-  const academicYear = contextAcademicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || '2026/2027';
+  const academicYear = contextAcademicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || getCurrentAcademicYear();
   const [searchParams] = useSearchParams();
   const [chemicals, setChemicals] = useState<Chemical[]>([]);
   const [loading, setLoading] = useState(true);
@@ -548,6 +548,7 @@ export function useChemicalsLogic(isNested = false) {
     const hazardousCount = sortedChemicals.filter(c => (c.ghs && c.ghs.length > 0) || c.hazardClass === 'danger').length;
     const today = new Date();
     const formattedDate = today.toLocaleDateString('ar-DZ', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const officerRankTitle = resolveActiveLabRank(jobTitle, userProfile?.grade);
 
     const tableRows = sortedChemicals.map((c, index) => {
       const isHazardous = (c.ghs && c.ghs.length > 0) || c.hazardClass === 'danger';
@@ -708,7 +709,7 @@ export function useChemicalsLogic(isNested = false) {
               margin-top: auto;
               padding-top: 30px;
               display: grid;
-              grid-template-columns: repeat(4, 1fr);
+              grid-template-columns: repeat(3, 1fr);
               gap: 20px;
             }
             .sign-box {
@@ -768,7 +769,6 @@ export function useChemicalsLogic(isNested = false) {
               </div>
               <div class="oh-left">
                 <div>السنة الدراسية: ${academicYear}</div>
-                <div>تاريخ الطباعة: ${formattedDate}</div>
                 <div class="inst-stamp">ختم المؤسسة</div>
               </div>
             </header>
@@ -799,10 +799,9 @@ export function useChemicalsLogic(isNested = false) {
             </table>
 
             <footer class="registry-footer">
-              <div class="sign-box"><h4>المخبري الرئيسي</h4></div>
+              <div class="sign-box"><h4>${officerRankTitle}</h4></div>
               <div class="sign-box"><h4>المقتصد</h4></div>
               <div class="sign-box"><h4>مدير المؤسسة</h4></div>
-              <div class="sign-box"><h4>مفتش التربية الوطنية</h4></div>
             </footer>
           </div>
         </body>
@@ -1049,6 +1048,7 @@ export function useChemicalsLogic(isNested = false) {
       directorate: stateName,
       commune,
       academicYear,
+      fiscalYear: contextFiscalYear || resolveActiveFiscalYear(),
       officerRank: resolvedRank,
       officerRankCandidates: rankCandidates,
       educationLevel: resolvedEducationLevel,

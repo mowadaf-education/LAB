@@ -7,6 +7,13 @@ import {
   findRegisteredSchool, 
   generateCanonicalSchoolId 
 } from '../services/schoolLinkingService';
+import {
+  getCurrentAcademicYear,
+  getCurrentFiscalYear,
+  isGenericLabRolePlaceholder,
+  resolveActiveAcademicYear,
+  resolveActiveFiscalYear,
+} from '../lib/utils';
 
 interface SchoolContextType {
   schoolId: string;
@@ -17,7 +24,11 @@ interface SchoolContextType {
   address: string;
   jobTitle: string;
   academicYear: string;
-  setAcademicYear: (year: string) => void;
+  academicYearMode: 'auto' | 'manual';
+  setAcademicYear: (year: string, mode?: 'auto' | 'manual') => void;
+  fiscalYear: string;
+  fiscalYearMode: 'auto' | 'manual';
+  setFiscalYear: (year: string, mode?: 'auto' | 'manual') => void;
   schoolLogo: string;
   setSchoolLogo: (logo: string) => void;
   educationLevel: 'CEM' | 'Lycée' | 'Autre';
@@ -72,11 +83,38 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
   const [educationLevel, setEducationLevel] = useState<'CEM' | 'Lycée' | 'Autre'>('CEM');
   const [hasCompletedSchoolSetup, setHasCompletedSchoolSetup] = useState<boolean>(true);
 
+  const [academicYearMode, setAcademicYearModeState] = useState<'auto' | 'manual'>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('algeria_lab_academic_year_mode') === 'manual' ? 'manual' : 'auto';
+    }
+    return 'auto';
+  });
+
   const [academicYear, setAcademicYearState] = useState(() => {
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('algeria_lab_academic_year') || '2026/2027';
+      return resolveActiveAcademicYear(
+        localStorage.getItem('algeria_lab_academic_year'),
+        localStorage.getItem('algeria_lab_academic_year_mode')
+      );
     }
-    return '2026/2027';
+    return getCurrentAcademicYear();
+  });
+
+  const [fiscalYearMode, setFiscalYearModeState] = useState<'auto' | 'manual'>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('algeria_lab_fiscal_year_mode') === 'manual' ? 'manual' : 'auto';
+    }
+    return 'auto';
+  });
+
+  const [fiscalYear, setFiscalYearState] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return resolveActiveFiscalYear(
+        localStorage.getItem('algeria_lab_fiscal_year'),
+        localStorage.getItem('algeria_lab_fiscal_year_mode')
+      );
+    }
+    return getCurrentFiscalYear();
   });
 
   const [schoolLogo, setSchoolLogoState] = useState(() => {
@@ -98,7 +136,10 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
     }
     const sName = data.schoolName || data.name || data.school || 'المؤسسة التعليمية';
     const dName = data.directorateName || data.directorate || 'مديرية التربية';
-    const aYear = data.academicYear || data.schoolYear || '2026/2027';
+    const aMode: 'auto' | 'manual' = data.academicYearMode === 'manual' ? 'manual' : 'auto';
+    const aYear = resolveActiveAcademicYear(data.academicYear || data.schoolYear, aMode);
+    const fMode: 'auto' | 'manual' = data.fiscalYearMode === 'manual' ? 'manual' : 'auto';
+    const fYear = resolveActiveFiscalYear(data.fiscalYear, fMode);
     const cName = data.communeName || data.commune || '';
     const logoUrl = data.schoolLogo || data.logoUrl || data.institutionLogo || '';
     const edLevel =
@@ -110,18 +151,16 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
     setDirectorate(dName);
     setCommune(cName);
     const jTitle = (data.jobTitle || data.grade || '').trim();
-    if (
-      jTitle &&
-      !jTitle.includes('مدير المؤسسة') &&
-      !jTitle.includes('مسؤول / ملحق') &&
-      !jTitle.includes('المسؤول / ملحق')
-    ) {
+    if (jTitle && !isGenericLabRolePlaceholder(jTitle)) {
       setJobTitle(jTitle);
       if (typeof window !== 'undefined') {
         localStorage.setItem('algeria_lab_job_title', jTitle);
       }
     }
+    setAcademicYearModeState(aMode);
     setAcademicYearState(aYear);
+    setFiscalYearModeState(fMode);
+    setFiscalYearState(fYear);
     setSchoolLogoState(logoUrl);
     setEducationLevel(edLevel);
 
@@ -133,6 +172,9 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem('algeria_lab_school_name', sName);
       localStorage.setItem('algeria_lab_directorate', dName);
       localStorage.setItem('algeria_lab_academic_year', aYear);
+      localStorage.setItem('algeria_lab_academic_year_mode', aMode);
+      localStorage.setItem('algeria_lab_fiscal_year', fYear);
+      localStorage.setItem('algeria_lab_fiscal_year_mode', fMode);
       if (cName) localStorage.setItem('algeria_lab_commune', cName);
       if (logoUrl) {
         localStorage.setItem('algeria_lab_school_logo', logoUrl);
@@ -237,12 +279,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
             syncStateFromData(uSettings, targetSchoolId);
           } else {
             const personalRank = (uSettings.jobTitle || userData?.grade || '').trim();
-            if (
-              personalRank &&
-              !personalRank.includes('مدير المؤسسة') &&
-              !personalRank.includes('مسؤول / ملحق') &&
-              !personalRank.includes('المسؤول / ملحق')
-            ) {
+            if (personalRank && !isGenericLabRolePlaceholder(personalRank)) {
               setJobTitle(personalRank);
               if (typeof window !== 'undefined') {
                 localStorage.setItem('algeria_lab_job_title', personalRank);
@@ -264,7 +301,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
           }
         } else if (userData?.grade) {
           const userGrade = String(userData.grade).trim();
-          if (userGrade && !userGrade.includes('مسؤول / ملحق') && !userGrade.includes('المسؤول / ملحق')) {
+          if (userGrade && !isGenericLabRolePlaceholder(userGrade)) {
             setJobTitle(userGrade);
             if (typeof window !== 'undefined') {
               localStorage.setItem('algeria_lab_job_title', userGrade);
@@ -333,10 +370,15 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const setAcademicYear = (year: string) => {
-    const cleanYear = year.trim();
+  const setAcademicYear = (year: string, mode?: 'auto' | 'manual') => {
+    const autoYear = getCurrentAcademicYear();
+    const resolvedMode: 'auto' | 'manual' =
+      mode ?? (!year.trim() || year.trim() === autoYear ? 'auto' : 'manual');
+    const cleanYear = resolvedMode === 'auto' ? autoYear : (year.trim() || autoYear);
+    setAcademicYearModeState(resolvedMode);
     setAcademicYearState(cleanYear);
     if (typeof window !== 'undefined') {
+      localStorage.setItem('algeria_lab_academic_year_mode', resolvedMode);
       localStorage.setItem('algeria_lab_academic_year', cleanYear);
       try {
         const storedPrint = localStorage.getItem('algeria_lab_print_settings');
@@ -348,6 +390,29 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (e) {}
       window.dispatchEvent(new Event('academic_year_changed'));
+    }
+  };
+
+  const setFiscalYear = (year: string, mode?: 'auto' | 'manual') => {
+    const autoFiscal = getCurrentFiscalYear();
+    const resolvedMode: 'auto' | 'manual' =
+      mode ?? (!year.trim() || year.trim() === autoFiscal ? 'auto' : 'manual');
+    const cleanYear = resolvedMode === 'auto' ? autoFiscal : (year.trim() || autoFiscal);
+    setFiscalYearModeState(resolvedMode);
+    setFiscalYearState(cleanYear);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('algeria_lab_fiscal_year_mode', resolvedMode);
+      localStorage.setItem('algeria_lab_fiscal_year', cleanYear);
+      try {
+        const storedPrint = localStorage.getItem('algeria_lab_print_settings');
+        if (storedPrint) {
+          const parsed = JSON.parse(storedPrint);
+          if (!parsed.institution) parsed.institution = {};
+          parsed.institution.fiscalYear = cleanYear;
+          localStorage.setItem('algeria_lab_print_settings', JSON.stringify(parsed));
+        }
+      } catch (e) {}
+      window.dispatchEvent(new Event('fiscal_year_changed'));
     }
   };
 
@@ -378,7 +443,11 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
       address, 
       jobTitle,
       academicYear,
+      academicYearMode,
       setAcademicYear,
+      fiscalYear,
+      fiscalYearMode,
+      setFiscalYear,
       schoolLogo,
       setSchoolLogo,
       educationLevel,

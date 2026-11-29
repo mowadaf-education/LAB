@@ -2,7 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { PrintService } from './printService';
 import { PrintPreviewData, DEFAULT_PRINT_SETTINGS } from '../types/printSettings';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { formatSchoolWithCommune, getCurrentAcademicYear, normalizeLabSignersList, replaceDefaultAndLegacyLabRanks, resolveActiveLabRank } from '../lib/utils';
 import logo from '/ministry-logo.png';
 
 export interface SchoolInfo {
@@ -201,7 +201,7 @@ export class PDFService {
     const schoolInfo = options.schoolInfo || {};
     const formattedSchool = formatSchoolWithCommune(schoolInfo.school, schoolInfo.commune) || 'المؤسسة التعليمية';
     const directorate = schoolInfo.directorate || 'مديرية التربية لولاية';
-    const academicYear = schoolInfo.academicYear || `${new Date().getFullYear() - 1} / ${new Date().getFullYear()}`;
+    const academicYear = schoolInfo.academicYear || getCurrentAcademicYear(new Date(), true);
 
     // Header
     doc.setFont(fontName, 'bold');
@@ -332,10 +332,10 @@ export class PDFService {
       const x1 = pageWidth - margin - (sigColWidth / 2);
       doc.setFont(fontName, 'bold');
       doc.setFontSize(9);
-      doc.text(this.processArabic('المسؤول عن المخبر'), x1, currentY, { align: 'center' });
+      doc.text(this.processArabic(resolveActiveLabRank(options.labManagerTitle)), x1, currentY, { align: 'center' });
       doc.setFont(fontName, 'normal');
       doc.setFontSize(7.5);
-      doc.text(this.processArabic('(الاسم، التوقيع والختم)'), x1, currentY + 4.5, { align: 'center' });
+      doc.text(this.processArabic('(الختم والإمضاء)'), x1, currentY + 4.5, { align: 'center' });
 
       // 2. Center: Nazir
       if (showNazir) {
@@ -345,7 +345,7 @@ export class PDFService {
         doc.text(this.processArabic('الناظر'), x2, currentY, { align: 'center' });
         doc.setFont(fontName, 'normal');
         doc.setFontSize(7.5);
-        doc.text(this.processArabic('(التوقيع والختم)'), x2, currentY + 4.5, { align: 'center' });
+        doc.text(this.processArabic('(الختم والإمضاء)'), x2, currentY + 4.5, { align: 'center' });
       }
 
       // 3. Left: Principal
@@ -355,7 +355,7 @@ export class PDFService {
       doc.text(this.processArabic('مدير(ة) المؤسسة'), x3, currentY, { align: 'center' });
       doc.setFont(fontName, 'normal');
       doc.setFontSize(7.5);
-      doc.text(this.processArabic('(التوقيع والختم)'), x3, currentY + 4.5, { align: 'center' });
+      doc.text(this.processArabic('(الختم والإمضاء)'), x3, currentY + 4.5, { align: 'center' });
     }
 
     if (options.save !== false) {
@@ -428,7 +428,7 @@ export class PDFService {
     const school = options.schoolInfo || {};
     const formattedSchool = formatSchoolWithCommune(school.school, school.commune) || 'المؤسسة التعليمية';
     const directorate = school.directorate || 'مديرية التربية لولاية';
-    const academicYear = options.academicYear || '2025 / 2026';
+    const academicYear = options.academicYear || getCurrentAcademicYear(new Date(), true);
     const reportNum = options.reportNumber || '—';
 
     // Official Header
@@ -541,7 +541,7 @@ export class PDFService {
       if (obs.labNotes) {
         doc.setFont(fontName, 'normal');
         doc.setFontSize(8);
-        doc.text(this.processArabic(`• ملاحظات مسؤول المخبر: ${obs.labNotes}`), pageWidth - margin, currentY, { align: 'right' });
+        doc.text(this.processArabic(`• ملاحظات ${resolveActiveLabRank(options.sender)}: ${obs.labNotes}`), pageWidth - margin, currentY, { align: 'right' });
         currentY += 4.5;
       }
       if (obs.supervisorNotes) {
@@ -565,7 +565,10 @@ export class PDFService {
       currentY = 16;
     }
     const sigColWidth = (pageWidth - margin * 2) / 3;
-    const signers = options.signers || ['المسؤول عن المخبر', 'الناظر', 'مدير المؤسسة'];
+    const activeLabRank = resolveActiveLabRank(options.sender);
+    const signers = options.signers && options.signers.length > 0
+      ? normalizeLabSignersList(options.signers, activeLabRank)
+      : [activeLabRank, 'الناظر', 'مدير المؤسسة'];
     
     doc.setFont(fontName, 'bold');
     doc.setFontSize(8.5);
@@ -575,7 +578,7 @@ export class PDFService {
       doc.text(this.processArabic(s), centerX, currentY, { align: 'center' });
       doc.setFont(fontName, 'normal');
       doc.setFontSize(7);
-      doc.text(this.processArabic('(التوقيع والختم)'), centerX, currentY + 4, { align: 'center' });
+      doc.text(this.processArabic('(الختم والإمضاء)'), centerX, currentY + 4, { align: 'center' });
     });
 
     if (options.save !== false) {
@@ -594,7 +597,7 @@ export class PDFService {
     const school = options.schoolInfo || {};
     const formattedSchool = formatSchoolWithCommune(school.school, school.commune) || 'المؤسسة التعليمية';
     const directorate = school.directorate || 'مديرية التربية لولاية أم البواقي';
-    const academicYear = options.academicYear || '2025 / 2026';
+    const academicYear = options.academicYear || getCurrentAcademicYear(new Date(), true);
     const reportNum = options.reportNumber || '01';
     const activeDate = options.date || new Date().toISOString().split('T')[0];
     const dept = options.department || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
@@ -606,9 +609,10 @@ export class PDFService {
     const supervisorNotes = options.observations?.supervisorNotes?.trim() || '';
     const directorNotes = options.observations?.directorNotes?.trim() || '';
 
+    const activeLabRank = resolveActiveLabRank(options.sender);
     const signers = options.signers && options.signers.length > 0 
-      ? options.signers 
-      : [options.sender || 'المسؤول عن المخبر', 'الناظر', 'مدير المؤسسة'];
+      ? normalizeLabSignersList(options.signers, activeLabRank)
+      : [activeLabRank, 'الناظر', 'مدير المؤسسة'];
 
     return `
       <html xmlns:o="urn:schemas-microsoft-com:office:office"
@@ -751,7 +755,7 @@ export class PDFService {
             <tr>
               <td style="width: 33.3%; padding: 6pt 8pt; border: 1pt solid #d2d8ce; vertical-align: top; background-color: #fcfdfb;">
                 <div style="font-weight: bold; font-size: 9.5pt; color: #2b3d22; border-bottom: 1pt solid #e2e8de; padding-bottom: 3pt; margin-bottom: 4pt;">
-                  ملاحظات مسير المخبر:
+                  ملاحظات ${activeLabRank}:
                 </div>
                 <div style="font-size: 8.5pt; color: #444; min-height: 40pt;">
                   ${labNotes || 'تمت جميع التجارب في ظروف عادية ووفق معايير السلامة والأمن المخبري.'}
@@ -785,7 +789,7 @@ export class PDFService {
                     ${sig}
                   </div>
                   <div style="font-size: 8.5pt; color: #888888; height: 30pt; padding-top: 6pt;">
-                    (الاسم، التوقيع والختم)
+                    (الختم والإمضاء)
                   </div>
                   <div style="margin: 6pt auto 4pt auto; width: 50pt; height: 50pt; border: 1pt dotted #a3b09d; border-radius: 50%; text-align: center; padding-top: 16pt; font-size: 7.5pt; color: #778873;">
                     موضع الختم الرسمي
@@ -871,7 +875,7 @@ export class PDFService {
     doc.setFont(fontName, 'normal');
     doc.setFontSize(8.5);
     doc.text(this.processArabic(directorate), pageWidth - margin, currentY, { align: 'right' });
-    doc.text(this.processArabic(`السنة الدراسية: ${school.academicYear || '2025 / 2026'}`), margin, currentY, { align: 'left' });
+    doc.text(this.processArabic(`السنة الدراسية: ${school.academicYear || getCurrentAcademicYear(new Date(), true)}`), margin, currentY, { align: 'left' });
     currentY += 4.5;
     doc.text(this.processArabic(formattedSchool), pageWidth - margin, currentY, { align: 'right' });
     doc.text(this.processArabic(`رقم الطلب: ${options.orderNum || '—'}`), margin, currentY, { align: 'left' });
@@ -970,7 +974,7 @@ export class PDFService {
       currentY = 16;
     }
 
-    const officerRankTitle = options.jobTitle || 'الملحق الرئيس بالمخابر';
+    const officerRankTitle = resolveActiveLabRank(options.jobTitle, options.labManagerTitle);
 
     // Right: Teacher signature
     const sigBoxWidth = 70;
@@ -988,7 +992,7 @@ export class PDFService {
     doc.text(this.processArabic(officerRankTitle), margin + (sigBoxWidth / 2), currentY, { align: 'center' });
     doc.setFont(fontName, 'normal');
     doc.setFontSize(7.5);
-    doc.text(this.processArabic('(التوقيع والختم)'), margin + (sigBoxWidth / 2), currentY + 4.5, { align: 'center' });
+    doc.text(this.processArabic('(الختم والإمضاء)'), margin + (sigBoxWidth / 2), currentY + 4.5, { align: 'center' });
 
     if (options.save !== false) {
       doc.save(`طلب_نشاط_مخبري_${options.orderNum?.replace(/\//g, '_') || ''}.pdf`);
@@ -1070,7 +1074,7 @@ export class PDFService {
     const formattedSchool = formatSchoolWithCommune(school.school, school.commune) || 'المؤسسة التعليمية';
     const directorate = school.directorate || 'مديرية التربية لولاية';
     const isBlank = Boolean(options.isBlank);
-    const officerRank = options.jobTitle || 'الملحق الرئيس بالمخابر';
+    const officerRank = resolveActiveLabRank(options.jobTitle, options.labManagerTitle);
 
     const equipItems = options.equipItems || [];
     const chemItems = options.chemItems || [];
@@ -1287,7 +1291,7 @@ export class PDFService {
         </td>
         <td style="text-align: left; width: 33%;">
           ${showInstitution ? `
-            <div style="font-size: 8.5pt;">السنة الدراسية: <strong>${school.academicYear || '2025 / 2026'}</strong></div>
+            <div style="font-size: 8.5pt;">السنة الدراسية: <strong>${school.academicYear || getCurrentAcademicYear(new Date(), true)}</strong></div>
             <div style="font-size: 8.5pt;">رقم الطلب: <strong>${options.orderNum || '—'}</strong></div>
             <div style="font-size: 8pt; color: #666;">تاريخ التحرير: ${options.requestDate || '—'}</div>
           ` : ''}
@@ -1448,7 +1452,7 @@ export class PDFService {
     const school = options.schoolInfo || {};
     const formattedSchool = formatSchoolWithCommune(school.school, school.commune) || 'المؤسسة التعليمية';
     const directorate = school.directorate || 'مديرية التربية لولاية';
-    const academicYear = options.academicYear || school.academicYear || '2025 / 2026';
+    const academicYear = options.academicYear || school.academicYear || getCurrentAcademicYear(new Date(), true);
     const fmt = options.formatType || 'correspondence';
     const hasBottomRelease = options.showBottomReleaseDate !== false;
 
@@ -1505,11 +1509,12 @@ export class PDFService {
       doc.setFont(fontName, 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(43, 61, 34);
+      const activeDocRank = resolveActiveLabRank(options.sender);
       if (options.sender) {
-        doc.text(this.processArabic(`من: ${options.sender}`), pageWidth - margin - 4, currentY + 5.5, { align: 'right' });
+        doc.text(this.processArabic(`من: ${replaceDefaultAndLegacyLabRanks(options.sender, activeDocRank)}`), pageWidth - margin - 4, currentY + 5.5, { align: 'right' });
       }
       if (options.recipient) {
-        doc.text(this.processArabic(`إلى: ${options.recipient}`), margin + (pageWidth - margin * 2) / 2 - 4, currentY + 5.5, { align: 'right' });
+        doc.text(this.processArabic(`إلى: ${replaceDefaultAndLegacyLabRanks(options.recipient, activeDocRank)}`), margin + (pageWidth - margin * 2) / 2 - 4, currentY + 5.5, { align: 'right' });
       }
       if (options.subject && options.showSubject !== false) {
         doc.text(this.processArabic(`الموضوع: ${options.subject}`), pageWidth - margin - 4, currentY + 13, { align: 'right' });
@@ -1565,7 +1570,8 @@ export class PDFService {
       const baseFontSize = options.fontSizeScale === 'compact' ? 8.5 : options.fontSizeScale === 'large' ? 10.5 : 9.5;
       doc.setFontSize(baseFontSize);
       doc.setTextColor(40, 40, 40);
-      const splitContent = doc.splitTextToSize(this.processArabic(options.content), pageWidth - margin * 2);
+      const normalizedContent = replaceDefaultAndLegacyLabRanks(options.content, options.sender);
+      const splitContent = doc.splitTextToSize(this.processArabic(normalizedContent), pageWidth - margin * 2);
       doc.text(splitContent, pageWidth - margin, currentY, { align: 'right' });
       currentY += splitContent.length * 5 + 6;
     }
@@ -1655,9 +1661,10 @@ export class PDFService {
         doc.addPage();
         currentY = margin;
       }
-      const count = options.signers.length;
+      const normalizedSigners = normalizeLabSignersList(options.signers, options.sender);
+      const count = normalizedSigners.length;
       const colW = (pageWidth - margin * 2) / count;
-      options.signers.forEach((sig, idx) => {
+      normalizedSigners.forEach((sig, idx) => {
         const x = margin + idx * colW + (colW / 2);
         doc.setFont(fontName, 'bold');
         doc.setFontSize(9);
@@ -1665,7 +1672,7 @@ export class PDFService {
         doc.text(this.processArabic(sig), x, currentY, { align: 'center' });
         doc.setFont(fontName, 'normal');
         doc.setFontSize(7.5);
-        doc.text(this.processArabic('(التوقيع والختم)'), x, currentY + 4.5, { align: 'center' });
+        doc.text(this.processArabic('(الختم والإمضاء)'), x, currentY + 4.5, { align: 'center' });
 
         if (options.showStampSpace) {
           doc.setDrawColor(200, 210, 200);
@@ -1691,13 +1698,16 @@ export class PDFService {
     const school = options.schoolInfo || {};
     const formattedSchool = formatSchoolWithCommune(school.school, school.commune) || 'المؤسسة التعليمية';
     const directorate = school.directorate || 'مديرية التربية لولاية';
-    const academicYear = options.academicYear || school.academicYear || '2025 / 2026';
+    const academicYear = options.academicYear || school.academicYear || getCurrentAcademicYear(new Date(), true);
     const fmt = options.formatType || 'correspondence';
     const orient = options.orientation || 'portrait';
     const isLandscape = orient === 'landscape';
     const paperSize = (options.paperSize || 'a4').toLowerCase();
     const dateStr = options.date || new Date().toISOString().split('T')[0];
-    const signers = options.signers && options.signers.length > 0 ? options.signers : ['مسير المخبر', 'مدير المؤسسة'];
+    const activeLabRank = resolveActiveLabRank(options.sender);
+    const signers = options.signers && options.signers.length > 0
+      ? normalizeLabSignersList(options.signers, activeLabRank)
+      : [activeLabRank, 'مدير المؤسسة'];
     const showCorresp = options.showCorrespondenceMeta !== false;
     const showAppr = Boolean(options.showApprovalBox);
     const showStmp = options.showStampSpace !== false;
@@ -1712,7 +1722,7 @@ export class PDFService {
         <table class="meta-box-table" dir="rtl" style="width: 100%; border-collapse: collapse; margin-top: 10pt; margin-bottom: 12pt; background-color: #f7f9f5; border: 1.5pt solid #2b3d22;">
           <tr>
             <td style="padding: 6pt 10pt; width: 50%; vertical-align: top; border-bottom: 1pt solid #d2d8ce;">
-              <strong>من:</strong> ${options.sender || 'مسير المخبر'}
+              <strong>من:</strong> ${options.sender ? replaceDefaultAndLegacyLabRanks(options.sender, activeLabRank) : activeLabRank}
             </td>
             <td style="padding: 6pt 10pt; width: 50%; vertical-align: top; border-bottom: 1pt solid #d2d8ce;">
               <strong>إلى:</strong> ${options.recipient || 'السيد مدير المؤسسة'}
@@ -1732,7 +1742,7 @@ export class PDFService {
         <table class="meta-box-table" dir="rtl" style="width: 100%; border-collapse: collapse; margin-top: 10pt; margin-bottom: 12pt; background-color: #f8fafc; border: 1.5pt solid #0f766e;">
           <tr>
             <td style="padding: 6pt 10pt; width: 50%; vertical-align: top; border-bottom: 1pt solid #cbd5e1;">
-              <strong>طالب السند / المسؤول:</strong> ${options.sender || 'المسؤول عن المخبر'}
+              <strong>طالب السند / الموظف:</strong> ${options.sender || activeLabRank}
             </td>
             <td style="padding: 6pt 10pt; width: 50%; vertical-align: top; border-bottom: 1pt solid #cbd5e1;">
               <strong>المصلحة / المخبر:</strong> ${options.department || 'مخبر العلوم'}
@@ -1857,7 +1867,7 @@ export class PDFService {
                 ${sig}
               </div>
               <div style="font-size: 8.5pt; color: #888888; height: 35pt; padding-top: 10pt;">
-                (الاسم، التوقيع والختم)
+                (الختم والإمضاء)
               </div>
               ${showStmp ? `
                 <div style="margin: 8pt auto 4pt auto; width: 55pt; height: 55pt; border: 1pt dotted #a3b09d; border-radius: 50%; text-align: center; padding-top: 18pt; font-size: 7.5pt; color: #778873;">
@@ -1949,7 +1959,7 @@ export class PDFService {
           <!-- Body Content -->
           ${options.content ? `
             <div style="font-size: ${baseFontSize}; line-height: 1.7; margin-top: 10pt; margin-bottom: 12pt; text-align: justify;">
-              ${options.content.split('\n').map(p => p.trim() ? `<p style="margin: 0 0 8pt 0; text-indent: 18pt;">${p}</p>` : '').join('')}
+              ${replaceDefaultAndLegacyLabRanks(options.content, activeLabRank).split('\n').map(p => p.trim() ? `<p style="margin: 0 0 8pt 0; text-indent: 18pt;">${p}</p>` : '').join('')}
             </div>
           ` : ''}
 

@@ -34,7 +34,7 @@ import {
 } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn, formatSchoolWithCommune } from '../lib/utils';
+import { cn, formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 
@@ -48,8 +48,9 @@ interface RequestItem {
 }
 
 export default function TeacherPortal() {
-  const { schoolId, schoolName, directorate, commune } = useSchool();
+  const { schoolId, schoolName, directorate, commune, jobTitle } = useSchool();
   const { teacherProfile, setRole, setTeacherLogin } = useUserRole();
+  const activeLabRank = resolveActiveLabRank(jobTitle);
 
   const [activeTab, setActiveTab] = useState<'request' | 'my-requests' | 'breakage' | 'schedule'>('request');
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -249,7 +250,7 @@ export default function TeacherPortal() {
         localStorage.setItem('offline_activity_requests', JSON.stringify([{ id: Date.now().toString(), ...payload }, ...existing]));
       }
 
-      setNotification({ message: 'تم إرسال طلب الحصة المخبرية بنجاح إلى الناظر ومسؤول المخبر!', type: 'success' });
+      setNotification({ message: `تم إرسال طلب الحصة المخبرية بنجاح إلى الناظر و${activeLabRank}!`, type: 'success' });
       setActivityTitle('');
       setPedagogicalObjective('');
       setSpecialInstructions('');
@@ -296,7 +297,7 @@ export default function TeacherPortal() {
         localStorage.setItem('offline_safety_incidents', JSON.stringify([{ id: Date.now().toString(), ...payload }, ...existing]));
       }
 
-      setNotification({ message: 'تم تسجيل تقرير الإتلاف بنجاح وإحالته لمسؤول المخبر والإدارة.', type: 'success' });
+      setNotification({ message: `تم تسجيل تقرير الإتلاف بنجاح وإحالته إلى ${activeLabRank} والإدارة.`, type: 'success' });
       setBreakageItem('');
       setBreakageDescription('');
     } catch (err: any) {
@@ -545,7 +546,7 @@ export default function TeacherPortal() {
                 <span>بيانات الحصة والتجربة المخبرية</span>
               </h2>
               <p className="text-xs text-secondary mt-1">
-                املأ تفاصيل الحصة ليتم إشعار مسؤول المخبر بتحضير العتاد وإشعار الناظر للاعتماد.
+                املأ تفاصيل الحصة ليتم إشعار {activeLabRank} بتحضير العتاد وإشعار الناظر للاعتماد.
               </p>
             </div>
 
@@ -806,7 +807,7 @@ export default function TeacherPortal() {
               <FlaskConical className="mx-auto text-secondary mb-3 opacity-40" size={48} />
               <p className="text-base font-bold text-primary">لا توجد طلبات حصص مسجلة حتى الآن</p>
               <p className="text-xs text-secondary mt-1 max-w-sm mx-auto">
-                يمكنك الضغط على زر "طلب حصة مخبرية وتجهيز" لإرسال أول طلب إلى الناظر ومسؤول المخبر.
+                يمكنك الضغط على زر "طلب حصة مخبرية وتجهيز" لإرسال أول طلب إلى الناظر و{activeLabRank}.
               </p>
               <button
                 onClick={() => setActiveTab('request')}
@@ -885,7 +886,7 @@ export default function TeacherPortal() {
                     {/* Censor / Director feedback note if available */}
                     {req.censorNotes && (
                       <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-xs text-amber-900 dark:text-amber-200">
-                        <strong>ملاحظة الناظر / مسؤول المخبر:</strong> {req.censorNotes}
+                        <strong>ملاحظة الناظر / {activeLabRank}:</strong> {req.censorNotes}
                       </div>
                     )}
                   </div>

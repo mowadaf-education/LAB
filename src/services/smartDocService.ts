@@ -1,6 +1,6 @@
 import { callGeminiAPI } from './geminiService';
 import { PDFService } from './pdfService';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { formatSchoolWithCommune, getCurrentAcademicYear, replaceLegacyLabRolePlaceholders, resolveActiveLabRank } from '../lib/utils';
 
 export interface SmartDocItem {
   id: string;
@@ -41,6 +41,7 @@ export interface SchoolContext {
   country?: string;
   ministry?: string;
   academicYear?: string;
+  jobTitle?: string;
 }
 
 const SYSTEM_PROMPT = `
@@ -71,9 +72,10 @@ export async function generateSmartAdminDocument(
   schoolContext: SchoolContext
 ): Promise<SmartAdminDocument> {
   const currentYear = new Date().getFullYear();
-  const academicYear = schoolContext.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || `${currentYear - 1} / ${currentYear}`;
+  const academicYear = schoolContext.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || getCurrentAcademicYear(new Date(), true);
   const currentDate = new Date().toISOString().split('T')[0];
   const schoolFormatted = formatSchoolWithCommune(schoolContext.schoolName, schoolContext.commune) || 'المؤسسة التعليمية';
+  const activeRank = resolveActiveLabRank(schoolContext.jobTitle);
 
   try {
     const response = await callGeminiAPI({
@@ -114,7 +116,7 @@ export async function generateSmartAdminDocument(
   ],
   "notes": "يرجى التكرم بتسريع الإجراءات نظراً لقرب انطلاق الحصص التطبيقية للثلاثي الجاري.",
   "signers": [
-    "مسؤول المخبر / أستاذ المادة",
+    "${activeRank} / أستاذ المادة",
     "المصالح الاقتصادية (المقتصد)",
     "تأشيرة وموافقة السيد المدير"
   ]
@@ -154,7 +156,9 @@ export async function generateSmartAdminDocument(
         contextAndPurpose: parsed.contextAndPurpose || 'يشرفني أن أتقدم إلى سيادتكم المحترمة بهذا السند المصلحي قصد التكرم بالموافقة على تزويد المخبر بالمواد والوسائل المبينة أدناه.',
         items,
         notes: parsed.notes || 'تم ترتيب المواد وفق درجة الأولوية البيداغوجية لتنفيذ البرامج الرسمية.',
-        signers: parsed.signers || ['مسؤول المخبر / أستاذ المادة', 'المصالح المادية والمالية (المقتصد)', 'تأشيرة وموافقة السيد المدير'],
+        signers: Array.isArray(parsed.signers)
+          ? parsed.signers.map((s: string) => replaceLegacyLabRolePlaceholders(s, activeRank))
+          : [`${activeRank} / أستاذ المادة`, 'المصالح المادية والمالية (المقتصد)', 'تأشيرة وموافقة السيد المدير'],
         approvalOptions: {
           principalDecision: 'pending',
           principalNotes: '',
@@ -182,6 +186,7 @@ export function generateFallbackSmartDocument(
   const currentYear = new Date().getFullYear();
   const academicYear = schoolContext.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || `${currentYear - 1} / ${currentYear}`;
   const currentDate = new Date().toISOString().split('T')[0];
+  const activeRank = resolveActiveLabRank(schoolContext.jobTitle);
 
   let title = 'سند طلب مصلحي داخلي';
   let department = 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
@@ -274,7 +279,7 @@ export function generateFallbackSmartDocument(
         id: 'item_1',
         itemNumber: '01',
         designation: 'ختم الإمضاء الشخصي (Griffe de signature)',
-        referenceOrSpecs: '38 × 14 مم — الرتبة والاسم فقط (الملحق الرئيس بالمخابر / عسول فيصل) — طابع أوتوماتيكي محبر ذاتياً',
+        referenceOrSpecs: `38 × 14 مم — الرتبة والاسم فقط (${activeRank} / عسول فيصل) — طابع أوتوماتيكي محبر ذاتياً`,
         unit: 'جهاز',
         quantity: '01',
         purposeOrNotes: 'التأشير الفردي على سجلات الجرد والاستعمال وبطاقات المتابعة'
@@ -303,7 +308,7 @@ export function generateFallbackSmartDocument(
     contextAndPurpose: context,
     items: defaultItems,
     notes: 'تمت معاينة الاحتياجات الميدانية بالتنسيق مع أساتذة المادة وفق الرزنامة البيداغوجية المقررة.',
-    signers: ['مسؤول المخبر / أستاذ المادة', 'المصالح الاقتصادية (المقتصد)', 'تأشيرة وموافقة السيد المدير'],
+    signers: [`${activeRank} / أستاذ المادة`, 'المصالح الاقتصادية (المقتصد)', 'تأشيرة وموافقة السيد المدير'],
     approvalOptions: {
       principalDecision: 'pending',
       principalNotes: '',
@@ -354,7 +359,7 @@ ${doc.notes ? `> **ملاحظة وتوجيهات:** ${doc.notes}\n\n---` : ''}
 - [ ] **مؤجل لميزانية الفصل اللاحق**
 - [ ] **مرفوض مع التعليل**
 
-| ${doc.signers[0] || 'مسؤول المخبر'} | ${doc.signers[1] || 'المقتصد'} | ${doc.signers[2] || 'مدير المؤسسة'} |
+| ${doc.signers[0] || resolveActiveLabRank(schoolContext.jobTitle)} | ${doc.signers[1] || 'المقتصد'} | ${doc.signers[2] || 'مدير المؤسسة'} |
 | :---: | :---: | :---: |
 | *(الاسم، التوقيع والختم)* | *(تأشيرة الاعتماد المالي)* | *(المصادقة والختم الرسمي)* |
 | بتاريخ: .................... | بتاريخ: .................... | بتاريخ: .................... |

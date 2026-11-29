@@ -14,6 +14,7 @@ import { PDFService } from '../services/pdfService';
 import { saveFileWithResilientFallback, openOrDownloadFile, deleteStoredFile } from '../lib/fileStorage';
 import BatchLegislationUploadModal from '../components/BatchLegislationUploadModal';
 import { useFeedback } from '../context/FeedbackContext';
+import { resolveActiveLabRank } from '../lib/utils';
 
 export interface LegislationDoc {
   id: string;
@@ -42,7 +43,7 @@ const CATEGORIES = [
 ];
 
 export default function SchoolLegislation() {
-  const { schoolId } = useSchool();
+  const { schoolId, jobTitle } = useSchool();
   const { openPdfPreview } = usePdfPreview();
   const { notify, confirm } = useFeedback();
   const [documents, setDocuments] = useState<LegislationDoc[]>([]);
@@ -234,7 +235,7 @@ export default function SchoolLegislation() {
           fileName,
           storageType: storageType || null,
           isPublic: false,
-          publishedBy: auth.currentUser?.email || 'مسؤول المخبر',
+          publishedBy: auth.currentUser?.email || resolveActiveLabRank(jobTitle),
           createdAt: serverTimestamp()
         });
       }

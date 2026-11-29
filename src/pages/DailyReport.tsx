@@ -41,7 +41,7 @@ import {
   SlidersHorizontal
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn, formatOfficialRankTitle, getNextWorkingDay } from '../lib/utils';
+import { cn, formatOfficialRankTitle, getNextWorkingDay, resolveActiveLabRank } from '../lib/utils';
 import TimeSlotManager from '../components/TimeSlotManager';
 import ClassPicker from '../components/ClassPicker';
 import ResourcePicker from '../components/ResourcePicker';
@@ -881,7 +881,7 @@ export default function DailyReport() {
                   value={docSender}
                   onChange={(e) => setDocSender(e.target.value)}
                   className="w-full bg-surface-container-low border border-outline/10 rounded-xl px-3 py-2 font-black text-primary outline-none focus:border-primary"
-                  placeholder="الملحق الرئيس بالمخابر"
+                  placeholder={resolveActiveLabRank(docSender)}
                 />
               </div>
             </div>
@@ -1480,7 +1480,7 @@ export default function DailyReport() {
 
                       <textarea 
                         className="w-full bg-transparent p-2 text-sm font-bold outline-none focus:bg-primary/5 transition-all min-h-[140px] resize-none leading-relaxed border-none"
-                        placeholder="اكتب ملاحظات مسؤول المخبر هنا..."
+                        placeholder={`اكتب ملاحظات ${resolveActiveLabRank(docSender)} هنا...`}
                         value={labNotes}
                         onChange={(e) => setLabNotes(e.target.value)}
                       />
@@ -1590,7 +1590,7 @@ export default function DailyReport() {
                     الناظر
                   </p>
                   <div className="h-24 border-2 border-dashed border-primary/15 rounded-3xl flex items-center justify-center">
-                    <span className="text-primary/15 font-sans text-2xl italic">(التوقيع والختم)</span>
+                    <span className="text-primary/15 font-sans text-2xl italic">(الختم والإمضاء)</span>
                   </div>
                 </div>
               )}
@@ -1601,7 +1601,7 @@ export default function DailyReport() {
                   {docSigners[docSigners.length - 1] || 'مدير المؤسسة'}
                 </p>
                 <div className="h-24 border-2 border-dashed border-primary/15 rounded-3xl flex items-center justify-center">
-                  <span className="text-primary/15 font-sans text-2xl italic">(التوقيع والختم)</span>
+                  <span className="text-primary/15 font-sans text-2xl italic">(الختم والإمضاء)</span>
                 </div>
               </div>
             </div>

@@ -7,14 +7,14 @@ import { useTimeSlots } from './useTimeSlots';
 import { PDFService } from '../services/pdfService';
 import { PrintService } from '../services/printService';
 import { ReportRow, Teacher, InstitutionSettings, SavedReport, DaySummaryStats, RoutingType } from '../types/reports';
-import { cleanSchoolName, formatSchoolWithCommune, formatOfficialRankTitle, getNextWorkingDay } from '../lib/utils';
+import { cleanSchoolName, formatSchoolWithCommune, formatOfficialRankTitle, getNextWorkingDay, isDefaultFallbackLabRank, isGenericLabRolePlaceholder, normalizeLabSignersList, replaceDefaultAndLegacyLabRanks, resolveActiveLabRank } from '../lib/utils';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { ExperimentPreset } from '../data/labExperimentPresets';
 import * as XLSX from 'xlsx';
 
 export function useDailyReport() {
-  const { schoolId, academicYear } = useSchool();
+  const { schoolId, academicYear, jobTitle } = useSchool();
   const navigate = useNavigate();
   const { openPdfPreview } = usePdfPreview();
   const { openPrintPreview } = usePrintSettings();
@@ -47,10 +47,10 @@ export function useDailyReport() {
     }
   }, [academicYear]);
   const [docLocation, setDocLocation] = useState('عين كرشة');
-  const [docSender, setDocSender] = useState('الملحق الرئيس بالمخابر');
+  const [docSender, setDocSender] = useState(() => resolveActiveLabRank(jobTitle));
   const [docRecipient, setDocRecipient] = useState('السيد: مدير المؤسسة — تحت إشراف السيد: الناظر');
-  const [docSigners, setDocSigners] = useState<string[]>([
-    'الملحق الرئيس بالمخابر',
+  const [docSigners, setDocSigners] = useState<string[]>(() => [
+    resolveActiveLabRank(jobTitle),
     'الناظر',
     'المدير'
   ]);
@@ -142,8 +142,9 @@ export function useDailyReport() {
     let recipientText = '';
     let signersList: string[] = [];
 
-    const currentSender = customSender || docSender || 'الملحق الرئيس بالمخابر';
-    const baseSender = formatOfficialRankTitle(currentSender.split('/')[0].trim());
+    const activeRank = resolveActiveLabRank(jobTitle, customSender);
+    const currentSender = customSender || docSender || activeRank;
+    const baseSender = replaceDefaultAndLegacyLabRanks(currentSender.split('/')[0].trim(), activeRank);
 
     switch (type) {
       case 'hierarchical_nazir':
@@ -165,9 +166,41 @@ export function useDailyReport() {
     setDocSigners(signersList);
   };
 
+  // Keep sender and signature bar synchronized whenever Settings rank changes
+  useEffect(() => {
+    const activeRank = resolveActiveLabRank(jobTitle);
+    setDocSender((prev) =>
+      !prev || isGenericLabRolePlaceholder(prev) || isDefaultFallbackLabRank(prev) || prev !== activeRank
+        ? activeRank
+        : prev
+    );
+    setDocSigners((prev) => {
+      if (!prev || prev.length === 0) return [activeRank, 'الناظر', 'مدير المؤسسة'];
+      const updated = normalizeLabSignersList(prev, activeRank);
+      if (updated[0] && updated[0] !== activeRank && !updated[0].includes('مدير') && !updated[0].includes('ناظر')) {
+        updated[0] = activeRank;
+      }
+      return updated;
+    });
+    setInstitution((prev) => (prev ? { ...prev, jobTitle: activeRank } : prev));
+  }, [jobTitle]);
+
   useEffect(() => {
     const fetchInitialData = async () => {
-      if (!auth.currentUser) return;
+      const activeSettingsRank = resolveActiveLabRank(jobTitle);
+      if (!auth.currentUser) {
+        setInstitution((prev) => prev || {
+          directorate: 'مديرية التربية لولاية أم البواقي',
+          school: 'متوسطة قطاف الطاهر - عين كرشة',
+          commune: 'عين كرشة',
+          address: '',
+          jobTitle: activeSettingsRank
+        });
+        setDocSender(activeSettingsRank);
+        setDocSigners([activeSettingsRank, 'الناظر', 'مدير المؤسسة']);
+        setIsLoading(false);
+        return;
+      }
       
       setIsLoading(true);
       try {
@@ -202,7 +235,7 @@ export function useDailyReport() {
           }
 
           const communeName = data.communeName || data.commune || 'عين كرشة';
-          const defaultJob = formatOfficialRankTitle(data.jobTitle) || 'الملحق الرئيس بالمخابر';
+          const defaultJob = resolveActiveLabRank(jobTitle, data.jobTitle);
 
           setInstitution({
             directorate: directorateName,
@@ -221,11 +254,11 @@ export function useDailyReport() {
             school: 'متوسطة قطاف الطاهر - عين كرشة',
             commune: 'عين كرشة',
             address: '',
-            jobTitle: 'الملحق الرئيس بالمخابر'
+            jobTitle: activeSettingsRank
           });
           setDocLocation('عين كرشة');
-          setDocSender('الملحق الرئيس بالمخابر');
-          setDocSigners(['الملحق الرئيس بالمخابر', 'الناظر', 'مدير المؤسسة']);
+          setDocSender(activeSettingsRank);
+          setDocSigners([activeSettingsRank, 'الناظر', 'مدير المؤسسة']);
         }
 
         await fetchReportForDate(date);
@@ -237,7 +270,7 @@ export function useDailyReport() {
     };
 
     fetchInitialData();
-  }, [schoolId]);
+  }, [schoolId, jobTitle]);
 
   useEffect(() => {
     if (!schoolId) return;
@@ -805,14 +838,14 @@ export function useDailyReport() {
     const school = institution?.school || 'متوسطة قطاف الطاهر - عين كرشة';
     const formattedSchool = formatSchoolWithCommune(school, institution?.commune || activeLocation);
 
-    // Official Lab Officer title computed dynamically using formatOfficialRankTitle
-    // Ensures "ملحق رئيس بالمخابر" becomes "الملحق الرئيس بالمخابر"
-    const labOfficerTitle = formatOfficialRankTitle(
-      sourceReport?.sender || 
-      (sourceReport?.signers && sourceReport.signers[0]) || 
-      docSigners[0] || 
-      docSender || 
-      institution?.jobTitle
+    // Official Lab Officer title resolved with Settings rank taking precedence over default placeholders
+    const labOfficerTitle = resolveActiveLabRank(
+      jobTitle,
+      institution?.jobTitle,
+      sourceReport?.sender,
+      sourceReport?.signers && sourceReport.signers[0],
+      docSigners[0],
+      docSender
     );
 
     const supervisorTitle = 'الناظر';
@@ -1201,19 +1234,19 @@ export function useDailyReport() {
           <div class="sig-box sig-box-manager">
             <div class="sig-title">${labOfficerTitle}</div>
             <div class="sig-content">
-              ${signature ? `<img src="${signature}" style="max-height: 48px; max-width: 130px; object-fit: contain;" alt="Signature" />` : `<span class="sig-placeholder">(التوقيع والختم)</span>`}
+              ${signature ? `<img src="${signature}" style="max-height: 48px; max-width: 130px; object-fit: contain;" alt="Signature" />` : `<span class="sig-placeholder">(الختم والإمضاء)</span>`}
             </div>
           </div>
           <div class="sig-box sig-box-nazir">
             <div class="sig-title">الناظر</div>
             <div class="sig-content">
-              <span class="sig-placeholder">(التوقيع والختم)</span>
+              <span class="sig-placeholder">(الختم والإمضاء)</span>
             </div>
           </div>
           <div class="sig-box sig-box-principal">
             <div class="sig-title">${principalTitle}</div>
             <div class="sig-content">
-              <span class="sig-placeholder">(التوقيع والختم)</span>
+              <span class="sig-placeholder">(الختم والإمضاء)</span>
             </div>
           </div>
         </div>
@@ -1253,6 +1286,8 @@ export function useDailyReport() {
 
   const handleExportPDF = async () => {
     await handleSave();
+    const resolvedSender = resolveActiveLabRank(jobTitle, docSender, institution?.jobTitle);
+    const resolvedSigners = normalizeLabSignersList(docSigners, resolvedSender);
     await PDFService.generateDailyReportPDF({
       date,
       reportNumber,
@@ -1261,8 +1296,8 @@ export function useDailyReport() {
       location: docLocation,
       routing: docRouting,
       recipient: docRecipient,
-      sender: docSender,
-      signers: docSigners,
+      sender: resolvedSender,
+      signers: resolvedSigners,
       noActivities,
       noActivitiesReason,
       schoolInfo: {
@@ -1282,6 +1317,8 @@ export function useDailyReport() {
 
   const handleExportWord = async () => {
     await handleSave();
+    const resolvedSender = resolveActiveLabRank(jobTitle, docSender, institution?.jobTitle);
+    const resolvedSigners = normalizeLabSignersList(docSigners, resolvedSender);
     PDFService.generateDailyReportWord({
       date,
       reportNumber,
@@ -1290,8 +1327,8 @@ export function useDailyReport() {
       location: docLocation,
       routing: docRouting,
       recipient: docRecipient,
-      sender: docSender,
-      signers: docSigners,
+      sender: resolvedSender,
+      signers: resolvedSigners,
       noActivities,
       noActivitiesReason,
       schoolInfo: {
@@ -1312,6 +1349,8 @@ export function useDailyReport() {
   // Advanced Preview in PdfReviewModal
   const handlePreviewPdf = async () => {
     await handleSave();
+    const resolvedSender = resolveActiveLabRank(jobTitle, docSender, institution?.jobTitle);
+    const resolvedSigners = normalizeLabSignersList(docSigners, resolvedSender);
     const doc = await PDFService.generateDailyReportPDF({
       date,
       reportNumber,
@@ -1320,8 +1359,8 @@ export function useDailyReport() {
       location: docLocation,
       routing: docRouting,
       recipient: docRecipient,
-      sender: docSender,
-      signers: docSigners,
+      sender: resolvedSender,
+      signers: resolvedSigners,
       noActivities,
       noActivitiesReason,
       schoolInfo: {
@@ -1352,6 +1391,8 @@ export function useDailyReport() {
 
   // Blank Form Handlers
   const downloadBlankPDF = async () => {
+    const resolvedSender = resolveActiveLabRank(jobTitle, docSender, institution?.jobTitle);
+    const resolvedSigners = normalizeLabSignersList(docSigners, resolvedSender);
     await PDFService.generateDailyReportPDF({
       date,
       department: docDepartment,
@@ -1359,8 +1400,8 @@ export function useDailyReport() {
       location: docLocation,
       routing: docRouting,
       recipient: docRecipient,
-      sender: docSender,
-      signers: docSigners,
+      sender: resolvedSender,
+      signers: resolvedSigners,
       schoolInfo: {
         school: institution?.school,
         commune: institution?.commune || docLocation,
@@ -1374,6 +1415,8 @@ export function useDailyReport() {
   };
 
   const downloadBlankWord = () => {
+    const resolvedSender = resolveActiveLabRank(jobTitle, docSender, institution?.jobTitle);
+    const resolvedSigners = normalizeLabSignersList(docSigners, resolvedSender);
     PDFService.generateDailyReportWord({
       date,
       department: docDepartment,
@@ -1381,8 +1424,8 @@ export function useDailyReport() {
       location: docLocation,
       routing: docRouting,
       recipient: docRecipient,
-      sender: docSender,
-      signers: docSigners,
+      sender: resolvedSender,
+      signers: resolvedSigners,
       schoolInfo: {
         school: institution?.school,
         commune: institution?.commune || docLocation,
@@ -1437,6 +1480,7 @@ export function useDailyReport() {
   const downloadNoActivitiesPDF = async () => {
     setNoActivities(true);
     await handleSave({ overrideNoActivities: true });
+    const resolvedSender = resolveActiveLabRank(jobTitle, docSender, institution?.jobTitle);
     await PDFService.generateDailyReportPDF({
       date,
       reportNumber,
@@ -1445,8 +1489,8 @@ export function useDailyReport() {
       location: docLocation,
       routing: docRouting,
       recipient: docRecipient,
-      sender: formatOfficialRankTitle(docSender),
-      signers: [formatOfficialRankTitle(docSigners[0] || docSender), 'الناظر', 'مدير المؤسسة'],
+      sender: resolvedSender,
+      signers: [resolvedSender, 'الناظر', 'مدير المؤسسة'],
       noActivities: true,
       noActivitiesReason: noActivitiesReason?.trim() || 'لا توجد أنشطة تطبيقية مبرمجة لهذا اليوم بالمخبر',
       schoolInfo: {
@@ -1467,6 +1511,7 @@ export function useDailyReport() {
   const downloadNoActivitiesWord = async () => {
     setNoActivities(true);
     await handleSave({ overrideNoActivities: true });
+    const resolvedSender = resolveActiveLabRank(jobTitle, docSender, institution?.jobTitle);
     PDFService.generateDailyReportWord({
       date,
       reportNumber,
@@ -1475,8 +1520,8 @@ export function useDailyReport() {
       location: docLocation,
       routing: docRouting,
       recipient: docRecipient,
-      sender: formatOfficialRankTitle(docSender),
-      signers: [formatOfficialRankTitle(docSigners[0] || docSender), 'الناظر', 'مدير المؤسسة'],
+      sender: resolvedSender,
+      signers: [resolvedSender, 'الناظر', 'مدير المؤسسة'],
       noActivities: true,
       noActivitiesReason: noActivitiesReason?.trim() || 'لا توجد أنشطة تطبيقية مبرمجة لهذا اليوم بالمخبر',
       schoolInfo: {
@@ -1496,18 +1541,24 @@ export function useDailyReport() {
 
   // History operations
   const loadReport = (report: SavedReport) => {
+    const activeRank = resolveActiveLabRank(jobTitle, institution?.jobTitle);
     setDate(report.date);
     setReportNumber(report.reportNumber || '');
-    if (report.routing) handleSetRouting(report.routing, report.sender);
+    if (report.routing) handleSetRouting(report.routing, replaceDefaultAndLegacyLabRanks(report.sender || '', activeRank));
     if (report.department) setDocDepartment(report.department);
     if (report.academicYear) setDocAcademicYear(report.academicYear);
     if (report.location) setDocLocation(report.location);
-    if (report.sender) setDocSender(report.sender);
+    if (report.sender) setDocSender(replaceDefaultAndLegacyLabRanks(report.sender, activeRank));
     if (report.recipient) setDocRecipient(String(report.recipient).replace(/ناظر\s*الدروس/g, 'الناظر'));
 
-    // Ensure "الناظر" in signers
+    // Ensure "الناظر" and active Settings lab rank in signers
     if (report.signers) {
-      setDocSigners(report.signers.map(s => (s.includes('تحت إشراف ناظر') || s.includes('ناظر')) ? 'الناظر' : (s.includes('مدير المؤسسة') ? 'المدير' : s)));
+      setDocSigners(
+        normalizeLabSignersList(
+          report.signers.map(s => (s.includes('تحت إشراف ناظر') || s.includes('ناظر')) ? 'الناظر' : (s.includes('مدير المؤسسة') ? 'المدير' : s)),
+          activeRank
+        )
+      );
     } else {
       handleSetRouting(report.routing || 'hierarchical_nazir');
     }
@@ -1538,6 +1589,8 @@ export function useDailyReport() {
   };
 
   const handlePreviewHistoryReport = async (report: SavedReport) => {
+    const resolvedSender = resolveActiveLabRank(jobTitle, report.sender, docSender, institution?.jobTitle);
+    const resolvedSigners = normalizeLabSignersList(report.signers || docSigners, resolvedSender);
     const doc = await PDFService.generateDailyReportPDF({
       date: report.date,
       reportNumber: report.reportNumber,
@@ -1546,8 +1599,8 @@ export function useDailyReport() {
       location: report.location || docLocation,
       routing: report.routing || docRouting,
       recipient: report.recipient || docRecipient,
-      sender: report.sender || docSender,
-      signers: report.signers || docSigners,
+      sender: resolvedSender,
+      signers: resolvedSigners,
       noActivities: report.noActivities,
       noActivitiesReason: report.noActivitiesReason,
       schoolInfo: {
@@ -1577,6 +1630,8 @@ export function useDailyReport() {
   };
 
   const handleExportHistoryWord = (report: SavedReport) => {
+    const resolvedSender = resolveActiveLabRank(jobTitle, report.sender, docSender, institution?.jobTitle);
+    const resolvedSigners = normalizeLabSignersList(report.signers || docSigners, resolvedSender);
     PDFService.generateDailyReportWord({
       date: report.date,
       reportNumber: report.reportNumber,
@@ -1585,8 +1640,8 @@ export function useDailyReport() {
       location: report.location || docLocation,
       routing: report.routing || docRouting,
       recipient: report.recipient || docRecipient,
-      sender: report.sender || docSender,
-      signers: report.signers || docSigners,
+      sender: resolvedSender,
+      signers: resolvedSigners,
       noActivities: report.noActivities,
       noActivitiesReason: report.noActivitiesReason,
       schoolInfo: {
@@ -1633,6 +1688,7 @@ export function useDailyReport() {
 
   const exportHistorySummaryExcel = () => {
     if (history.length === 0) return;
+    const officerRank = resolveActiveLabRank(jobTitle, docSender);
     const data = history.map((item, index) => ({
       'الرقم': index + 1,
       'تاريخ التقرير': item.date,
@@ -1644,7 +1700,7 @@ export function useDailyReport() {
       'عدد الحصص': item.noActivities ? 0 : (item.rows?.length || 0),
       'الأساتذة الحاضرون': item.noActivities ? '---' : (Array.from(new Set(item.rows?.map(r => r.teacher).filter(Boolean))).join('، ') || '---'),
       'الأقسام': item.noActivities ? '---' : (Array.from(new Set(item.rows?.map(r => r.class).filter(Boolean))).join('، ') || '---'),
-      'ملاحظات مسؤول المخبر': item.labNotes || (item.noActivities ? item.noActivitiesReason : '---'),
+      [`ملاحظات ${officerRank}`]: item.labNotes || (item.noActivities ? item.noActivitiesReason : '---'),
       'ملاحظات الناظر': item.supervisorNotes || '---',
       'ملاحظات المدير': item.directorNotes || '---'
     }));

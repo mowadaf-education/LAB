@@ -1,5 +1,5 @@
 import { PrintService } from './printService';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { formatSchoolWithCommune, getCurrentAcademicYear, resolveActiveLabRank } from '../lib/utils';
 import { PDFService } from './pdfService';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -57,7 +57,7 @@ export class PurchaseOrderPrintService {
   static generateOrderHtml(order: PrintablePurchaseOrder, school: SchoolPrintInfo): string {
     const formattedSchool = formatSchoolWithCommune(school.schoolName, school.commune) || 'المؤسسة التعليمية';
     const directorate = school.directorate || 'مديرية التربية لولاية';
-    const academicYear = school.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || '2025 / 2026';
+    const academicYear = school.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || getCurrentAcademicYear(new Date(), true);
     const labName = school.laboratoryName || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
     
     const formattedDate = order.date 
@@ -435,8 +435,8 @@ export class PurchaseOrderPrintService {
 
     <div class="signatures-grid">
       <div class="sig-box">
-        <div class="sig-title">مسؤول المخبر (الملحق)</div>
-        <div class="sig-space">توقيع وخاتم المسؤول</div>
+        <div class="sig-title">${resolveActiveLabRank()}</div>
+        <div class="sig-space">توقيع وخاتم المعني</div>
         <div style="font-size: 7.5pt; color: #666;">حرر بتاريخ: ....................</div>
       </div>
 
@@ -478,7 +478,7 @@ export class PurchaseOrderPrintService {
   static generateOrderWordHtml(order: PrintablePurchaseOrder, school: SchoolPrintInfo): string {
     const formattedSchool = formatSchoolWithCommune(school.schoolName, school.commune) || 'المؤسسة التعليمية';
     const directorate = school.directorate || 'مديرية التربية لولاية';
-    const academicYear = school.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || '2025 / 2026';
+    const academicYear = school.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || getCurrentAcademicYear(new Date(), true);
     const labName = school.laboratoryName || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
     
     const formattedDate = order.date 
@@ -793,8 +793,8 @@ export class PurchaseOrderPrintService {
           <table class="signatures-table" dir="rtl">
             <tr>
               <td>
-                <div class="sig-title">مسؤول المخبر (الملحق)</div>
-                <div class="sig-space">توقيع وخاتم المسؤول</div>
+                <div class="sig-title">${resolveActiveLabRank()}</div>
+                <div class="sig-space">توقيع وخاتم المعني</div>
                 <div style="font-size: 7.5pt; color: #666;">حرر بتاريخ: ....................</div>
               </td>
               <td>
@@ -865,7 +865,7 @@ export class PurchaseOrderPrintService {
 
     const formattedSchool = formatSchoolWithCommune(school.schoolName, school.commune) || 'المؤسسة التعليمية';
     const directorate = school.directorate || 'مديرية التربية لولاية';
-    const academicYear = school.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || '2025 / 2026';
+    const academicYear = school.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || getCurrentAcademicYear(new Date(), true);
     const labName = school.laboratoryName || 'مخبر العلوم الفيزيائية والعلوم الطبيعية';
     const formattedDate = order.date 
       ? (typeof order.date === 'string' ? order.date : new Date(order.date).toLocaleDateString('ar-DZ', { year: 'numeric', month: 'long', day: 'numeric' }))
@@ -1067,7 +1067,7 @@ export class PurchaseOrderPrintService {
 
     const sigWidth = (contentWidth - 6) / 3;
     const sigTitles = [
-      { title: 'مسؤول المخبر (الملحق)', note: 'توقيع وخاتم المسؤول' },
+      { title: resolveActiveLabRank(), note: 'توقيع وخاتم المعني' },
       { title: 'المقتصد / المسير المالي', note: 'تأشيرة وموافقة المقتصدية' },
       { title: 'السيد مدير المؤسسة :', note: 'موافقة للأمر بالصرف والختم' }
     ];

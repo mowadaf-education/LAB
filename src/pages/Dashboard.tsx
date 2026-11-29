@@ -43,7 +43,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Helmet } from 'react-helmet-async';
-import { cn } from '../lib/utils';
+import { cn, resolveActiveLabRank } from '../lib/utils';
 import { ROUTES } from '../config/routes';
 import { useUserRole } from '../context/UserRoleContext';
 import { isRouteAllowedForRole } from '../config/permissions';
@@ -159,8 +159,9 @@ KPICard.displayName = 'KPICard';
 
 // ── Main Dashboard ─────────────────────────────────────────────────────
 export default function Dashboard() {
-  const { schoolId } = useSchool();
+  const { schoolId, jobTitle } = useSchool();
   const { currentRole, roleConfig, userProfile, teacherProfile } = useUserRole();
+  const activeLabRank = resolveActiveLabRank(userProfile?.grade, jobTitle);
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -873,10 +874,10 @@ export default function Dashboard() {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-base font-black text-primary">
-                  {userProfile?.grade || 'مسؤول المخبر'}
+                  {activeLabRank}
                 </span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">
-                  فضاء مسؤول المخبر (معتمد رسمياً)
+                  فضاء {activeLabRank} (معتمد رسمياً)
                 </span>
                 <span className="text-[10px] text-on-surface/60 font-bold">
                   {userProfile?.corps || 'سلك موظفي المخابر (المرسوم التنفيذي 25-54)'}

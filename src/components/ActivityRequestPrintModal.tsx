@@ -31,7 +31,8 @@ import {
 } from 'lucide-react';
 import { PDFService } from '../services/pdfService';
 import { PrintService } from '../services/printService';
-import { formatSchoolWithCommune, formatOfficialRankTitle } from '../lib/utils';
+import { useSchool } from '../context/SchoolContext';
+import { formatSchoolWithCommune, formatOfficialRankTitle, resolveActiveLabRank } from '../lib/utils';
 
 export type PaperSize = 'a4' | 'a3' | 'letter' | 'legal';
 export type PageOrientation = 'portrait' | 'landscape';
@@ -134,24 +135,13 @@ export default function ActivityRequestPrintModal({
     school: data.schoolInfo?.school || 'متوسطة قطاف الطاهر - عين كرشة',
     commune: data.schoolInfo?.commune || 'عين كرشة',
     laboratory: data.lab || data.schoolInfo?.laboratory || 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
-    academicYear: data.schoolInfo?.academicYear || '2025 / 2026',
+    academicYear: data.schoolInfo?.academicYear || '2026 / 2027',
     date: data.requestDate || new Date().toISOString().split('T')[0]
   };
 
+  const { jobTitle: settingsJobTitle } = useSchool();
   const formattedSchool = formatSchoolWithCommune(schoolInfo.school, schoolInfo.commune);
-  const rawJobTitle = (() => {
-    if (data.jobTitle && !data.jobTitle.includes('مدير') && !data.jobTitle.includes('أستاذ')) {
-      return data.jobTitle;
-    }
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('algeria_lab_job_title') || localStorage.getItem('algeria_lab_statutory_grade');
-      if (stored && !stored.includes('مدير') && !stored.includes('أستاذ')) {
-        return stored;
-      }
-    }
-    return (data.jobTitle && !data.jobTitle.includes('مدير')) ? data.jobTitle : 'ملحق رئيس بالمخابر';
-  })();
-  const labOfficerTitle = formatOfficialRankTitle(rawJobTitle);
+  const labOfficerTitle = resolveActiveLabRank(data.jobTitle, settingsJobTitle);
 
   const docTitle = 'طلب تحضير نشاط تجريبي / تطبيقي';
 
@@ -189,7 +179,7 @@ export default function ActivityRequestPrintModal({
       const html = PDFService.generateActivityRequestHtml({
         ...data,
         schoolInfo,
-        jobTitle: data.jobTitle,
+        jobTitle: labOfficerTitle,
         isBlank,
         isEconomical,
         copies,
@@ -251,7 +241,8 @@ export default function ActivityRequestPrintModal({
     tableDensity,
     borderStyle,
     backgroundGraphics, 
-    docTitle
+    docTitle,
+    labOfficerTitle
   ]);
 
   const handleOpenSeparateTab = useCallback(async () => {
@@ -259,7 +250,7 @@ export default function ActivityRequestPrintModal({
       const html = PDFService.generateActivityRequestHtml({
         ...data,
         schoolInfo,
-        jobTitle: data.jobTitle,
+        jobTitle: labOfficerTitle,
         isBlank,
         isEconomical,
         copies,
@@ -321,7 +312,8 @@ export default function ActivityRequestPrintModal({
     colorMode,
     tableDensity,
     borderStyle,
-    backgroundGraphics
+    backgroundGraphics,
+    labOfficerTitle
   ]);
 
   // Global Ctrl+P keyboard shortcut when modal is open
@@ -343,7 +335,7 @@ export default function ActivityRequestPrintModal({
       await PDFService.generateActivityRequestPDF({
         ...data,
         schoolInfo,
-        jobTitle: data.jobTitle,
+        jobTitle: labOfficerTitle,
         isBlank,
         save: true
       });
@@ -358,7 +350,7 @@ export default function ActivityRequestPrintModal({
     PDFService.generateActivityRequestWord({
       ...data,
       schoolInfo,
-      jobTitle: data.jobTitle,
+      jobTitle: labOfficerTitle,
       isBlank
     });
   };
@@ -664,7 +656,7 @@ export default function ActivityRequestPrintModal({
             ? 'bg-[#fafbf9] border-[#c8d2c3] text-[#475569]' 
             : 'bg-white border-zinc-400 text-zinc-700'
         }`}>
-          <strong>ملاحظة هامة:</strong> تقدم هذه الاستمارة لدى مسؤول المخبر قبل 48 ساعة على الأقل من موعد إنجاز الحصة لضمان التحضير الأمثل للعتاد والمحاليل.
+          <strong>ملاحظة هامة:</strong> تقدم هذه الاستمارة لدى {resolveActiveLabRank(data.jobTitle)} قبل 48 ساعة على الأقل من موعد إنجاز الحصة لضمان التحضير الأمثل للعتاد والمحاليل.
         </div>
 
         {/* Release location and date */}

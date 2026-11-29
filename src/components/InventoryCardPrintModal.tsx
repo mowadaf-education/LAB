@@ -63,7 +63,8 @@ import {
   downloadInventoryCardsHtml,
 } from '../services/inventoryCardPrintService';
 import { usePrintSettings } from '../context/PrintSettingsContext';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { useSchool } from '../context/SchoolContext';
+import { formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 
 interface InventoryCardPrintModalProps {
   isOpen: boolean;
@@ -133,6 +134,7 @@ export default function InventoryCardPrintModal({
   schoolInfo
 }: InventoryCardPrintModalProps) {
   const { settings: globalSettings, updateSettings, saveSettingsToCloud, isSaving } = usePrintSettings();
+  const { jobTitle } = useSchool();
 
   // Modal display modes
   const [mode, setMode] = useState<'filled' | 'blank'>(initialMode);
@@ -245,8 +247,8 @@ export default function InventoryCardPrintModal({
   const [showEconomist, setShowEconomist] = useState<boolean>(true);
   const [economistTitle, setEconomistTitle] = useState<string>('المقتصد / مسير المصالح الاقتصادية');
   const [showLabManager, setShowLabManager] = useState<boolean>(globalSettings.signatures.showLabManager ?? true);
-  const [labManagerTitle, setLabManagerTitle] = useState<string>(globalSettings.signatures.labManagerTitle || 'مسؤول المخبر الرئيسي');
-  const [nazirTitle, setNazirTitle] = useState<string>(globalSettings.signatures.nazirTitle || 'الناظر (التوقيع والختم)');
+  const [labManagerTitle, setLabManagerTitle] = useState<string>(resolveActiveLabRank(jobTitle, globalSettings.signatures.labManagerTitle));
+  const [nazirTitle, setNazirTitle] = useState<string>(globalSettings.signatures.nazirTitle || 'الناظر (الختم والإمضاء)');
   const [showTeacher, setShowTeacher] = useState<boolean>(globalSettings.signatures.showTeacher ?? false);
   const [teacherTitle, setTeacherTitle] = useState<string>(globalSettings.signatures.teacherTitle || 'الأستاذ المؤطر');
   const [showInspector, setShowInspector] = useState<boolean>(globalSettings.signatures.showInspector ?? false);
@@ -313,8 +315,8 @@ export default function InventoryCardPrintModal({
       setShowSignatures(globalSettings.signatures.showSignatures ?? true);
       setIncludeCardSignatures(false);
       setShowLabManager(globalSettings.signatures.showLabManager ?? true);
-      setLabManagerTitle(globalSettings.signatures.labManagerTitle || 'مسؤول المخبر الرئيسي');
-      setNazirTitle(globalSettings.signatures.nazirTitle || 'الناظر (التوقيع والختم)');
+      setLabManagerTitle(resolveActiveLabRank(jobTitle, globalSettings.signatures.labManagerTitle));
+      setNazirTitle(globalSettings.signatures.nazirTitle || 'الناظر (الختم والإمضاء)');
       setShowTeacher(globalSettings.signatures.showTeacher ?? false);
       setTeacherTitle(globalSettings.signatures.teacherTitle || 'الأستاذ المؤطر');
       setShowInspector(globalSettings.signatures.showInspector ?? false);
@@ -506,7 +508,7 @@ export default function InventoryCardPrintModal({
       includeStampBox,
       includeSupervisorStamp,
       colorMode,
-      isEconomical: colorMode === 'grayscale' || isEconomical,
+      isEconomical: colorMode === 'grayscale',
       copies,
       lineStyle,
       financialTableHeight,
@@ -924,14 +926,16 @@ export default function InventoryCardPrintModal({
           : "'Cairo', 'Amiri', 'Segoe UI', Tahoma, Arial, sans-serif";
 
   const previewLineHeightValue = lineHeight === 'compact' ? 1.15 : lineHeight === 'relaxed' ? 1.45 : 1.25;
-  const previewScalePercent =
-    (printFontScale === 'compact' ? 93 : printFontScale === 'large' ? 108 : 100) *
-    (customScalePercent / 100);
+  const safeCustomScale = Math.max(60, Math.min(140, Number(customScalePercent) || 100));
+  const previewScaleFactor =
+    (printFontScale === 'compact' ? 0.93 : printFontScale === 'large' ? 1.08 : 1) *
+    (safeCustomScale / 100);
+  const sp = (pt: number) => `${(pt * previewScaleFactor).toFixed(2)}pt`;
   const previewSigners = showSignatures
     ? [
         ...(showEconomist ? [{ title: economistTitle.trim() || 'المقتصد / مسير المصالح الاقتصادية' }] : []),
-        ...(showLabManager ? [{ title: labManagerTitle.trim() || 'مسؤول المخبر الرئيسي' }] : []),
-        ...(includeSupervisorStamp ? [{ title: nazirTitle.trim() || 'الناظر (التوقيع والختم)' }] : []),
+        ...(showLabManager ? [{ title: resolveActiveLabRank(labManagerTitle, jobTitle, globalSettings.signatures.labManagerTitle) }] : []),
+        ...(includeSupervisorStamp ? [{ title: nazirTitle.trim() || 'الناظر (الختم والإمضاء)' }] : []),
         ...(showTeacher ? [{ title: teacherTitle.trim() || 'الأستاذ المؤطر' }] : []),
         ...(showInspector ? [{ title: inspectorTitle.trim() || 'مفتش المادة' }] : []),
         ...(showPrincipal ? [{ title: principalTitle.trim() || 'مدير المؤسسة' }] : []),
@@ -2239,7 +2243,7 @@ export default function InventoryCardPrintModal({
 
                             {[
                               { checked: showEconomist, setChecked: setShowEconomist, title: economistTitle, setTitle: setEconomistTitle, label: 'المقتصد' },
-                              { checked: showLabManager, setChecked: setShowLabManager, title: labManagerTitle, setTitle: setLabManagerTitle, label: 'مسؤول المخبر' },
+                              { checked: showLabManager, setChecked: setShowLabManager, title: labManagerTitle, setTitle: setLabManagerTitle, label: resolveActiveLabRank(jobTitle, globalSettings.signatures.labManagerTitle) },
                               { checked: includeSupervisorStamp, setChecked: setIncludeSupervisorStamp, title: nazirTitle, setTitle: setNazirTitle, label: 'الناظر' },
                               { checked: showTeacher, setChecked: setShowTeacher, title: teacherTitle, setTitle: setTeacherTitle, label: 'الأستاذ المؤطر' },
                               { checked: showInspector, setChecked: setShowInspector, title: inspectorTitle, setTitle: setInspectorTitle, label: 'مفتش المادة' },
@@ -2533,7 +2537,7 @@ export default function InventoryCardPrintModal({
                       filter: colorMode === 'grayscale' ? 'grayscale(100%)' : 'none',
                       fontFamily: previewFontFamilyCss,
                       lineHeight: previewLineHeightValue,
-                      fontSize: `${previewScalePercent}%`,
+                      fontSize: sp(printScope === 'table' ? 8.5 : formatCaps.baseFontPt),
                     }}
                   >
                     {/* Visual Binding Gutter Indicator */}
@@ -2578,45 +2582,48 @@ export default function InventoryCardPrintModal({
                   >
                     <div>
                       {/* Header */}
-                      <div
-                        className={`${
-                          headerStyle === 'minimal'
-                            ? 'border-b border-gray-400 pb-2 mb-3'
-                            : headerStyle === 'modern'
-                              ? 'border-b-4 border-double border-emerald-800 pb-3 mb-4'
-                              : 'border-b-2 border-black pb-3 mb-4'
-                        } ${headerStyle === 'compact' ? 'flex flex-wrap items-center justify-between gap-3' : 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4'}`}
-                      >
-                        <div className="text-right">
-                          {showInstitutionDetails && (
-                            <>
-                              <div className="font-bold text-xs">{activeDirectorate}</div>
-                              <div className="font-bold text-xs">{formattedSchool}</div>
-                              <div className="font-bold text-[10px] text-gray-700">{laboratoryOverride}</div>
-                            </>
-                          )}
+                      {includeOfficialHeader && (
+                        <div
+                          className={`${
+                            headerStyle === 'minimal'
+                              ? 'border-b border-gray-400 pb-2 mb-3'
+                              : headerStyle === 'modern'
+                                ? 'border-b-4 border-double border-emerald-800 pb-3 mb-4'
+                                : 'border-b-2 border-black pb-3 mb-4'
+                          } ${headerStyle === 'compact' ? 'flex flex-wrap items-center justify-between gap-3' : 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4'}`}
+                        >
+                          <div className="text-right">
+                            {showInstitutionDetails && (
+                              <>
+                                <div className="font-bold text-xs">{activeDirectorate}</div>
+                                <div className="font-bold text-xs">{formattedSchool}</div>
+                                <div className="font-bold text-[10px] text-gray-700">{laboratoryOverride}</div>
+                              </>
+                            )}
+                          </div>
+                          <div className="text-center flex flex-col items-center">
+                            {showLogo && (
+                              <img src={logoSrc} alt="شعار" className="h-9 w-auto object-contain mb-1" />
+                            )}
+                            {showRepublicHeader && (
+                              <div className="font-black text-sm whitespace-nowrap">{countryOverride}</div>
+                            )}
+                            {showMinistry && (
+                              <div className="font-bold text-xs">{ministryOverride}</div>
+                            )}
+                            <h2 className="text-base font-black mt-1 underline">سجل بطاقات الجرد العام للوسائل والتجهيزات</h2>
+                          </div>
+                          <div className="text-left font-bold text-xs">
+                            {showDate && <div>السنة الدراسية: {activeAcademicYear}</div>}
+                            <div>العدد الإجمالي: {items.length}</div>
+                          </div>
                         </div>
-                        <div className="text-center flex flex-col items-center">
-                          {showLogo && (
-                            <img src={logoSrc} alt="شعار" className="h-9 w-auto object-contain mb-1" />
-                          )}
-                          {showRepublicHeader && (
-                            <div className="font-black text-sm whitespace-nowrap">{countryOverride}</div>
-                          )}
-                          {showMinistry && (
-                            <div className="font-bold text-xs">{ministryOverride}</div>
-                          )}
-                          <h2 className="text-base font-black mt-1 underline">سجل بطاقات الجرد العام للوسائل والتجهيزات</h2>
-                        </div>
-                        <div className="text-left font-bold text-xs">
-                          {showDate && <div>السنة الدراسية: {activeAcademicYear}</div>}
-                          <div>العدد الإجمالي: {items.length}</div>
-                        </div>
-                      </div>
+                      )}
 
                       {/* Table */}
                       <table
-                        className={`w-full border-collapse ${highContrastBorders ? 'border-2 border-black' : 'border border-black'} text-[9px] text-center`}
+                        className={`w-full border-collapse ${highContrastBorders ? 'border-2 border-black' : 'border border-black'} text-center`}
+                        style={{ fontSize: sp(8.5) }}
                       >
                         <thead>
                           <tr className={`${printBackgrounds ? 'bg-gray-100' : 'bg-white'} font-bold border-b ${highContrastBorders ? 'border-b-2 border-black' : 'border-black'}`}>
@@ -2707,7 +2714,7 @@ export default function InventoryCardPrintModal({
                             : `${paperFormat === 'A5' || isDual ? '1.5px' : '2px'} solid #000000`;
                     const cellBorderClass = highContrastBorders ? 'border-[1.5px] border-black' : 'border border-black';
                     const financeRowH = compactRows
-                      ? Math.max(15, Math.round(formatCaps.financeRowHeightPx[financialTableHeight] * 0.78))
+                      ? Math.max(14, Math.round(formatCaps.financeRowHeightPx[financialTableHeight] * 0.8))
                       : formatCaps.financeRowHeightPx[financialTableHeight];
                     const versoCounts = formatCaps.versoRows[versoRowDensity];
 
@@ -2742,7 +2749,10 @@ export default function InventoryCardPrintModal({
                             <div className="flex-1 min-h-0 flex flex-col gap-1">
                               <div className="flex-1 min-h-0 flex flex-col">
                                 {(showRepublicHeader || showMinistry || showLogo || showDate) && (
-                                  <div className={`border-b border-black pb-0.5 mb-1 flex items-center justify-between gap-2 ${compactDual ? 'text-[5.2pt]' : 'text-[6pt]'} font-bold shrink-0`}>
+                                  <div
+                                    className="border-b border-black pb-0.5 mb-1 flex items-center justify-between gap-2 font-bold shrink-0"
+                                    style={{ fontSize: sp(compactDual ? 5.2 : 6) }}
+                                  >
                                     <div className="flex items-center gap-1.5 min-w-0">
                                       {showLogo && <img src={logoSrc} alt="شعار" className="h-5 w-auto object-contain shrink-0" />}
                                       <div className="truncate">
@@ -2762,7 +2772,8 @@ export default function InventoryCardPrintModal({
                                         : headerStyle === 'modern'
                                           ? `border-b-4 border-double ${isBwMode ? 'border-black' : 'border-[#2b3d22]'}`
                                           : `border-b-2 ${isBwMode ? 'border-black' : 'border-[#2b3d22]'}`
-                                    } pb-0.5 mb-1 ${headerStyle === 'compact' ? 'flex items-center justify-between' : 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center'} gap-2 ${compactDual ? 'text-[5.5pt]' : 'text-[6.5pt]'} font-bold shrink-0`}
+                                    } pb-0.5 mb-1 ${headerStyle === 'compact' ? 'flex items-center justify-between' : 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center'} gap-2 font-bold shrink-0`}
+                                    style={{ fontSize: sp(compactDual ? 5.5 : 6.5) }}
                                   >
                                     <div className="text-right truncate">{showInstitutionDetails ? formattedSchool : activeDirectorate}</div>
                                     <div className={`text-center font-black ${isBwMode ? 'text-black' : 'text-[#2b3d22]'} whitespace-nowrap`}>
@@ -2773,12 +2784,15 @@ export default function InventoryCardPrintModal({
                                 )}
 
                                 <div className={`${cellBorderClass} ${subHdrBg} px-2.5 ${compactDual ? 'py-0.5 mb-1' : 'py-1 mb-1.5'} flex items-center justify-between shrink-0`}>
-                                  <div className={`${compactDual ? 'text-[8pt]' : 'text-[9.5pt]'} font-black`}>بطاقة جرد الوسائل التعليمية</div>
-                                  <div className={`${compactDual ? 'text-[6.5pt]' : 'text-[7.5pt]'} font-extrabold tracking-wide text-gray-800`} dir="ltr">FICHE D'INVENTAIRE</div>
+                                  <div className="font-black" style={{ fontSize: sp(compactDual ? 8 : paperFormat === 'A4' ? 11 : 9.5) }}>بطاقة جرد الوسائل التعليمية</div>
+                                  <div className="font-extrabold tracking-wide text-gray-800" style={{ fontSize: sp(compactDual ? 6.5 : paperFormat === 'A4' ? 8.5 : 7.5) }} dir="ltr">FICHE D'INVENTAIRE</div>
                                 </div>
 
                                 {/* أ. الترويسة العلوية — En-tête supérieur (QR on left side in RTL) */}
-                                <div className={`${cellBorderClass} px-2.5 ${compactDual ? 'py-1 mb-1 text-[6.3pt]' : paperFormat === 'A4' ? 'py-2 mb-1.5 text-[7.5pt]' : 'py-1.5 mb-1.5 text-[7pt]'} font-bold bg-white shrink-0 flex items-center justify-between gap-2.5`}>
+                                <div
+                                  className={`${cellBorderClass} px-2.5 ${compactDual ? 'py-1 mb-1' : paperFormat === 'A4' ? 'py-2 mb-1.5' : 'py-1.5 mb-1.5'} font-bold bg-white shrink-0 flex items-center justify-between gap-2.5`}
+                                  style={{ fontSize: sp(compactDual ? 5.8 : paperFormat === 'A4' ? 7.8 : 6.8) }}
+                                >
                                   <div className={`flex-1 flex flex-col ${compactDual ? 'gap-1' : 'gap-1.5'}`}>
                                     <div className="flex items-baseline gap-2">
                                       <span className="whitespace-nowrap font-extrabold">الجرد التأسيسي لسنة / Inventaire Constitutif de :</span>
@@ -2803,31 +2817,46 @@ export default function InventoryCardPrintModal({
                                         size={formatCaps.qrSizePx}
                                         level="M"
                                       />
-                                      <span className="text-[5pt] font-mono font-extrabold mt-0.5">QR</span>
+                                      <span className="font-mono font-extrabold mt-0.5" style={{ fontSize: sp(4.8) }}>QR</span>
                                     </div>
                                   )}
                                 </div>
 
                                 {/* ب. شريط الترقيم والختم — Identification et Cachet */}
-                                <table className={`w-full border-collapse ${cellBorderClass} text-center table-fixed mb-1.5 shrink-0`}>
+                                <table
+                                  className={`w-full border-collapse ${cellBorderClass} text-center table-fixed mb-1.5 shrink-0`}
+                                  style={{ fontSize: sp(compactDual ? 5.8 : paperFormat === 'A5' ? 6.4 : 7.4) }}
+                                >
                                   <thead>
                                     <tr>
-                                      <th className={`${hdrBg} ${cellBorderClass} py-1 px-1 ${compactDual ? 'text-[5.5pt]' : 'text-[6.5pt]'} font-extrabold leading-tight ${includeStampBox ? 'w-[22%]' : 'w-[30%]'}`}>
+                                      <th
+                                        className={`${hdrBg} ${cellBorderClass} py-1 px-1 font-extrabold leading-tight ${includeStampBox ? 'w-[22%]' : 'w-[30%]'}`}
+                                        style={{ fontSize: sp(compactDual ? 5.6 : paperFormat === 'A5' ? 6.2 : 7.2) }}
+                                      >
                                         <div>الفهرس</div>
-                                        <div className="text-[5.3pt] font-bold text-gray-700" dir="ltr">Fichier</div>
+                                        <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Fichier</div>
                                       </th>
-                                      <th className={`${hdrBg} ${cellBorderClass} py-1 px-1 ${compactDual ? 'text-[5.5pt]' : 'text-[6.5pt]'} font-extrabold leading-tight ${includeStampBox ? 'w-[24%]' : 'w-[35%]'}`}>
+                                      <th
+                                        className={`${hdrBg} ${cellBorderClass} py-1 px-1 font-extrabold leading-tight ${includeStampBox ? 'w-[24%]' : 'w-[35%]'}`}
+                                        style={{ fontSize: sp(compactDual ? 5.6 : paperFormat === 'A5' ? 6.2 : 7.2) }}
+                                      >
                                         <div>الفرع</div>
-                                        <div className="text-[5.3pt] font-bold text-gray-700" dir="ltr">Section</div>
+                                        <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Section</div>
                                       </th>
-                                      <th className={`${hdrBg} ${cellBorderClass} py-1 px-1 ${compactDual ? 'text-[5.5pt]' : 'text-[6.5pt]'} font-extrabold leading-tight ${includeStampBox ? 'w-[26%]' : 'w-[35%]'}`}>
+                                      <th
+                                        className={`${hdrBg} ${cellBorderClass} py-1 px-1 font-extrabold leading-tight ${includeStampBox ? 'w-[26%]' : 'w-[35%]'}`}
+                                        style={{ fontSize: sp(compactDual ? 5.6 : paperFormat === 'A5' ? 6.2 : 7.2) }}
+                                      >
                                         <div>رقم الجرد</div>
-                                        <div className="text-[5.3pt] font-bold text-gray-700" dir="ltr">N° d'inventaire</div>
+                                        <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">N° d'inventaire</div>
                                       </th>
                                       {includeStampBox && (
-                                        <th className={`${hdrBg} ${cellBorderClass} py-1 px-1 ${compactDual ? 'text-[5.5pt]' : 'text-[6.5pt]'} font-extrabold leading-tight w-[28%]`}>
+                                        <th
+                                          className={`${hdrBg} ${cellBorderClass} py-1 px-1 font-extrabold leading-tight w-[28%]`}
+                                          style={{ fontSize: sp(compactDual ? 5.6 : paperFormat === 'A5' ? 6.2 : 7.2) }}
+                                        >
                                           <div>ختم المؤسسة</div>
-                                          <div className="text-[5.3pt] font-bold text-gray-700" dir="ltr">Cachet de l'établissement</div>
+                                          <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Cachet de l'établissement</div>
                                         </th>
                                       )}
                                     </tr>
@@ -2835,24 +2864,42 @@ export default function InventoryCardPrintModal({
                                   <tbody>
                                     <tr>
                                       <td className={`${cellBorderClass} p-1 align-middle`}>
-                                        <div className={`${idCellHeight} flex items-center justify-center ${compactDual ? 'text-[6pt]' : 'text-[7.2pt]'} font-black`}>
+                                        <div
+                                          className={`${idCellHeight} flex items-center justify-center font-black`}
+                                          style={{ fontSize: sp(compactDual ? 6 : paperFormat === 'A5' ? 7 : 8) }}
+                                        >
                                           {cardBlank ? <span className="text-gray-400">............</span> : (didacticOverrides.fichier.trim() || cardItem.fichier || getItemCategoryBilingual(cardItem.name) || 'وسائل تعليمية / Matériel didactique')}
                                         </div>
                                       </td>
                                       <td className={`${cellBorderClass} p-1 align-middle`}>
-                                        <div className={`${idCellHeight} flex items-center justify-center ${compactDual ? 'text-[6pt]' : 'text-[7.2pt]'} font-black`}>
+                                        <div
+                                          className={`${idCellHeight} flex items-center justify-center font-black`}
+                                          style={{ fontSize: sp(compactDual ? 6 : paperFormat === 'A5' ? 7 : 8) }}
+                                        >
                                           {cardBlank ? <span className="text-gray-400">............</span> : (didacticOverrides.section.trim() || cardItem.section || 'مخبر العلوم / Labo Sciences')}
                                         </div>
                                       </td>
                                       <td className={`${cellBorderClass} p-1 align-middle`}>
-                                        <div className={`${idCellHeight} flex items-center justify-center ${compactDual ? 'text-[7.5pt]' : 'text-[9.2pt]'} font-black font-mono tabular-nums`}>
+                                        <div
+                                          className={`${idCellHeight} flex items-center justify-center font-black font-mono tabular-nums`}
+                                          style={{ fontSize: sp(compactDual ? 7 : paperFormat === 'A5' ? 8 : 9.5) }}
+                                        >
                                           {cardBlank ? <span className="text-gray-400">............</span> : cardItem.serialNumber}
                                         </div>
                                       </td>
                                       {includeStampBox && (
                                         <td className={`${cellBorderClass} p-1 align-middle`}>
                                           <div className={`${idCellHeight} flex items-center justify-center`}>
-                                            <span className="text-[5.8pt] text-gray-500 font-semibold">الختم الرسمي / Cachet</span>
+                                            {reserveStampSpace ? (
+                                              <div
+                                                className="w-7 h-7 rounded-full border border-dashed border-gray-500 flex items-center justify-center text-gray-600 font-bold"
+                                                style={{ fontSize: sp(4.5) }}
+                                              >
+                                                الختم
+                                              </div>
+                                            ) : (
+                                              <span className="text-gray-500 font-semibold" style={{ fontSize: sp(5.5) }}>الختم الرسمي / Cachet</span>
+                                            )}
                                           </div>
                                         </td>
                                       )}
@@ -2862,13 +2909,21 @@ export default function InventoryCardPrintModal({
 
                                 {/* ج. التعيين — DÉSIGNATION */}
                                 <div className={`${cellBorderClass} mb-1 bg-white flex-[0.9] min-h-0 flex flex-col`}>
-                                  <div className={`${hdrBg} border-b border-black px-2 py-0.5 flex items-center justify-between ${compactDual ? 'text-[6pt]' : 'text-[7pt]'} font-black shrink-0`}>
+                                  <div
+                                    className={`${hdrBg} border-b border-black px-2 py-0.5 flex items-center justify-between font-black shrink-0`}
+                                    style={{ fontSize: sp(compactDual ? 6 : paperFormat === 'A5' ? 6.8 : 7.8) }}
+                                  >
                                     <span>التعيين / DÉSIGNATION</span>
-                                    <span className="text-[5.6pt] font-bold text-gray-700">(أحرف طباعية كبيرة / Lettres Capitales d'Imprimerie)</span>
+                                    <span className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5.2 : paperFormat === 'A5' ? 6 : 6.8) }}>(أحرف طباعية كبيرة / Lettres Capitales d'Imprimerie)</span>
                                   </div>
                                   <div className={`${compactDual ? 'p-1.5 min-h-[26px]' : paperFormat === 'A4' ? 'p-2.5 min-h-[72px]' : 'p-2 min-h-[46px]'} flex-1 flex flex-col justify-center`}>
                                     {!cardBlank ? (
-                                      <div className={`${compactDual ? 'text-[8pt]' : 'text-[9.5pt]'} font-black uppercase tracking-wide`}>{cardItem.name}</div>
+                                      <div
+                                        className="font-black uppercase tracking-wide"
+                                        style={{ fontSize: sp(compactDual ? 8 : paperFormat === 'A5' ? 9.5 : 11) }}
+                                      >
+                                        {cardItem.name}
+                                      </div>
                                     ) : (
                                       <div className="space-y-2 pt-0.5">
                                         <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-2.5`} />
@@ -2881,13 +2936,19 @@ export default function InventoryCardPrintModal({
 
                                 {/* د. الخصائص — CARACTÉRISTIQUES */}
                                 <div className={`${cellBorderClass} mb-1 bg-white flex-[1.2] min-h-0 flex flex-col`}>
-                                  <div className={`${hdrBg} border-b border-black px-2 py-0.5 flex items-center justify-between ${compactDual ? 'text-[6pt]' : 'text-[7pt]'} font-black shrink-0`}>
+                                  <div
+                                    className={`${hdrBg} border-b border-black px-2 py-0.5 flex items-center justify-between font-black shrink-0`}
+                                    style={{ fontSize: sp(compactDual ? 6 : paperFormat === 'A5' ? 6.8 : 7.8) }}
+                                  >
                                     <span>الخصائص / CARACTÉRISTIQUES</span>
-                                    <span className="text-[5.6pt] font-bold text-gray-700">Spécifications techniques</span>
+                                    <span className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5.2 : paperFormat === 'A5' ? 6 : 6.8) }}>Spécifications techniques</span>
                                   </div>
                                   <div className={`${compactDual ? 'p-1.5 min-h-[30px]' : paperFormat === 'A4' ? 'p-2.5 min-h-[92px]' : 'p-2 min-h-[56px]'} flex-1 flex flex-col justify-center`}>
                                     {!cardBlank && (didacticOverrides.characteristics.trim() || cardItem.characteristics || cardItem.notes) ? (
-                                      <div className={`${compactDual ? 'text-[6.5pt]' : 'text-[7.5pt]'} font-semibold leading-snug`}>
+                                      <div
+                                        className="font-semibold leading-snug"
+                                        style={{ fontSize: sp(compactDual ? 6.5 : paperFormat === 'A5' ? 7.4 : 8.4) }}
+                                      >
                                         {didacticOverrides.characteristics.trim() || cardItem.characteristics || cardItem.notes}
                                       </div>
                                     ) : (
@@ -2904,24 +2965,36 @@ export default function InventoryCardPrintModal({
                                 {/* هـ. اللواحق وتاريخ الدخول — Accessoires Éventuels & Date d'entrée */}
                                 <div className={`grid grid-cols-12 ${cellBorderClass} bg-white flex-[0.9] min-h-0`}>
                                   <div className="col-span-4 border-l border-black flex flex-col min-h-0">
-                                    <div className={`${hdrBg} border-b border-black py-0.5 px-1.5 text-center ${compactDual ? 'text-[5.6pt]' : 'text-[6.5pt]'} font-extrabold leading-tight shrink-0`}>
+                                    <div
+                                      className={`${hdrBg} border-b border-black py-0.5 px-1.5 text-center font-extrabold leading-tight shrink-0`}
+                                      style={{ fontSize: sp(compactDual ? 5.8 : paperFormat === 'A5' ? 6.4 : 7.4) }}
+                                    >
                                       <div>تاريخ الدخول</div>
-                                      <div className="text-[5.2pt] font-bold text-gray-700" dir="ltr">Date d'entrée</div>
+                                      <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5.2 : paperFormat === 'A5' ? 5.8 : 6.6) }} dir="ltr">Date d'entrée</div>
                                     </div>
-                                    <div className={`flex-1 flex items-center justify-center p-1.5 font-mono font-bold ${compactDual ? 'text-[6.5pt] min-h-[26px]' : paperFormat === 'A4' ? 'text-[7.5pt] min-h-[68px]' : 'text-[7.5pt] min-h-[46px]'}`}>
+                                    <div
+                                      className={`flex-1 flex items-center justify-center p-1.5 font-mono font-bold ${compactDual ? 'min-h-[26px]' : paperFormat === 'A4' ? 'min-h-[68px]' : 'min-h-[46px]'}`}
+                                      style={{ fontSize: sp(compactDual ? 6.5 : paperFormat === 'A5' ? 7.4 : 8.4) }}
+                                    >
                                       {!cardBlank && (didacticOverrides.entryDate.trim() || cardItem.entryDate || cardItem.foundationalInventory)
                                         ? (didacticOverrides.entryDate.trim() || cardItem.entryDate || cardItem.foundationalInventory)
                                         : <div className={`w-full border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-3`} />}
                                     </div>
                                   </div>
                                   <div className="col-span-8 flex flex-col min-h-0">
-                                    <div className={`${hdrBg} border-b border-black py-0.5 px-1.5 text-center ${compactDual ? 'text-[5.6pt]' : 'text-[6.5pt]'} font-extrabold leading-tight shrink-0`}>
+                                    <div
+                                      className={`${hdrBg} border-b border-black py-0.5 px-1.5 text-center font-extrabold leading-tight shrink-0`}
+                                      style={{ fontSize: sp(compactDual ? 5.8 : paperFormat === 'A5' ? 6.4 : 7.4) }}
+                                    >
                                       <div>اللواحق</div>
-                                      <div className="text-[5.2pt] font-bold text-gray-700" dir="ltr">Accessoires Éventuels</div>
+                                      <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5.2 : paperFormat === 'A5' ? 5.8 : 6.6) }} dir="ltr">Accessoires Éventuels</div>
                                     </div>
                                     <div className={`p-1.5 flex-1 flex flex-col justify-center ${compactDual ? 'min-h-[26px]' : paperFormat === 'A4' ? 'min-h-[68px]' : 'min-h-[46px]'}`}>
                                       {!cardBlank && (didacticOverrides.accessories.trim() || cardItem.accessories) ? (
-                                        <div className={`${compactDual ? 'text-[6.5pt]' : 'text-[7.5pt]'} font-semibold leading-snug`}>
+                                        <div
+                                          className="font-semibold leading-snug"
+                                          style={{ fontSize: sp(compactDual ? 6.5 : paperFormat === 'A5' ? 7.4 : 8.4) }}
+                                        >
                                           {didacticOverrides.accessories.trim() || cardItem.accessories}
                                         </div>
                                       ) : (
@@ -2938,32 +3011,35 @@ export default function InventoryCardPrintModal({
 
                               {/* و. جدول القيد المالي والتخصيص — Suivi Financier et Affectation */}
                               <div className="shrink-0">
-                                <table className={`w-full border-collapse ${cellBorderClass} ${compactDual ? 'text-[5.6pt]' : 'text-[6.4pt]'} text-center table-fixed`}>
+                                <table
+                                  className={`w-full border-collapse ${cellBorderClass} text-center table-fixed`}
+                                  style={{ fontSize: sp(compactDual ? 5.8 : paperFormat === 'A5' ? 6.4 : 7.4) }}
+                                >
                                   <thead>
                                     <tr className={`${hdrBg} font-extrabold border-b border-black`}>
                                       <th className={`${cellBorderClass} p-0.5 w-[15%]`}>
                                         <div>تاريخ الدخول</div>
-                                        <div className="text-[5pt] font-bold text-gray-700" dir="ltr">Date d'entrée</div>
+                                        <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Date d'entrée</div>
                                       </th>
                                       <th className={`${cellBorderClass} p-0.5 w-[9%]`}>
                                         <div>الكمية</div>
-                                        <div className="text-[5pt] font-bold text-gray-700" dir="ltr">Qté</div>
+                                        <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Qté</div>
                                       </th>
                                       <th className={`${cellBorderClass} p-0.5 w-[15%]`}>
                                         <div>سعر الوحدة</div>
-                                        <div className="text-[5pt] font-bold text-gray-700" dir="ltr">Prix Unitaire (P.U.)</div>
+                                        <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Prix Unitaire (P.U.)</div>
                                       </th>
                                       <th className={`${cellBorderClass} p-0.5 w-[16%]`}>
                                         <div>المبلغ</div>
-                                        <div className="text-[5pt] font-bold text-gray-700" dir="ltr">Montant</div>
+                                        <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Montant</div>
                                       </th>
                                       <th className={`${cellBorderClass} p-0.5 w-[23%]`}>
                                         <div>الممون</div>
-                                        <div className="text-[5pt] font-bold text-gray-700" dir="ltr">Fournisseur</div>
+                                        <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Fournisseur</div>
                                       </th>
                                       <th className={`${cellBorderClass} p-0.5 w-[22%]`}>
                                         <div>التخصيص</div>
-                                        <div className="text-[5pt] font-bold text-gray-700" dir="ltr">Affectation</div>
+                                        <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Affectation</div>
                                       </th>
                                     </tr>
                                   </thead>
@@ -2997,7 +3073,7 @@ export default function InventoryCardPrintModal({
                                       <tr
                                         key={idx}
                                         style={{ height: `${financeRowH}px` }}
-                                        className={`border-b border-black ${tableStriped && printBackgrounds && idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}`}
+                                        className={`border-b border-black ${tableStriped && printBackgrounds && (cardBlank ? idx % 2 === 1 : idx % 2 === 0) ? 'bg-[#f8faf8]' : 'bg-white'}`}
                                       >
                                         <td className={`${cellBorderClass} px-1 py-0.5`}>&nbsp;</td>
                                         <td className={`${cellBorderClass} px-1 py-0.5`}>&nbsp;</td>
@@ -3015,26 +3091,32 @@ export default function InventoryCardPrintModal({
                             /* ── BILINGUAL CARD BACK ── */
                             <div className="flex-1 min-h-0 flex flex-col gap-1">
                               <div className={`${cellBorderClass} ${subHdrBg} px-2.5 py-0.5 flex items-center justify-between shrink-0`}>
-                                <div className={`${compactDual ? 'text-[8pt]' : 'text-[9.5pt]'} font-black`}>
+                                <div className="font-black" style={{ fontSize: sp(compactDual ? 8 : paperFormat === 'A4' ? 11 : 9.5) }}>
                                   بطاقة جرد الوسائل التعليمية
-                                  {!cardBlank && <span className="font-mono text-[8pt] ms-1.5">({cardItem.serialNumber})</span>}
+                                  {!cardBlank && <span className="font-mono ms-1.5" style={{ fontSize: sp(compactDual ? 7 : 8) }}>({cardItem.serialNumber})</span>}
                                 </div>
-                                <div className={`${compactDual ? 'text-[6.5pt]' : 'text-[7.5pt]'} font-extrabold tracking-wide text-gray-800`} dir="ltr">FICHE D'INVENTAIRE</div>
+                                <div className="font-extrabold tracking-wide text-gray-800" style={{ fontSize: sp(compactDual ? 6.5 : paperFormat === 'A4' ? 8.5 : 7.5) }} dir="ltr">FICHE D'INVENTAIRE</div>
                               </div>
 
                               <div className="flex-1 min-h-0 flex flex-col gap-1">
                                 {/* أ. التكفل المستمر */}
                                 <div className="flex-[1.15] min-h-0 flex flex-col">
-                                  <div className={`${versoSecBg} ${cellBorderClass} border-b-0 px-2 py-0.5 flex items-center justify-between ${compactDual ? 'text-[6pt]' : 'text-[7pt]'} font-black shrink-0`}>
+                                  <div
+                                    className={`${versoSecBg} ${cellBorderClass} border-b-0 px-2 py-0.5 flex items-center justify-between font-black shrink-0`}
+                                    style={{ fontSize: sp(compactDual ? 6.2 : paperFormat === 'A5' ? 7 : 8) }}
+                                  >
                                     <span>أ. التكفل المستمر</span>
-                                    <span dir="ltr">Prise en charge continue</span>
+                                    <span style={{ fontSize: sp(compactDual ? 5.6 : paperFormat === 'A5' ? 6.4 : 7.4) }} dir="ltr">Prise en charge continue</span>
                                   </div>
-                                  <table className={`w-full h-full flex-1 border-collapse ${cellBorderClass} ${compactDual ? 'text-[5.5pt]' : 'text-[6.5pt]'} text-center table-fixed`}>
+                                  <table
+                                    className={`w-full h-full flex-1 border-collapse ${cellBorderClass} text-center table-fixed`}
+                                    style={{ fontSize: sp(compactDual ? 5.8 : paperFormat === 'A5' ? 6.4 : 7.4) }}
+                                  >
                                     <thead>
                                       <tr className={`${hdrBg} font-extrabold border-b border-black h-5`}>
-                                        <th className={`${cellBorderClass} p-0.5 w-[22%]`}>التاريخ<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Date</span></th>
-                                        <th className={`${cellBorderClass} p-0.5 w-[50%]`}>اسم الموظف المسؤول<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Nom de l'agent responsable</span></th>
-                                        <th className={`${cellBorderClass} p-0.5 w-[28%]`}>الإمضاء<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Signature</span></th>
+                                        <th className={`${cellBorderClass} p-0.5 w-[22%]`}>التاريخ<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Date</span></th>
+                                        <th className={`${cellBorderClass} p-0.5 w-[50%]`}>اسم الموظف المسؤول<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Nom de l'agent responsable</span></th>
+                                        <th className={`${cellBorderClass} p-0.5 w-[28%]`}>الإمضاء<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Signature</span></th>
                                       </tr>
                                     </thead>
                                     <tbody>
@@ -3049,22 +3131,28 @@ export default function InventoryCardPrintModal({
 
                                 {/* ب. تغيير التعيين */}
                                 <div className="flex-1 min-h-0 flex flex-col">
-                                  <div className={`${versoSecBg} ${cellBorderClass} border-b-0 px-2 py-0.5 flex items-center justify-between ${compactDual ? 'text-[6pt]' : 'text-[7pt]'} font-black shrink-0`}>
+                                  <div
+                                    className={`${versoSecBg} ${cellBorderClass} border-b-0 px-2 py-0.5 flex items-center justify-between font-black shrink-0`}
+                                    style={{ fontSize: sp(compactDual ? 6.2 : paperFormat === 'A5' ? 7 : 8) }}
+                                  >
                                     <span>ب. تغيير التعيين</span>
-                                    <span dir="ltr">Changement d'affectation</span>
+                                    <span style={{ fontSize: sp(compactDual ? 5.6 : paperFormat === 'A5' ? 6.4 : 7.4) }} dir="ltr">Changement d'affectation</span>
                                   </div>
-                                  <table className={`w-full h-full flex-1 border-collapse ${cellBorderClass} ${compactDual ? 'text-[5.5pt]' : 'text-[6.5pt]'} text-center table-fixed`}>
+                                  <table
+                                    className={`w-full h-full flex-1 border-collapse ${cellBorderClass} text-center table-fixed`}
+                                    style={{ fontSize: sp(compactDual ? 5.8 : paperFormat === 'A5' ? 6.4 : 7.4) }}
+                                  >
                                     <thead>
                                       <tr className={`${hdrBg} font-extrabold border-b border-black`}>
-                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[15%]`}>تاريخ القرار<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Date de décision</span></th>
-                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[8%]`}>الكمية<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Qté</span></th>
-                                        <th colSpan={2} className={`${cellBorderClass} p-0.5 w-[32%]`}>الإمضاء<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Signature</span></th>
-                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[18%]`}>رقم الجرد<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">N° d'inventaire</span></th>
-                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[27%]`}>التعيين الجديد<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Nouvelle affectation</span></th>
+                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[15%]`}>تاريخ القرار<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Date de décision</span></th>
+                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[8%]`}>الكمية<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Qté</span></th>
+                                        <th colSpan={2} className={`${cellBorderClass} p-0.5 w-[32%]`}>الإمضاء<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Signature</span></th>
+                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[18%]`}>رقم الجرد<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">N° d'inventaire</span></th>
+                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[27%]`}>التعيين الجديد<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Nouvelle affectation</span></th>
                                       </tr>
                                       <tr className={`${hdrBg} font-extrabold border-b border-black`}>
-                                        <th className={`${cellBorderClass} p-0.5 w-[16%]`}>المقتصد<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Économe</span></th>
-                                        <th className={`${cellBorderClass} p-0.5 w-[16%]`}>العون المسؤول<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Agent responsable</span></th>
+                                        <th className={`${cellBorderClass} p-0.5 w-[16%]`}>المقتصد<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Économe</span></th>
+                                        <th className={`${cellBorderClass} p-0.5 w-[16%]`}>العون المسؤول<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Agent responsable</span></th>
                                       </tr>
                                     </thead>
                                     <tbody>
@@ -3079,22 +3167,28 @@ export default function InventoryCardPrintModal({
 
                                 {/* ج. الإتلاف */}
                                 <div className="flex-1 min-h-0 flex flex-col">
-                                  <div className={`${versoSecBg} ${cellBorderClass} border-b-0 px-2 py-0.5 flex items-center justify-between ${compactDual ? 'text-[6pt]' : 'text-[7pt]'} font-black shrink-0`}>
+                                  <div
+                                    className={`${versoSecBg} ${cellBorderClass} border-b-0 px-2 py-0.5 flex items-center justify-between font-black shrink-0`}
+                                    style={{ fontSize: sp(compactDual ? 6.2 : paperFormat === 'A5' ? 7 : 8) }}
+                                  >
                                     <span>ج. الإتلاف</span>
-                                    <span dir="ltr">Réforme / Mise au rebut</span>
+                                    <span style={{ fontSize: sp(compactDual ? 5.6 : paperFormat === 'A5' ? 6.4 : 7.4) }} dir="ltr">Réforme / Mise au rebut</span>
                                   </div>
-                                  <table className={`w-full h-full flex-1 border-collapse ${cellBorderClass} ${compactDual ? 'text-[5.5pt]' : 'text-[6.5pt]'} text-center table-fixed`}>
+                                  <table
+                                    className={`w-full h-full flex-1 border-collapse ${cellBorderClass} text-center table-fixed`}
+                                    style={{ fontSize: sp(compactDual ? 5.8 : paperFormat === 'A5' ? 6.4 : 7.4) }}
+                                  >
                                     <thead>
                                       <tr className={`${hdrBg} font-extrabold border-b border-black`}>
-                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[15%]`}>تاريخ القرار<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Date de décision</span></th>
-                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[8%]`}>الكمية<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Qté</span></th>
-                                        <th colSpan={2} className={`${cellBorderClass} p-0.5 w-[32%]`}>الإمضاء<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Signature</span></th>
-                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[18%]`}>رقم الجرد<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">N° d'inventaire</span></th>
-                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[27%]`}>ملاحظة (التعيين)<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Observation (Affectation)</span></th>
+                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[15%]`}>تاريخ القرار<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Date de décision</span></th>
+                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[8%]`}>الكمية<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Qté</span></th>
+                                        <th colSpan={2} className={`${cellBorderClass} p-0.5 w-[32%]`}>الإمضاء<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Signature</span></th>
+                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[18%]`}>رقم الجرد<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">N° d'inventaire</span></th>
+                                        <th rowSpan={2} className={`${cellBorderClass} p-0.5 w-[27%]`}>ملاحظة (التعيين)<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Observation (Affectation)</span></th>
                                       </tr>
                                       <tr className={`${hdrBg} font-extrabold border-b border-black`}>
-                                        <th className={`${cellBorderClass} p-0.5 w-[16%]`}>المقتصد<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Économe</span></th>
-                                        <th className={`${cellBorderClass} p-0.5 w-[16%]`}>العون المسؤول<span className="block text-[5pt] font-bold text-gray-700" dir="ltr">Agent responsable</span></th>
+                                        <th className={`${cellBorderClass} p-0.5 w-[16%]`}>المقتصد<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Économe</span></th>
+                                        <th className={`${cellBorderClass} p-0.5 w-[16%]`}>العون المسؤول<span className="block font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Agent responsable</span></th>
                                       </tr>
                                     </thead>
                                     <tbody>
@@ -3110,15 +3204,23 @@ export default function InventoryCardPrintModal({
 
                               {/* Optional Signatures Row on Card Verso */}
                               {includeCardSignatures && previewSigners.length > 0 && (
-                                <div className="pt-1 border-t border-dotted border-gray-400 flex items-center justify-around gap-2 shrink-0 text-center">
+                                <div
+                                  className="grid gap-1.5 border border-black px-1.5 py-1 shrink-0 text-center font-extrabold"
+                                  style={{
+                                    gridTemplateColumns: `repeat(${Math.max(1, previewSigners.length)}, minmax(0, 1fr))`,
+                                    fontSize: sp(compactDual ? 5 : 6),
+                                  }}
+                                >
                                   {previewSigners.map((s, idx) => (
-                                    <div key={idx} className="text-[5.5pt] font-black">
+                                    <div key={idx}>
                                       <div className="underline">{s.title}</div>
-                                      {reserveStampSpace ? (
-                                        <div className="mt-0.5 mx-auto w-10 h-5 rounded-full border border-dashed border-gray-400" />
-                                      ) : (
-                                        <div className="h-3" />
-                                      )}
+                                      <div className={`${compactDual ? 'h-4' : 'h-[22px]'} flex items-center justify-center`}>
+                                        {reserveStampSpace && (
+                                          <span className="inline-flex items-center justify-center min-w-[36px] h-[18px] rounded-full border border-dashed border-gray-400 px-1.5 text-[4.5pt] text-gray-500">
+                                            الختم
+                                          </span>
+                                        )}
+                                      </div>
                                     </div>
                                   ))}
                                 </div>
@@ -3162,7 +3264,10 @@ export default function InventoryCardPrintModal({
                         )}
 
                         {(includePageFooter || customDisclaimer.trim()) && (
-                          <div className="border-t border-dotted border-gray-400 pt-1 mt-1 flex flex-wrap items-center justify-between gap-2 text-[6pt] text-gray-600 tabular-nums shrink-0">
+                          <div
+                            className="border-t border-dotted border-gray-400 pt-1 mt-1 flex flex-wrap items-center justify-between gap-2 text-gray-600 tabular-nums shrink-0"
+                            style={{ fontSize: sp(isDual ? 5 : 6) }}
+                          >
                             <span>{formattedSchool} · {activeAcademicYear}</span>
                             {customDisclaimer.trim() && <span className="font-bold text-gray-800">{customDisclaimer}</span>}
                             {includePageFooter && <span>{activeSide === 'front' ? 'الوجه الأمامي' : 'الوجه الخلفي'} · صفحة {activeSide === 'front' ? 1 : 2} من {printMetrics.pagesCount} · {currentPrintStamp}</span>}

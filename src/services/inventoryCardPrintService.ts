@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QRCodeSVG } from 'qrcode.react';
-import { formatSchoolWithCommune } from '../lib/utils';
+import { formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 
 export interface InventoryItemForPrint {
   id: string;
@@ -394,8 +394,8 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
   const isTableScope = printScope === 'table';
   const isA5 = paperFormat === 'A5' && !isTableScope;
   const isDual = paperFormat === 'A4_DUAL' && !isTableScope;
-  const isGrayscale = colorMode === 'grayscale' || isEconomical;
   const isBw = colorMode === 'bw';
+  const isGrayscale = colorMode === 'grayscale' || (!isBw && isEconomical);
   const isHighContrast = highContrastBorders || cardBorderStyle === 'high_contrast';
   const isSolidLines = options.lineStyle === 'solid';
   const caps = getPaperFormatCapabilities(paperFormat, printScope);
@@ -405,7 +405,7 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
     (safeCustomScale / 100);
   const baseFontPt = caps.baseFontPt * fontScaleFactor;
   const rawFinanceHeight = caps.financeRowHeightPx[financialTableHeight];
-  const financeRowHeightPx = compactRows ? Math.max(13, Math.round(rawFinanceHeight * 0.82)) : rawFinanceHeight;
+  const financeRowHeightPx = compactRows ? Math.max(14, Math.round(rawFinanceHeight * 0.8)) : rawFinanceHeight;
   const lineHeightNumeric = lineHeight === 'compact' ? 1.15 : lineHeight === 'relaxed' ? 1.45 : 1.25;
   const safeGutterMm = Math.max(0, Math.min(25, Number(gutterMm) || 0));
   const fontCss = resolveFontFamilyCss(fontFamily);
@@ -415,6 +415,10 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
   const pageOrientation = orientation === 'auto' ? caps.orientation : orientation;
   const pagePaper = isA5 ? 'A5' : 'A4';
   const pageMargin = caps.marginMm[paperMargins];
+  const pageMarginNum = parseFloat(pageMargin) || 4;
+  const paperW = pageOrientation === 'landscape' ? (isA5 ? 210 : 297) : (isA5 ? 148 : 210);
+  const paperH = pageOrientation === 'landscape' ? (isA5 ? 148 : 210) : (isA5 ? 210 : 297);
+  const printableH = Math.max(110, paperH - pageMarginNum * 2 - 2);
   const cardBorderCss =
     cardBorderStyle === 'double'
       ? '3px double #000000'
@@ -422,7 +426,7 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
         ? '1px solid #000000'
         : isHighContrast
           ? '2.5px solid #000000'
-          : `${isA5 ? '1.5px' : '2px'} solid #000000`;
+          : `${isA5 || isDual ? '1.5px' : '2px'} solid #000000`;
   const innerBorderWidth = isHighContrast ? '1.5px' : '1px';
   const hdrBgColor = !printBackgrounds ? '#ffffff' : isBw ? '#f3f4f6' : '#eef1ec';
   const titleRowBgColor = !printBackgrounds ? '#ffffff' : isBw ? '#ffffff' : '#f4f6f2';
@@ -434,18 +438,23 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
 <head>
   <meta charset="UTF-8">
   <title>بطاقات الجرد الرسمية — ${escapeHtml(schoolName)}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&family=Amiri:wght@400;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
   <style>
     @font-face {
       font-family: 'ManaraDocs';
       src: url('${assetOrigin}/ManaraDocs_Amatti.ttf') format('truetype');
-      font-weight: normal;
+      font-weight: 400 900;
       font-style: normal;
+      font-display: swap;
     }
     @font-face {
       font-family: 'ManaraDocsAmatti';
       src: url('${assetOrigin}/ManaraDocs_Amatti.ttf') format('truetype');
-      font-weight: normal;
+      font-weight: 400 900;
       font-style: normal;
+      font-display: swap;
     }
 
     @page {
@@ -502,25 +511,44 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
 
     @media screen {
       body.has-standalone-toolbar {
-        background: #eef2ef !important;
+        background: #e4e4e7 !important;
         padding: 0 16px 28px 16px !important;
       }
       body.has-standalone-toolbar .card-page {
-        max-width: ${pageOrientation === 'landscape' ? (isA5 ? '210mm' : '297mm') : (isA5 ? '148mm' : '210mm')};
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-        margin: 0 auto 16px auto;
+        width: ${paperW}mm;
+        max-width: ${paperW}mm;
+        min-height: ${paperH}mm;
+        height: ${paperH}mm;
+        max-height: ${paperH}mm;
+        padding: ${pageMargin} ${safeGutterMm > 0 ? `calc(${pageMargin} + ${safeGutterMm}mm)` : pageMargin} ${pageMargin} ${pageMargin};
+        border: none;
+        box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.3);
+        margin: 0 auto 20px auto;
+        background: #ffffff;
+      }
+      body.has-standalone-toolbar .card-page > .bd-card {
+        border: ${cardBorderCss};
+        padding: ${isA5 ? '3.5mm 4.5mm' : '4.5mm 5.5mm'};
       }
       body.has-standalone-toolbar .dual-page-wrapper {
-        max-width: ${pageOrientation === 'landscape' ? '297mm' : '210mm'};
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-        margin: 0 auto 16px auto;
+        width: ${paperW}mm;
+        max-width: ${paperW}mm;
+        min-height: ${paperH}mm;
+        height: ${paperH}mm;
+        max-height: ${paperH}mm;
+        padding: ${pageMargin} ${safeGutterMm > 0 ? `calc(${pageMargin} + ${safeGutterMm}mm)` : pageMargin} ${pageMargin} ${pageMargin};
+        box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.3);
+        margin: 0 auto 20px auto;
         background: #ffffff;
       }
       body.has-standalone-toolbar .registry-sheet {
-        max-width: ${pageOrientation === 'portrait' ? '210mm' : '297mm'};
-        padding: 8mm;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-        margin: 0 auto 16px auto;
+        width: ${paperW}mm;
+        max-width: ${paperW}mm;
+        min-height: ${paperH}mm;
+        padding: ${pageMargin} ${safeGutterMm > 0 ? `calc(${pageMargin} + ${safeGutterMm}mm)` : pageMargin} ${pageMargin} ${pageMargin};
+        box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.3);
+        margin: 0 auto 20px auto;
+        background: #ffffff;
       }
     }
 
@@ -537,11 +565,30 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
       body.has-standalone-toolbar .card-page,
       body.has-standalone-toolbar .dual-page-wrapper,
       body.has-standalone-toolbar .registry-sheet {
+        width: 100% !important;
         max-width: none !important;
         box-shadow: none !important;
         margin: 0 auto !important;
-        padding-left: inherit;
-        padding-right: inherit;
+      }
+      body.has-standalone-toolbar .card-page {
+        height: ${printableH}mm !important;
+        min-height: ${printableH}mm !important;
+        max-height: ${printableH}mm !important;
+        padding: 0 ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'} 0 0 !important;
+      }
+      body.has-standalone-toolbar .card-page > .bd-card {
+        border: ${cardBorderCss};
+        padding: ${isA5 ? '3.5mm 4.5mm' : '4.5mm 5.5mm'};
+      }
+      body.has-standalone-toolbar .dual-page-wrapper {
+        height: ${printableH}mm !important;
+        min-height: ${printableH}mm !important;
+        max-height: ${printableH}mm !important;
+        padding: 0 ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'} 0 0 !important;
+      }
+      body.has-standalone-toolbar .registry-sheet {
+        min-height: auto !important;
+        padding: 0 ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'} 0 0 !important;
       }
     }
 
@@ -550,8 +597,7 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
       position: relative;
       width: 100%;
       background: #ffffff;
-      border: ${cardBorderCss};
-      padding: ${isA5 ? '3.5mm' : '5.5mm'} ${safeGutterMm > 0 ? `calc(${isA5 ? '4.5mm' : '6.5mm'} + ${safeGutterMm}mm)` : (isA5 ? '4.5mm' : '6.5mm')} ${isA5 ? '3.5mm' : '5.5mm'} ${isA5 ? '4.5mm' : '6.5mm'};
+      padding: 0 ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'} 0 0;
       box-sizing: border-box;
       page-break-after: always;
       break-after: page;
@@ -560,22 +606,27 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
       display: flex;
       flex-direction: column;
       justify-content: flex-start;
-      height: ${pageOrientation === 'landscape' ? (isA5 ? '138mm' : '194mm') : (isA5 ? '200mm' : '281mm')};
-      min-height: ${pageOrientation === 'landscape' ? (isA5 ? '138mm' : '194mm') : (isA5 ? '200mm' : '281mm')};
-      max-height: ${pageOrientation === 'landscape' ? (isA5 ? '139mm' : '195mm') : (isA5 ? '201mm' : '282mm')};
+      height: ${printableH}mm;
+      min-height: ${printableH}mm;
+      max-height: ${printableH}mm;
       margin: 0 auto;
+    }
+    .card-page > .bd-card {
+      border: ${cardBorderCss};
+      padding: ${isA5 ? '3.5mm 4.5mm' : '4.5mm 5.5mm'};
     }
 
     /* Dual Cards Wrapper (2 cards per A4 page) */
     .dual-page-wrapper {
       position: relative;
       width: 100%;
-      height: ${pageOrientation === 'landscape' ? '194mm' : '280mm'};
-      max-height: ${pageOrientation === 'landscape' ? '195mm' : '282mm'};
+      height: ${printableH}mm;
+      max-height: ${printableH}mm;
       padding-right: ${safeGutterMm > 0 ? `${safeGutterMm}mm` : '0'};
       display: flex;
       flex-direction: column;
       justify-content: space-between;
+      gap: 2px;
       page-break-after: always;
       break-after: page;
       page-break-inside: avoid;
@@ -588,11 +639,11 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
       position: relative;
       width: 100%;
       background: #ffffff;
-      border: ${cardBorderStyle === 'double' ? '3px double #000000' : cardBorderStyle === 'minimal' ? '1px solid #000000' : isHighContrast ? '2.5px solid #000000' : '1.5px solid #000000'};
-      padding: 3mm 4mm;
+      border: ${cardBorderCss};
+      padding: 2.5mm 3.5mm;
       box-sizing: border-box;
-      height: ${includePageFooter ? '132mm' : '135mm'};
-      max-height: ${includePageFooter ? '133mm' : '136mm'};
+      flex: 1 1 0;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       justify-content: flex-start;
@@ -613,11 +664,9 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
     }
     .card-watermark-inner {
       transform: rotate(-35deg);
-      color: rgba(85, 100, 80, 0.14);
-      border: 3px dashed rgba(85, 100, 80, 0.22);
+      color: rgba(15, 23, 42, 0.08);
       padding: 6px 22px;
-      border-radius: 12px;
-      font-size: ${isDual ? '18pt' : isA5 ? '22pt' : '28pt'};
+      font-size: ${isTableScope || !isA5 ? '32pt' : '24pt'};
       font-weight: 900;
       letter-spacing: 2px;
       text-transform: uppercase;
@@ -626,12 +675,13 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
 
     .dual-cut-line {
       text-align: center;
-      font-size: 7.5pt;
+      font-size: 6.8pt;
       color: #555555;
-      border-top: 1px dashed #666666;
-      margin: 2mm 0;
-      padding-top: 1mm;
+      border-top: 1px dashed #6b7280;
+      margin: 1mm 0;
+      padding-top: 0.5mm;
       font-weight: bold;
+      flex-shrink: 0;
     }
 
     .card-page:last-child,
@@ -721,9 +771,9 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
     .registry-table {
       width: 100%;
       border-collapse: collapse;
-      border: ${isHighContrast ? '2.5px' : '2px'} solid #000000;
+      border: ${isHighContrast ? '2px' : '1px'} solid #000000;
       text-align: center;
-      font-size: ${(7.5 * fontScaleFactor).toFixed(2)}pt;
+      font-size: ${(8.5 * fontScaleFactor).toFixed(2)}pt;
       margin-top: 6px;
     }
 
@@ -731,43 +781,63 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
       background: ${!printBackgrounds ? '#ffffff' : '#f3f4f6'} !important;
       border: ${innerBorderWidth} solid #000000;
       font-weight: 900;
-      padding: ${compactRows ? '2px' : '4px'} 2px;
+      padding: ${compactRows ? '2px' : '4px'} 3px;
       color: #000000;
     }
 
     .registry-table td {
       border: ${innerBorderWidth} solid #000000;
-      padding: ${compactRows ? '1.5px' : '3.5px'} 2px;
+      padding: ${compactRows ? '2px' : '4px'} 3px;
+    }
+
+    .registry-table.compact-rows th,
+    .registry-table.compact-rows td {
+      padding: 1.5px 2px;
     }
 
     ${tableStriped && printBackgrounds ? `
-    .registry-table tbody tr:nth-child(even) td {
-      background: #f8faf8 !important;
+    .registry-table.table-striped tbody tr:nth-child(even) td {
+      background: #f8fafc !important;
     }
     ` : ''}
 
     .registry-stamps {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
-      margin-top: 20px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-around;
+      gap: 12px;
+      margin-top: 18px;
+      padding-top: 8px;
       text-align: center;
-      font-size: ${(8 * fontScaleFactor).toFixed(2)}pt;
-      font-weight: bold;
+      font-size: ${(8.5 * fontScaleFactor).toFixed(2)}pt;
+      font-weight: 900;
     }
 
-    .stamp-circle-guide {
-      width: 46px;
-      height: 46px;
+    .stamp-reserve-oval {
+      width: 64px;
+      height: 42px;
       border-radius: 50%;
-      border: 1px dashed #6b7280;
+      border: 1px dashed #9ca3af;
       margin: 6px auto 0 auto;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 5.5pt;
-      color: #6b7280;
+      font-size: 6pt;
+      color: #9ca3af;
       font-weight: 700;
+    }
+
+    .card-stamp-circle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 36px;
+      height: 18px;
+      border: 1px dashed #9ca3af;
+      border-radius: 999px;
+      padding: 1px 6px;
+      font-size: 4.5pt;
+      color: #6b7280;
     }
 
     /* =====================================================================
@@ -796,12 +866,13 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
       align-items: center;
       gap: 6px;
-      border-bottom: 1.5px solid ${isBw ? '#000000' : '#2b3d22'};
+      border-bottom: 2px solid ${isBw ? '#000000' : '#2b3d22'};
       padding-bottom: ${isDual ? '2px' : '3px'};
-      margin-bottom: ${isDual ? '2px' : '4px'};
-      font-size: ${isDual ? '5.6pt' : isA5 ? '6.2pt' : '7.2pt'};
+      margin-bottom: ${isDual ? '3px' : '4px'};
+      font-size: ${((isDual ? 5.5 : 6.5) * fontScaleFactor).toFixed(2)}pt;
       font-weight: 700;
       color: ${isBw ? '#000000' : '#1f2937'};
+      flex-shrink: 0;
     }
     .bd-inst-side-right {
       text-align: right;
@@ -923,14 +994,14 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
       min-height: ${isDual ? '28px' : isA5 ? '50px' : '78px'};
     }
     .bd-designation-val {
-      font-size: ${isDual ? '8pt' : isA5 ? '9.5pt' : '11pt'};
+      font-size: ${((isDual ? 8 : isA5 ? 9.5 : 11) * fontScaleFactor).toFixed(2)}pt;
       font-weight: 900;
       text-transform: uppercase;
       letter-spacing: 0.3px;
       line-height: 1.35;
     }
     .bd-char-val {
-      font-size: ${isDual ? '6.5pt' : isA5 ? '7.4pt' : '8.4pt'};
+      font-size: ${((isDual ? 6.5 : isA5 ? 7.4 : 8.4) * fontScaleFactor).toFixed(2)}pt;
       font-weight: 600;
       line-height: 1.4;
     }
@@ -958,7 +1029,7 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
     .bd-split-row {
       display: grid;
       grid-template-columns: 32% 68%;
-      border: 1.5px solid #000000;
+      border: ${isHighContrast ? '2px' : '1.5px'} solid #000000;
       margin-bottom: 0;
       flex: 0.95;
       min-height: 0;
@@ -972,7 +1043,7 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
       flex: 1;
     }
     .bd-split-cell:first-child {
-      border-left: 1px solid #000000;
+      border-left: ${innerBorderWidth} solid #000000;
     }
     .bd-finance-wrap {
       flex: 0 0 auto;
@@ -1123,10 +1194,10 @@ function buildSignersList(options: InventoryCardPrintOptions): Array<{ title: st
     signers.push({ title: options.economistTitle?.trim() || 'المقتصد / مسير المصالح الاقتصادية:' });
   }
   if (options.showLabManager !== false) {
-    signers.push({ title: options.labManagerTitle?.trim() || 'مسؤول المخبر الرئيسي:' });
+    signers.push({ title: `${resolveActiveLabRank(options.labManagerTitle)}:` });
   }
   if (options.includeSupervisorStamp !== false) {
-    signers.push({ title: options.nazirTitle?.trim() || 'الناظر (التوقيع والختم):' });
+    signers.push({ title: options.nazirTitle?.trim() || 'الناظر (الختم والإمضاء):' });
   }
   if (options.showTeacher === true) {
     signers.push({ title: options.teacherTitle?.trim() || 'الأستاذ المؤطر:' });
@@ -1160,14 +1231,22 @@ function renderRegistrySummaryTable(items: InventoryItemForPrint[], options: Inv
     showSignatures = true,
     reserveStampSpace = false,
     printBackgrounds = true,
+    tableStriped = false,
+    compactRows = false,
   } = options;
-  const academicYear = options.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || '2025 / 2026';
+  const academicYear = options.academicYear || (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_academic_year') : null) || '2026/2027';
   const currentDate = showPrintDateTime
     ? new Date().toLocaleString('ar-DZ', { dateStyle: 'short', timeStyle: 'short' })
     : new Date().toLocaleDateString('ar-DZ');
   const assetOrigin = getAssetOriginPrefix();
   const logoSrc = options.logoUrl?.trim() || `${assetOrigin}/ministry-logo.png`;
   const signers = showSignatures ? buildSignersList(options) : [];
+  const formattedSchool = formatSchoolWithCommune(schoolName, commune);
+  const tableClasses = [
+    'registry-table',
+    tableStriped ? 'table-striped' : '',
+    compactRows ? 'compact-rows' : '',
+  ].filter(Boolean).join(' ');
 
   return `
     <div class="registry-sheet">
@@ -1175,89 +1254,83 @@ function renderRegistrySummaryTable(items: InventoryItemForPrint[], options: Inv
       ${includeOfficialHeader ? `
       <div class="official-header" style="${
         headerStyle === 'minimal'
-          ? 'border-bottom: 1px solid #d1d5db; padding-bottom: 4px;'
-          : headerStyle === 'modern' && printBackgrounds
-            ? 'background: #f4f6f2; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 10px;'
-            : headerStyle === 'compact'
-              ? 'border-bottom: 1px solid #000000; padding-bottom: 2px;'
-              : ''
+          ? 'border-bottom: 1px solid #9ca3af; padding-bottom: 6px; margin-bottom: 8px;'
+          : headerStyle === 'modern'
+            ? 'border-bottom: 4px double #065f46; padding-bottom: 8px; margin-bottom: 10px;'
+            : 'border-bottom: 2px solid #000000; padding-bottom: 8px; margin-bottom: 10px;'
       }">
-        <div class="header-columns">
+        <div class="header-columns" style="${
+          headerStyle === 'compact'
+            ? 'display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;'
+            : ''
+        }">
           <div class="header-right">
             ${showInstitutionDetails ? `
-              ${escapeHtml(directorate)}<br>
-              ${escapeHtml(formatSchoolWithCommune(schoolName, commune))}<br>
-              ${escapeHtml(laboratory)}
+              <div>${escapeHtml(directorate)}</div>
+              <div>${escapeHtml(formattedSchool)}</div>
+              <div style="font-size: 0.9em; color: #374151;">${escapeHtml(laboratory)}</div>
             ` : ''}
           </div>
-          <div class="header-center" style="display:flex;align-items:center;justify-content:center;gap:8px;">
-            ${showLogo ? `<img src="${escapeHtml(logoSrc)}" alt="شعار الوزارة" style="width:32px;height:32px;object-fit:contain;flex-shrink:0;" />` : ''}
-            <div>
-              ${showRepublicHeader ? `<div class="rep-title">${escapeHtml(country)}</div>` : ''}
-              ${showMinistry ? `<div class="min-title">${escapeHtml(ministry)}</div>` : ''}
-              ${showInstitutionDetails ? `<div class="year-title">السنة الدراسية: ${escapeHtml(academicYear)}</div>` : ''}
-            </div>
+          <div class="header-center" style="display:flex;flex-direction:column;align-items:center;justify-content:center;">
+            ${showLogo ? `<img src="${escapeHtml(logoSrc)}" alt="شعار الوزارة" style="height:36px;width:auto;object-fit:contain;margin-bottom:3px;" />` : ''}
+            ${showRepublicHeader ? `<div class="rep-title">${escapeHtml(country)}</div>` : ''}
+            ${showMinistry ? `<div class="min-title">${escapeHtml(ministry)}</div>` : ''}
+            <h2 style="font-size: 11.5pt; font-weight: 900; margin: 4px 0 0 0; text-decoration: underline;">سجل بطاقات الجرد العام للوسائل والتجهيزات</h2>
           </div>
           <div class="header-left">
-            سجل بطاقات الجرد العام<br>
-            ${showDate ? `تاريخ الطباعة: ${escapeHtml(currentDate)}<br>` : ''}
-            مجموع التجهيزات: ${items.length}
+            ${showDate ? `<div>السنة الدراسية: ${escapeHtml(academicYear)}</div>` : ''}
+            <div>العدد الإجمالي: ${items.length}</div>
           </div>
         </div>
       </div>
       ` : ''}
 
-      <div class="title-banner" style="margin: 8px 0 10px 0;">
-        <div class="title-pill">
-          <h1>ســجــل بـطــاقـــات الجـــرد الـعــام للـوســائـل والـتـجـهـيـزات الـتـعـلـيـمـيـة</h1>
-        </div>
-      </div>
-
-      <table class="registry-table">
+      <table class="${tableClasses}">
         <thead>
           <tr>
-            <th style="width: 4%;">الرقم</th>
-            <th style="width: 12%;">رقم التسجيل</th>
-            <th style="width: 12%;">تاريخ التكفل بالتسجيل</th>
-            <th style="width: 20%;">تعيين الشيء (العتاد)</th>
-            <th style="width: 13%;">مصدره (الممون)</th>
-            <th style="width: 10%;">قيمته (دج)</th>
-            <th style="width: 12%;">التعيين / الموقع</th>
-            <th style="width: 8%;">خروجه</th>
-            <th style="width: 9%;">ملاحظات</th>
+            <th style="width: 4%;">#</th>
+            <th style="width: 11%;">رقم الجرد</th>
+            <th style="width: 22%; text-align: right; padding-right: 6px;">تعيين الشيء ومواصفاته</th>
+            <th style="width: 11%;">الجرد التأسيسي</th>
+            <th style="width: 11%;">المراجعة العشرية</th>
+            <th style="width: 7%;">الكمية</th>
+            <th style="width: 14%;">الممون / المصدر</th>
+            <th style="width: 8%;">الحالة</th>
+            <th style="width: 12%;">ملاحظات</th>
           </tr>
         </thead>
         <tbody>
           ${items.map((it, idx) => `
             <tr>
-              <td style="font-weight: bold; text-align: center;">${idx + 1}</td>
-              <td style="font-weight: 800; text-align: center; font-family: monospace;">${escapeHtml(it.serialNumber)}</td>
-              <td style="text-align: center;">${escapeHtml(it.foundationalInventory || '—')}</td>
+              <td style="font-weight: bold;">${idx + 1}</td>
+              <td style="font-weight: 800; font-family: 'JetBrains Mono', monospace;">${escapeHtml(it.serialNumber)}</td>
               <td style="font-weight: 700; text-align: right; padding-right: 6px;">${escapeHtml(it.name)}</td>
-              <td>${escapeHtml(it.supplier || '—')}</td>
-              <td style="text-align: center; font-weight: 700;">${it.price ? `${escapeHtml(it.price)} دج` : '—'}</td>
-              <td>${escapeHtml(it.location || 'مخبر الوسائل')}</td>
-              <td style="text-align: center;">${escapeHtml(it.exitDate || '—')}</td>
-              <td style="font-size: 6.8pt; color: #374151;">${escapeHtml(it.notes || '—')}</td>
+              <td>${escapeHtml(it.foundationalInventory || '---')}</td>
+              <td>${escapeHtml(it.decennialReview || '---')}</td>
+              <td style="font-weight: bold;">${escapeHtml(it.totalQuantity)}</td>
+              <td>${escapeHtml(it.supplier || '---')}</td>
+              <td>${escapeHtml(it.status || 'جيدة')}</td>
+              <td style="color: #374151;">${escapeHtml(it.notes || '---')}</td>
             </tr>
           `).join('')}
         </tbody>
       </table>
 
       ${signers.length > 0 ? `
-      <div class="registry-stamps" style="grid-template-columns: repeat(${Math.max(1, signers.length)}, 1fr);">
+      <div class="registry-stamps">
         ${signers.map((s) => `
-          <div class="stamp-box">
-            <div>${escapeHtml(s.title)}</div>
-            ${reserveStampSpace ? `<div class="stamp-circle-guide">ختم</div>` : `<div style="height: 48px;"></div>`}
+          <div style="min-width: 85px; display: flex; flex-direction: column; align-items: center;">
+            <div style="text-decoration: underline; margin-bottom: 6px;">${escapeHtml(s.title.replace(/:$/, ''))}</div>
+            ${reserveStampSpace ? `<div class="stamp-reserve-oval">ختم رسمي</div>` : `<div style="height: 36px;"></div>`}
           </div>
         `).join('')}
       </div>
       ` : ''}
       ${(options.includePageFooter || customDisclaimer.trim()) ? `
         <div class="card-print-footer" style="margin-top: 10px;">
-          <span>${escapeHtml(schoolName)} · ${escapeHtml(academicYear)}${customDisclaimer.trim() ? ` · ${escapeHtml(customDisclaimer.trim())}` : ''}</span>
-          <span>سجل بطاقات الجرد العام${showPrintDateTime ? ` · ${escapeHtml(currentDate)}` : ''}</span>
+          <span>${escapeHtml(formattedSchool)} · ${escapeHtml(academicYear)}</span>
+          ${customDisclaimer.trim() ? `<span style="font-weight: 700; color: #1f2937;">${escapeHtml(customDisclaimer.trim())}</span>` : ''}
+          ${options.includePageFooter ? `<span>سجل بطاقات الجرد العام · ${escapeHtml(currentDate)}</span>` : ''}
         </div>
       ` : ''}
     </div>
@@ -1286,10 +1359,11 @@ function renderCardsCollection(items: InventoryItemForPrint[], options: Inventor
     ? new Date().toLocaleString('ar-DZ', { dateStyle: 'short', timeStyle: 'short' })
     : new Date().toLocaleDateString('ar-DZ');
   const trimmedDisclaimer = customDisclaimer.trim();
+  const formattedSchool = formatSchoolWithCommune(options.schoolName, options.commune);
 
   const renderPageFooter = (pageIdx: number, totalPages: number, sideLabel: string) =>
     includePageFooter || trimmedDisclaimer
-      ? `<div class="card-print-footer"><span>${escapeHtml(options.schoolName)} · ${escapeHtml(academicYear)}${trimmedDisclaimer ? ` · ${escapeHtml(trimmedDisclaimer)}` : ''}</span><span>${includePageFooter ? `${sideLabel} · صفحة ${pageIdx} من ${totalPages}${showPrintDateTime ? ` · ${escapeHtml(printDateStr)}` : ''}` : ''}</span></div>`
+      ? `<div class="card-print-footer"><span>${escapeHtml(formattedSchool)} · ${escapeHtml(academicYear)}</span>${trimmedDisclaimer ? `<span style="font-weight: 700; color: #1f2937;">${escapeHtml(trimmedDisclaimer)}</span>` : ''}${includePageFooter ? `<span>${sideLabel} · صفحة ${pageIdx} من ${totalPages} · ${escapeHtml(printDateStr)}</span>` : ''}</div>`
       : '';
 
   const renderFront = (item: InventoryItemForPrint, isDual = false) =>
@@ -1413,15 +1487,17 @@ function renderBilingualDidacticCardFront(
   isDual = false
 ): string {
   const {
+    directorate,
     schoolName,
     commune,
+    academicYear = '2026/2027',
     includeOfficialHeader = true,
     includeQrCode = true,
     includeStampBox = true,
     paperFormat,
     headerStyle = 'official',
-    country = '',
-    ministry = '',
+    country = 'الجمهورية الجزائرية الديمقراطية الشعبية',
+    ministry = 'وزارة التربية الوطنية',
     laboratory = 'مخبر العلوم الفيزيائية والعلوم الطبيعية',
     showRepublicHeader = false,
     showMinistry = false,
@@ -1437,6 +1513,11 @@ function renderBilingualDidacticCardFront(
   const isA5 = paperFormat === 'A5';
   const isBlank = !item.name?.trim() && !item.serialNumber?.trim();
   const caps = getPaperFormatCapabilities(paperFormat, 'single');
+  const safeCustomScale = Math.max(60, Math.min(140, Number(options.customScalePercent) || 100));
+  const scaleFactor =
+    (options.printFontScale === 'compact' ? 0.93 : options.printFontScale === 'large' ? 1.08 : 1) *
+    (safeCustomScale / 100);
+  const sc = (pt: number) => `${(pt * scaleFactor).toFixed(2)}pt`;
   const qrSvg = includeQrCode && !isBlank
     ? renderQrCodeSvg(buildQrPayload(item, options, 'DZ-EDU-DIDACTIC'), isDual ? 26 : caps.qrSizePx)
     : '';
@@ -1444,7 +1525,8 @@ function renderBilingualDidacticCardFront(
   const logoSrc = options.logoUrl?.trim() || `${assetOrigin}/ministry-logo.png`;
   const cellBg = !printBackgrounds ? '#ffffff' : options.colorMode === 'bw' ? '#f3f4f6' : '#eef1ec';
   const cellBorderW = highContrastBorders || cardBorderStyle === 'high_contrast' ? '1.5px' : '1px';
-  const dateBadge = showDate ? new Date().toLocaleDateString('ar-DZ') : '';
+  const formattedSchool = formatSchoolWithCommune(schoolName, commune);
+  const instBarBorderColor = options.colorMode === 'bw' ? '#000000' : '#2b3d22';
 
   const fichierValue = item.fichier?.trim() || (isBlank ? '' : getItemCategoryBilingual(item.name));
   const sectionValue = item.section?.trim() || (isBlank ? '' : 'مخبر العلوم / Labo Sciences');
@@ -1473,29 +1555,31 @@ function renderBilingualDidacticCardFront(
   return `
     <div class="bd-card">
       <div class="bd-front-top">
-        ${includeOfficialHeader ? `
-          ${(showRepublicHeader || showMinistry || showLogo) && (country || ministry || showLogo) ? `
-            <div style="display: flex; align-items: center; justify-content: center; gap: 6px; padding-bottom: 2px; margin-bottom: 2px; border-bottom: 1px dotted #9ca3af; font-size: ${isDual ? '5.4pt' : '6.2pt'}; font-weight: 800; text-align: center;">
-              ${showLogo ? `<img src="${escapeHtml(logoSrc)}" alt="شعار" style="width: ${isDual ? '16px' : '22px'}; height: ${isDual ? '16px' : '22px'}; object-fit: contain; flex-shrink: 0;" />` : ''}
-              <div>
-                ${showRepublicHeader && country ? `<div>${escapeHtml(country)}</div>` : ''}
-                ${showMinistry && ministry ? `<div style="color: ${options.colorMode === 'bw' ? '#000' : '#2b3d22'};">${escapeHtml(ministry)}</div>` : ''}
+        ${(showRepublicHeader || showMinistry || showLogo || showDate) ? `
+          <div style="border-bottom: 1px solid #000000; padding-bottom: 2px; margin-bottom: 3px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: ${sc(isDual ? 5.2 : 6)}; font-weight: 700; flex-shrink: 0;">
+            <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
+              ${showLogo ? `<img src="${escapeHtml(logoSrc)}" alt="شعار" style="height: ${isDual ? '16px' : '20px'}; width: auto; object-fit: contain; flex-shrink: 0;" />` : ''}
+              <div style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                ${showRepublicHeader && country ? `<span style="font-weight: 900; margin-inline-end: 6px;">${escapeHtml(country)}</span>` : ''}
+                ${showMinistry && ministry ? `<span style="color: #374151;">· ${escapeHtml(ministry)}</span>` : ''}
               </div>
             </div>
-          ` : ''}
-          ${(showInstitutionDetails || dateBadge) ? `
+            ${showDate ? `<span style="font-family: 'JetBrains Mono', monospace; flex-shrink: 0;">${escapeHtml(academicYear)}</span>` : ''}
+          </div>
+        ` : ''}
+
+        ${includeOfficialHeader ? `
           <div class="bd-inst-bar" style="${
             headerStyle === 'minimal'
-              ? 'border-bottom: 1px solid #d1d5db;'
-              : headerStyle === 'modern' && printBackgrounds
-                ? 'background: #f8faf8; padding: 2px 6px; border-radius: 4px;'
-                : ''
-          }">
-            <div class="bd-inst-side-right">${showInstitutionDetails ? escapeHtml(formatSchoolWithCommune(schoolName, commune)) : ''}</div>
-            <div class="bd-inst-center">${dateBadge ? escapeHtml(dateBadge) : ''}</div>
-            <div class="bd-inst-side-left">${showInstitutionDetails ? escapeHtml(laboratory) : ''}</div>
+              ? 'border-bottom: 1px solid #9ca3af;'
+              : headerStyle === 'modern'
+                ? `border-bottom: 4px double ${instBarBorderColor};`
+                : `border-bottom: 2px solid ${instBarBorderColor};`
+          }${headerStyle === 'compact' ? ' display: flex; align-items: center; justify-content: space-between;' : ''}">
+            <div class="bd-inst-side-right">${escapeHtml(showInstitutionDetails ? formattedSchool : directorate)}</div>
+            <div class="bd-inst-center">${escapeHtml(laboratory)}</div>
+            <div class="bd-inst-side-left">2.6.2</div>
           </div>
-          ` : ''}
         ` : ''}
 
         <div class="bd-doc-title-row">
@@ -1504,47 +1588,46 @@ function renderBilingualDidacticCardFront(
         </div>
 
         <!-- أ. الترويسة العلوية — En-tête supérieur (QR Code on left side in RTL) -->
-        <div style="border: 1.5px solid #000000; padding: ${isDual ? '3px 6px' : isA5 ? '5px 8px' : '7px 10px'}; margin-bottom: ${isDual ? '2px' : '4px'}; background: #ffffff; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+        <div style="border: ${cellBorderW} solid #000000; padding: ${isDual ? '3px 6px' : isA5 ? '5px 8px' : '7px 10px'}; margin-bottom: ${isDual ? '2px' : '4px'}; background: #ffffff; display: flex; align-items: center; justify-content: space-between; gap: 8px;">
           <div style="flex: 1; display: flex; flex-direction: column; gap: ${isDual ? '2px' : isA5 ? '4px' : '6px'};">
             <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 6px;">
-              <span style="font-size: ${isDual ? '5.8pt' : isA5 ? '6.8pt' : '7.8pt'}; font-weight: 800; white-space: nowrap;">الجرد التأسيسي لسنة / Inventaire Constitutif de :</span>
-              <span style="flex: 1; border-bottom: 1.2px ${lineStyleCss} #374151; min-height: 16px; padding: 0 4px; font-weight: 900; font-family: 'JetBrains Mono', monospace; text-align: center;">${escapeHtml(item.foundationalInventory || '')}</span>
+              <span style="font-size: ${sc(isDual ? 5.8 : isA5 ? 6.8 : 7.8)}; font-weight: 800; white-space: nowrap;">الجرد التأسيسي لسنة / Inventaire Constitutif de :</span>
+              <span style="flex: 1; border-bottom: 1.2px ${lineStyleCss} #374151; min-height: 16px; padding: 0 4px; font-weight: 900; font-family: 'JetBrains Mono', monospace; font-size: ${sc(isDual ? 5.8 : isA5 ? 6.8 : 7.8)}; text-align: center;">${escapeHtml(item.foundationalInventory || '')}</span>
             </div>
             <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 6px;">
-              <span style="font-size: ${isDual ? '5.8pt' : isA5 ? '6.8pt' : '7.8pt'}; font-weight: 800; white-space: nowrap;">المراجعة العشرية لسنة / Réception Décennale :</span>
-              <span style="flex: 1; border-bottom: 1.2px ${lineStyleCss} #374151; min-height: 16px; padding: 0 4px; font-weight: 900; font-family: 'JetBrains Mono', monospace; text-align: center;">${escapeHtml(item.decennialReview || '')}</span>
+              <span style="font-size: ${sc(isDual ? 5.8 : isA5 ? 6.8 : 7.8)}; font-weight: 800; white-space: nowrap;">المراجعة العشرية لسنة / Réception Décennale :</span>
+              <span style="flex: 1; border-bottom: 1.2px ${lineStyleCss} #374151; min-height: 16px; padding: 0 4px; font-weight: 900; font-family: 'JetBrains Mono', monospace; font-size: ${sc(isDual ? 5.8 : isA5 ? 6.8 : 7.8)}; text-align: center;">${escapeHtml(item.decennialReview || '')}</span>
             </div>
           </div>
           ${qrSvg ? `
             <div style="padding-right: 8px; border-right: 1.5px solid #000000; display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; text-align: center;">
               ${qrSvg}
-              <div style="font-size: 4.8pt; font-weight: 800; margin-top: 1px; font-family: 'JetBrains Mono', monospace;">QR</div>
+              <div style="font-size: ${sc(4.8)}; font-weight: 800; margin-top: 1px; font-family: 'JetBrains Mono', monospace;">QR</div>
             </div>
           ` : ''}
         </div>
 
         <!-- ب. شريط الترقيم والختم — Identification et Cachet -->
-        <table class="bd-tbl" style="width: 100%; border-collapse: collapse; border: 1.5px solid #000000; margin-bottom: ${isDual ? '2px' : '4px'}; text-align: center; table-layout: fixed;">
+        <table class="bd-tbl" style="width: 100%; border-collapse: collapse; border: ${cellBorderW} solid #000000; margin-bottom: ${isDual ? '2px' : '4px'}; text-align: center; table-layout: fixed;">
           <thead>
             <tr>
-              <th style="border: ${cellBorderW} solid #000000; background: ${cellBg}; padding: ${isDual ? '2px 2px' : '3px 4px'}; font-size: ${isDual ? '5.6pt' : isA5 ? '6.2pt' : '7.2pt'}; font-weight: 800; width: 22%;">الفهرس<span class="fr">Fichier</span></th>
-              <th style="border: ${cellBorderW} solid #000000; background: ${cellBg}; padding: ${isDual ? '2px 2px' : '3px 4px'}; font-size: ${isDual ? '5.6pt' : isA5 ? '6.2pt' : '7.2pt'}; font-weight: 800; width: 24%;">الفرع<span class="fr">Section</span></th>
-              <th style="border: ${cellBorderW} solid #000000; background: ${cellBg}; padding: ${isDual ? '2px 2px' : '3px 4px'}; font-size: ${isDual ? '5.6pt' : isA5 ? '6.2pt' : '7.2pt'}; font-weight: 800; width: 26%;">رقم الجرد<span class="fr">N° d'inventaire</span></th>
-              <th style="border: ${cellBorderW} solid #000000; background: ${cellBg}; padding: ${isDual ? '2px 2px' : '3px 4px'}; font-size: ${isDual ? '5.6pt' : isA5 ? '6.2pt' : '7.2pt'}; font-weight: 800; width: 28%;">ختم المؤسسة<span class="fr">Cachet de l'établissement</span></th>
+              <th style="border: ${cellBorderW} solid #000000; background: ${cellBg}; padding: ${isDual ? '2px 2px' : '3px 4px'}; font-size: ${sc(isDual ? 5.6 : isA5 ? 6.2 : 7.2)}; font-weight: 800; width: ${includeStampBox ? '22%' : '30%'};">الفهرس<span class="fr">Fichier</span></th>
+              <th style="border: ${cellBorderW} solid #000000; background: ${cellBg}; padding: ${isDual ? '2px 2px' : '3px 4px'}; font-size: ${sc(isDual ? 5.6 : isA5 ? 6.2 : 7.2)}; font-weight: 800; width: ${includeStampBox ? '24%' : '35%'};">الفرع<span class="fr">Section</span></th>
+              <th style="border: ${cellBorderW} solid #000000; background: ${cellBg}; padding: ${isDual ? '2px 2px' : '3px 4px'}; font-size: ${sc(isDual ? 5.6 : isA5 ? 6.2 : 7.2)}; font-weight: 800; width: ${includeStampBox ? '26%' : '35%'};">رقم الجرد<span class="fr">N° d'inventaire</span></th>
+              ${includeStampBox ? `<th style="border: ${cellBorderW} solid #000000; background: ${cellBg}; padding: ${isDual ? '2px 2px' : '3px 4px'}; font-size: ${sc(isDual ? 5.6 : isA5 ? 6.2 : 7.2)}; font-weight: 800; width: 28%;">ختم المؤسسة<span class="fr">Cachet de l'établissement</span></th>` : ''}
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td style="border: ${cellBorderW} solid #000000; padding: 3px; font-weight: 900; font-size: ${isDual ? '6pt' : isA5 ? '7pt' : '8pt'}; height: ${isDual ? '24px' : isA5 ? '38px' : '52px'}; vertical-align: middle;">${escapeHtml(fichierValue) || '<span style="color:#9ca3af;">............</span>'}</td>
-              <td style="border: ${cellBorderW} solid #000000; padding: 3px; font-weight: 900; font-size: ${isDual ? '6pt' : isA5 ? '7pt' : '8pt'}; height: ${isDual ? '24px' : isA5 ? '38px' : '52px'}; vertical-align: middle;">${escapeHtml(sectionValue) || '<span style="color:#9ca3af;">............</span>'}</td>
-              <td style="border: ${cellBorderW} solid #000000; padding: 3px; font-weight: 900; font-family: 'JetBrains Mono', monospace; font-size: ${isDual ? '7pt' : isA5 ? '8pt' : '9.5pt'}; height: ${isDual ? '24px' : isA5 ? '38px' : '52px'}; vertical-align: middle;">${escapeHtml(serialValue) || '<span style="color:#9ca3af;">............</span>'}</td>
+              <td style="border: ${cellBorderW} solid #000000; padding: 3px; font-weight: 900; font-size: ${sc(isDual ? 6 : isA5 ? 7 : 8)}; height: ${isDual ? '24px' : isA5 ? '38px' : '52px'}; vertical-align: middle;">${escapeHtml(fichierValue) || '<span style="color:#9ca3af;">............</span>'}</td>
+              <td style="border: ${cellBorderW} solid #000000; padding: 3px; font-weight: 900; font-size: ${sc(isDual ? 6 : isA5 ? 7 : 8)}; height: ${isDual ? '24px' : isA5 ? '38px' : '52px'}; vertical-align: middle;">${escapeHtml(sectionValue) || '<span style="color:#9ca3af;">............</span>'}</td>
+              <td style="border: ${cellBorderW} solid #000000; padding: 3px; font-weight: 900; font-family: 'JetBrains Mono', monospace; font-size: ${sc(isDual ? 7 : isA5 ? 8 : 9.5)}; height: ${isDual ? '24px' : isA5 ? '38px' : '52px'}; vertical-align: middle;">${escapeHtml(serialValue) || '<span style="color:#9ca3af;">............</span>'}</td>
+              ${includeStampBox ? `
               <td style="border: ${cellBorderW} solid #000000; padding: 2px; font-weight: 900; height: ${isDual ? '24px' : isA5 ? '38px' : '52px'}; vertical-align: middle; text-align: center;">
-                ${includeStampBox
-                  ? reserveStampSpace
-                    ? '<div style="width:28px;height:28px;border:1px dashed #6b7280;border-radius:50%;margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:4.5pt;color:#555;">الختم</div>'
-                    : '<span style="font-size: 5.5pt; color: #555;">الختم الرسمي / Cachet</span>'
-                  : '&nbsp;'}
-              </td>
+                ${reserveStampSpace
+                  ? `<div style="width:28px;height:28px;border:1px dashed #6b7280;border-radius:50%;margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:${sc(4.5)};color:#555;">الختم</div>`
+                  : `<span style="font-size: ${sc(5.5)}; color: #555;">الختم الرسمي / Cachet</span>`}
+              </td>` : ''}
             </tr>
           </tbody>
         </table>
@@ -1636,6 +1719,11 @@ function renderBilingualDidacticCardBack(
   const { paperFormat, versoRowDensity = 'standard', includeCardSignatures = false, showSignatures = true, reserveStampSpace = false } = options;
   const isBlank = !item.name?.trim() && !item.serialNumber?.trim();
   const caps = getPaperFormatCapabilities(paperFormat, 'single');
+  const safeCustomScale = Math.max(60, Math.min(140, Number(options.customScalePercent) || 100));
+  const scaleFactor =
+    (options.printFontScale === 'compact' ? 0.93 : options.printFontScale === 'large' ? 1.08 : 1) *
+    (safeCustomScale / 100);
+  const sc = (pt: number) => `${(pt * scaleFactor).toFixed(2)}pt`;
   const densityCounts = caps.versoRows[versoRowDensity];
   const priseEnChargeRows = densityCounts.priseEnCharge;
   const affectationRows = densityCounts.affectation;
@@ -1732,12 +1820,12 @@ function renderBilingualDidacticCardBack(
         </div>
 
         ${cardSigners.length > 0 ? `
-          <div style="display: grid; grid-template-columns: repeat(${Math.max(1, cardSigners.length)}, 1fr); gap: 6px; border: 1px solid #000000; padding: ${isDual ? '2px 4px' : '4px 6px'}; font-size: ${isDual ? '5pt' : '6pt'}; font-weight: 800; text-align: center; flex-shrink: 0;">
+          <div style="display: grid; grid-template-columns: repeat(${Math.max(1, cardSigners.length)}, 1fr); gap: 6px; border: 1px solid #000000; padding: ${isDual ? '2px 4px' : '4px 6px'}; font-size: ${sc(isDual ? 5 : 6)}; font-weight: 800; text-align: center; flex-shrink: 0;">
             ${cardSigners.map((s) => `
               <div>
-                <div>${escapeHtml(s.title.replace(/:$/, ''))}</div>
-                <div style="height: ${isDual ? '14px' : '22px'}; display:flex; align-items:center; justify-content:center;">
-                  ${reserveStampSpace ? '<span style="font-size:4.5pt;color:#6b7280;border:1px dashed #9ca3af;border-radius:999px;padding:1px 6px;">الختم</span>' : ''}
+                <div style="text-decoration: underline;">${escapeHtml(s.title.replace(/:$/, ''))}</div>
+                <div style="height: ${isDual ? '16px' : '22px'}; display:flex; align-items:center; justify-content:center;">
+                  ${reserveStampSpace ? '<span class="card-stamp-circle">الختم</span>' : ''}
                 </div>
               </div>
             `).join('')}
@@ -1771,6 +1859,16 @@ export async function printInventoryCards(options: InventoryCardPrintOptions): P
 export async function openInventoryCardsInNewTab(
   options: InventoryCardPrintOptions & { autoPrint?: boolean }
 ): Promise<void> {
+  // Open target tab synchronously while user gesture is still active
+  let preOpenedTab: Window | null = null;
+  if (typeof window !== 'undefined') {
+    try {
+      preOpenedTab = window.open('', '_blank');
+    } catch {
+      preOpenedTab = null;
+    }
+  }
+
   const html = generateInventoryCardsHtml({
     ...options,
     standaloneToolbar: options.standaloneToolbar ?? true,
@@ -1784,6 +1882,7 @@ export async function openInventoryCardsInNewTab(
   const { PrintService } = await import('./printService');
   await PrintService.printInNewTab(html, {
     title,
+    existingWindow: preOpenedTab,
     autoPrint: options.autoPrint ?? true,
   });
 }

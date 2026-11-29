@@ -6,6 +6,8 @@ import {
   ResolvedGlasswareCardEntry,
 } from './glasswareStockCardRenderer';
 import { DEFAULT_PRINT_SETTINGS } from '../types/printSettings';
+import { getCurrentFiscalYear } from '../lib/utils';
+import type { GlasswareItem } from '../lib/api/glassware';
 
 const SAMPLE_ENTRY: ResolvedGlasswareCardEntry = {
   item: {
@@ -81,7 +83,7 @@ test('renderGlasswareStockCardsHtml toggles catalog image, logo, QR code, header
   assert.ok(withImageHtml.includes('--primary: #2b3d22;'));
   assert.equal(withImageHtml.includes('السنة الدراسية:'), false);
   assert.equal(withImageHtml.includes('ph-l-year'), false);
-  assert.ok(withImageHtml.includes(`<tr><td>${SCHOOL_INFO.academicYear}</td>`));
+  assert.ok(withImageHtml.includes(`<tr><td>${getCurrentFiscalYear()}</td>`));
   assert.ok(withImageHtml.includes('grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);'));
   assert.ok(withImageHtml.includes('align-items: center;'));
   assert.ok(withImageHtml.includes('justify-content: center; justify-self: center;'));
