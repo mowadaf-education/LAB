@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Beaker,
   Plus,
@@ -28,6 +28,7 @@ import {
   ArrowRightLeft,
   LayoutGrid,
   List,
+  Wand2,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { Link } from 'react-router-dom';
@@ -38,8 +39,9 @@ import { usePdfPreview } from '../context/PdfPreviewContext';
 import { useSqlCollection } from '../hooks/useSqlCollection';
 import { PDFService } from '../services/pdfService';
 import { ROUTES } from '../config/routes';
-import { cn, formatSchoolWithCommune } from '../lib/utils';
+import { cn, formatSchoolWithCommune, getCurrentAcademicYear } from '../lib/utils';
 import { Equipment } from '../types/equipment';
+import GlasswareSmartAIModal from '../components/GlasswareSmartAIModal';
 import {
   GlasswareItem,
   GlasswareStatus,
@@ -50,20 +52,31 @@ import {
   deleteGlasswareBulk,
 } from '../lib/api/glassware';
 import {
+  getCustomGlasswareModels,
+  saveCustomGlasswareModel,
+  saveCustomGlasswareModelsBulk,
+  deleteCustomGlasswareModel,
+} from '../lib/api/glasswareModels';
+import {
   GLASSWARE_CATALOG,
   GLASSWARE_CATEGORIES,
-  GLASSWARE_QUICK_FILL_LIST,
   GlasswareCategoryId,
   GlasswareCatalogTemplate,
   GlasswareQuickFillModel,
+  buildQuickFillList,
   findGlasswareCatalogMatch,
   resolveGlasswareImage,
+  resolveImageForGlasswareKey,
 } from '../data/glasswareCatalog';
+import {
+  findMissingStockTemplates,
+  mergeGlasswareCatalog,
+  normalizeGlasswareKey,
+} from '../utils/glasswareModelsUtils';
 import {
   createGlasswarePrintPreviewData,
   resolveGlasswareCardSchoolInfo,
 } from '../services/glasswareStockCardPrintService';
-import { getCurrentAcademicYear } from '../lib/utils';
 
 type ActiveTab = 'stock' | 'catalog';
 
@@ -140,6 +153,9 @@ export default function GlasswareStore() {
     item?: GlasswareItem;
   } | null>(null);
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  const [isSmartAIModalOpen, setIsSmartAIModalOpen] = useState(false);
+  const [smartAIInitialQuery, setSmartAIInitialQuery] = useState('');
+  const [customModels, setCustomModels] = useState<GlasswareCatalogTemplate[]>([]);
   const [editingItem, setEditingItem] = useState<GlasswareItem | null>(null);
   const [quickTemplateSearch, setQuickTemplateSearch] = useState('');
   const [selectedQuickTemplateId, setSelectedQuickTemplateId] = useState('');
@@ -149,6 +165,7 @@ export default function GlasswareStore() {
   const [isBusy, setIsBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const lastClickedIndexRef = useRef<number | null>(null);
+  const syncedAutoModelIdsRef = useRef<Set<string>>(new Set());
 
   const [formState, setFormState] = useState<{
     nameAr: string;
@@ -177,6 +194,69 @@ export default function GlasswareStore() {
     }, 4000);
   };
 
+  useEffect(() => {
+    let cancelled = false;
+    getCustomGlasswareModels()
+      .then(models => {
+        if (!cancelled && Array.isArray(models)) {
+          setCustomModels(models);
+        }
+      })
+      .catch(err => console.warn('Failed to load custom glassware models:', err));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Glassware items currently stored inside Equipment table (type === 'glassware')
+  const glasswareInEquipment = useMemo(
+    () => (equipmentList || []).filter(e => e.type === 'glassware'),
+    [equipmentList]
+  );
+
+  // Unified Illustrated Models List: Custom/AI + Base Catalog + Auto-detected missing models
+  const fullCatalog = useMemo(
+    () =>
+      mergeGlasswareCatalog(
+        GLASSWARE_CATALOG,
+        customModels,
+        items,
+        glasswareInEquipment,
+        resolveImageForGlasswareKey
+      ),
+    [customModels, items, glasswareInEquipment]
+  );
+
+  const quickFillList = useMemo(() => buildQuickFillList(fullCatalog), [fullCatalog]);
+
+  const autoDetectedModels = useMemo(
+    () => fullCatalog.filter(m => m.isAutoDetected),
+    [fullCatalog]
+  );
+
+  // Automatically persist any newly auto-detected missing models into the saved models list
+  useEffect(() => {
+    if (loading || autoDetectedModels.length === 0) return;
+    const savedIds = new Set(customModels.map(m => m.id));
+    const unsavedAuto = autoDetectedModels.filter(
+      m => !savedIds.has(m.id) && !syncedAutoModelIdsRef.current.has(m.id)
+    );
+    if (unsavedAuto.length === 0) return;
+
+    unsavedAuto.forEach(m => syncedAutoModelIdsRef.current.add(m.id));
+    saveCustomGlasswareModelsBulk(unsavedAuto)
+      .then(saved => {
+        if (saved.length > 0) {
+          setCustomModels(prev => {
+            const map = new Map(prev.map(m => [m.id, m]));
+            saved.forEach(m => map.set(m.id, m));
+            return Array.from(map.values());
+          });
+        }
+      })
+      .catch(err => console.warn('Auto-sync missing glassware models warning:', err));
+  }, [loading, autoDetectedModels, customModels]);
+
   // Filtered stock items
   const filteredItems = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -195,17 +275,17 @@ export default function GlasswareStore() {
 
   // Category counts for catalog tabs
   const catalogCategoryCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: GLASSWARE_CATALOG.length };
-    for (const tpl of GLASSWARE_CATALOG) {
+    const counts: Record<string, number> = { all: fullCatalog.length };
+    for (const tpl of fullCatalog) {
       counts[tpl.category] = (counts[tpl.category] || 0) + 1;
     }
     return counts;
-  }, []);
+  }, [fullCatalog]);
 
   // Filtered catalog items
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
-    return GLASSWARE_CATALOG.filter(tpl => {
+    return fullCatalog.filter(tpl => {
       const matchesCategory = catalogCategory === 'all' || tpl.category === catalogCategory;
       const matchesQuery =
         !q ||
@@ -218,7 +298,7 @@ export default function GlasswareStore() {
         tpl.keywords.some(k => k.toLowerCase().includes(q));
       return matchesCategory && matchesQuery;
     });
-  }, [catalogCategory, catalogSearch]);
+  }, [fullCatalog, catalogCategory, catalogSearch]);
 
   // KPI metrics
   const totalTypes = items.length;
@@ -238,12 +318,6 @@ export default function GlasswareStore() {
     [items]
   );
 
-  // Glassware items currently stored inside Equipment table (type === 'glassware')
-  const glasswareInEquipment = useMemo(
-    () => (equipmentList || []).filter(e => e.type === 'glassware'),
-    [equipmentList]
-  );
-
   const uniqueTypes = useMemo(
     () => Array.from(new Set(items.map(i => i.type).filter(Boolean))),
     [items]
@@ -252,7 +326,7 @@ export default function GlasswareStore() {
   const groupedQuickFillModels = useMemo(() => {
     const q = quickTemplateSearch.trim().toLowerCase();
     const filtered = q
-      ? GLASSWARE_QUICK_FILL_LIST.filter(
+      ? quickFillList.filter(
           m =>
             m.nameAr.toLowerCase().includes(q) ||
             m.designationFr.toLowerCase().includes(q) ||
@@ -260,7 +334,7 @@ export default function GlasswareStore() {
             m.capacity.toLowerCase().includes(q) ||
             m.categoryAr.toLowerCase().includes(q)
         )
-      : GLASSWARE_QUICK_FILL_LIST;
+      : quickFillList;
 
     const groups = new Map<string, GlasswareQuickFillModel[]>();
     for (const model of filtered) {
@@ -269,11 +343,11 @@ export default function GlasswareStore() {
       groups.set(model.categoryAr, list);
     }
     return Array.from(groups.entries());
-  }, [quickTemplateSearch]);
+  }, [quickFillList, quickTemplateSearch]);
 
   const selectedQuickModel = useMemo(
-    () => GLASSWARE_QUICK_FILL_LIST.find(m => m.id === selectedQuickTemplateId),
-    [selectedQuickTemplateId]
+    () => quickFillList.find(m => m.id === selectedQuickTemplateId),
+    [quickFillList, selectedQuickTemplateId]
   );
 
   const modalPreviewImage = useMemo(
@@ -282,10 +356,25 @@ export default function GlasswareStore() {
         formState.nameAr,
         formState.designationFr,
         formState.type,
-        selectedQuickTemplateId || undefined
+        selectedQuickTemplateId || undefined,
+        fullCatalog
       ),
-    [formState.nameAr, formState.designationFr, formState.type, selectedQuickTemplateId]
+    [formState.nameAr, formState.designationFr, formState.type, selectedQuickTemplateId, fullCatalog]
   );
+
+  const customTemplateMap = useMemo(() => {
+    const map: Record<string, GlasswareCatalogTemplate> = {};
+    for (const item of items) {
+      if (!item.id) continue;
+      map[item.id] = findGlasswareCatalogMatch(
+        item.nameAr,
+        item.designationFr,
+        item.type,
+        fullCatalog
+      );
+    }
+    return map;
+  }, [items, fullCatalog]);
 
   const openAddModal = () => {
     setEditingItem(null);
@@ -349,7 +438,7 @@ export default function GlasswareStore() {
   const handleApplyTemplateToForm = (modelId: string) => {
     setSelectedQuickTemplateId(modelId);
     if (!modelId) return;
-    const quickModel = GLASSWARE_QUICK_FILL_LIST.find(m => m.id === modelId);
+    const quickModel = quickFillList.find(m => m.id === modelId);
     if (quickModel) {
       setFormState(prev => ({
         ...prev,
@@ -364,7 +453,7 @@ export default function GlasswareStore() {
       return;
     }
 
-    const tpl = GLASSWARE_CATALOG.find(t => t.id === modelId);
+    const tpl = fullCatalog.find(t => t.id === modelId);
     if (!tpl) return;
     setFormState(prev => ({
       ...prev,
@@ -378,10 +467,63 @@ export default function GlasswareStore() {
     }));
   };
 
+  const handleOpenSmartAI = (prefill = '') => {
+    setSmartAIInitialQuery(prefill);
+    setIsSmartAIModalOpen(true);
+  };
+
+  const handleConfirmSmartAI = async (result: {
+    template: GlasswareCatalogTemplate;
+    addToCatalog: boolean;
+    addToStock: boolean;
+    stockItem: Partial<GlasswareItem>;
+  }) => {
+    setIsBusy(true);
+    try {
+      if (result.addToCatalog) {
+        const saved = await saveCustomGlasswareModel({
+          ...result.template,
+          isCustom: true,
+          isAutoDetected: false,
+        });
+        setCustomModels(prev => [saved, ...prev.filter(m => m.id !== saved.id)]);
+      }
+
+      if (result.addToStock) {
+        await createGlassware(result.stockItem);
+        await invalidate();
+      }
+
+      const actions: string[] = [];
+      if (result.addToCatalog) actions.push('قائمة النماذج المصورة');
+      if (result.addToStock) actions.push('مخزن الزجاجيات وبطاقات المخزون');
+      showToast('success', `تمت إضافة "${result.template.nameAr}" إلى ${actions.join(' و')}.`);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleDeleteCustomModel = async (tpl: GlasswareCatalogTemplate) => {
+    setIsBusy(true);
+    try {
+      await deleteCustomGlasswareModel(tpl.id);
+      setCustomModels(prev => prev.filter(m => m.id !== tpl.id));
+      showToast('success', `تم حذف النموذج "${tpl.nameAr}" من قائمة النماذج المخصصة.`);
+    } catch {
+      showToast('error', 'تعذر حذف النموذج.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
   const handleAddCatalogTemplateToStock = async (tpl: GlasswareCatalogTemplate) => {
     const chosenCap = selectedCapacities[tpl.id] || tpl.defaultCapacity;
-    const fullNameAr = chosenCap ? `${tpl.nameAr} ${chosenCap}` : tpl.nameAr;
-    const fullNameFr = chosenCap ? `${tpl.designationFr} (${chosenCap})` : tpl.designationFr;
+    const fullNameAr = chosenCap && chosenCap !== 'قياسي' && !tpl.nameAr.includes(chosenCap)
+      ? `${tpl.nameAr} ${chosenCap}`
+      : tpl.nameAr;
+    const fullNameFr = chosenCap && chosenCap !== 'قياسي' && !tpl.designationFr.includes(chosenCap)
+      ? `${tpl.designationFr} (${chosenCap})`
+      : tpl.designationFr;
 
     setIsBusy(true);
     try {
@@ -408,12 +550,16 @@ export default function GlasswareStore() {
   const handleSeedCatalog = async () => {
     setIsBusy(true);
     try {
-      const existingNames = new Set(items.map(i => i.nameAr.trim().toLowerCase()));
-      const toAdd = GLASSWARE_CATALOG.filter(
-        tpl => !existingNames.has(`${tpl.nameAr} ${tpl.defaultCapacity}`.trim().toLowerCase())
-      ).map(tpl => ({
-        nameAr: `${tpl.nameAr} ${tpl.defaultCapacity}`,
-        designationFr: `${tpl.designationFr} (${tpl.defaultCapacity})`,
+      const missingTemplates = findMissingStockTemplates(fullCatalog, items);
+      const toAdd = missingTemplates.map(tpl => ({
+        nameAr:
+          tpl.defaultCapacity && tpl.defaultCapacity !== 'قياسي' && !tpl.nameAr.includes(tpl.defaultCapacity)
+            ? `${tpl.nameAr} ${tpl.defaultCapacity}`
+            : tpl.nameAr,
+        designationFr:
+          tpl.defaultCapacity && tpl.defaultCapacity !== 'قياسي' && !tpl.designationFr.includes(tpl.defaultCapacity)
+            ? `${tpl.designationFr} (${tpl.defaultCapacity})`
+            : tpl.designationFr,
         type: tpl.type,
         unit: tpl.defaultUnit,
         quantity: tpl.suggestedQuantity,
@@ -430,7 +576,7 @@ export default function GlasswareStore() {
 
       await createGlasswareBulk(toAdd);
       invalidate();
-      showToast('success', `تمت إضافة ${toAdd.length} نموذجاً قياسياً إلى مخزن الزجاجيات.`);
+      showToast('success', `تمت إضافة ${toAdd.length} نموذجاً ناقصاً إلى مخزن الزجاجيات.`);
     } catch (err) {
       console.error(err);
       showToast('error', 'حدث خطأ أثناء إضافة النماذج القياسية.');
@@ -460,7 +606,12 @@ export default function GlasswareStore() {
       }
 
       const payload: Partial<GlasswareItem>[] = candidates.map(eq => {
-        const matched = findGlasswareCatalogMatch(eq.smartNameAr || eq.name, eq.name);
+        const matched = findGlasswareCatalogMatch(
+          eq.smartNameAr || eq.name,
+          eq.name,
+          undefined,
+          fullCatalog
+        );
         const mappedStatus: GlasswareStatus =
           eq.status === 'broken' || eq.status === 'written_off'
             ? 'مكسورة'
@@ -634,6 +785,7 @@ export default function GlasswareStore() {
         items: targetItems,
         schoolInfo: cardSchoolInfo,
         title: title || `بطاقات مخزون الزجاجيات (${targetItems.length} صنف)`,
+        customTemplateMap,
       })
     );
   };
@@ -775,7 +927,12 @@ export default function GlasswareStore() {
             const designationFr =
               r['Désignation (FR)'] || r['التسمية بالفرنسية'] || r['designationFr'] || '';
             if (!nameAr && !designationFr) return null;
-            const matched = findGlasswareCatalogMatch(String(nameAr), String(designationFr));
+            const matched = findGlasswareCatalogMatch(
+              String(nameAr),
+              String(designationFr),
+              undefined,
+              fullCatalog
+            );
             return {
               nameAr: String(nameAr || matched.nameAr),
               designationFr: String(designationFr || matched.designationFr),
@@ -859,6 +1016,14 @@ export default function GlasswareStore() {
           >
             <Printer size={17} />
             <span>طباعة بطاقات المخزون ({filteredItems.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleOpenSmartAI('')}
+            className="bg-gradient-to-l from-primary to-primary/85 hover:opacity-95 text-on-primary px-5 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 shadow-sm transition-all"
+          >
+            <Wand2 size={17} />
+            <span>إضافة ذكية بالـ AI</span>
           </button>
           <button
             onClick={openAddModal}
@@ -977,7 +1142,7 @@ export default function GlasswareStore() {
             )}
           >
             <Sparkles size={16} />
-            <span>النماذج الاحترافية المصورة ({GLASSWARE_CATALOG.length})</span>
+            <span>النماذج الاحترافية المصورة ({fullCatalog.length})</span>
           </button>
         </div>
 
@@ -1239,12 +1404,15 @@ export default function GlasswareStore() {
                     const matched = findGlasswareCatalogMatch(
                       item.nameAr,
                       item.designationFr,
-                      item.type
+                      item.type,
+                      fullCatalog
                     );
                     const itemImage = resolveGlasswareImage(
                       item.nameAr,
                       item.designationFr,
-                      item.type
+                      item.type,
+                      undefined,
+                      fullCatalog
                     );
                     const isSelected = activeSelectedIds.includes(item.id);
                     return (
@@ -1499,18 +1667,31 @@ export default function GlasswareStore() {
 
             <div className="pt-2.5 border-t border-outline/10 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-secondary/75">
               <span className="tabular-nums">
-                عرض {filteredCatalog.length} من أصل {GLASSWARE_CATALOG.length} نموذجاً مخبرياً معتمداً ·{' '}
-                {GLASSWARE_QUICK_FILL_LIST.length} قياساً وسعةً متوفرة
+                عرض {filteredCatalog.length} من أصل {fullCatalog.length} نموذجاً مخبرياً معتمداً ·{' '}
+                {quickFillList.length} قياساً وسعةً متوفرة
+                {autoDetectedModels.length > 0 && (
+                  <> · {autoDetectedModels.length} نموذج مضاف آلياً من المخزن</>
+                )}
               </span>
-              <button
-                type="button"
-                onClick={handleSeedCatalog}
-                disabled={isBusy}
-                className="px-3.5 py-1.5 rounded-lg border border-primary/20 bg-primary/10 text-primary hover:bg-primary hover:text-on-primary text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
-              >
-                <Sparkles size={13} />
-                <span>إضافة جميع النماذج الناقصة للمخزن</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenSmartAI('')}
+                  className="px-3.5 py-1.5 rounded-lg bg-primary text-on-primary hover:bg-primary/90 text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Wand2 size={13} />
+                  <span>إضافة صنف بالـ AI (صورة أو تسمية)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSeedCatalog}
+                  disabled={isBusy}
+                  className="px-3.5 py-1.5 rounded-lg border border-primary/20 bg-primary/10 text-primary hover:bg-primary hover:text-on-primary text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                >
+                  <Sparkles size={13} />
+                  <span>إضافة جميع النماذج الناقصة للمخزن</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1520,25 +1701,42 @@ export default function GlasswareStore() {
               <p className="text-sm font-bold text-primary">
                 لا توجد نماذج مطابقة لعبارة البحث الحالية
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setCatalogCategory('all');
-                  setCatalogSearch('');
-                }}
-                className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold"
-              >
-                عرض جميع النماذج ({GLASSWARE_CATALOG.length})
-              </button>
+              <div className="flex flex-wrap justify-center gap-2">
+                {catalogSearch.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenSmartAI(catalogSearch.trim())}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <Wand2 size={14} />
+                    <span>إضافة "{catalogSearch.trim()}" بالذكاء الاصطناعي</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatalogCategory('all');
+                    setCatalogSearch('');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold"
+                >
+                  عرض جميع النماذج ({fullCatalog.length})
+                </button>
+              </div>
             </div>
           ) : catalogViewMode === 'grid' ? (
             /* Catalog Cards Grid */
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {filteredCatalog.map(tpl => {
                 const chosenCapacity = selectedCapacities[tpl.id] || tpl.defaultCapacity;
-                const alreadyCount = items.filter(i =>
-                  (i.nameAr || '').includes(tpl.nameAr)
+                const tplNorm = normalizeGlasswareKey(tpl.nameAr);
+                const alreadyCount = items.filter(
+                  i =>
+                    (i.nameAr || '').includes(tpl.nameAr) ||
+                    (tplNorm && normalizeGlasswareKey(i.nameAr) === tplNorm)
                 ).length;
+                const isBuiltInBase = GLASSWARE_CATALOG.some(b => b.id === tpl.id);
+                const isCustomSaved = Boolean(tpl.isCustom) && !isBuiltInBase;
 
                 return (
                   <article
@@ -1547,7 +1745,7 @@ export default function GlasswareStore() {
                   >
                     <div>
                       {/* 4:3 Studio Photo */}
-                      <div className="relative aspect-[4/3] bg-slate-100 dark:bg-slate-900 overflow-hidden border-b border-outline/10">
+                      <div className="relative aspect-[4/3] bg-[#dfe3e8] dark:bg-slate-900 overflow-hidden border-b border-outline/10">
                         <GlasswareThumb
                           src={tpl.image}
                           alt={tpl.nameAr}
@@ -1559,7 +1757,11 @@ export default function GlasswareStore() {
                       <div className="p-5 space-y-3">
                         <div className="space-y-1">
                           <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-secondary/75">
-                            <span className="truncate">{tpl.categoryAr}</span>
+                            <span className="truncate">
+                              {tpl.categoryAr}
+                              {tpl.isAutoDetected && ' · مضاف آلياً'}
+                              {!tpl.isAutoDetected && isCustomSaved && ' · مضاف بالـ AI'}
+                            </span>
                             {alreadyCount > 0 && (
                               <span className="text-emerald-700 dark:text-emerald-300 flex items-center gap-1 whitespace-nowrap shrink-0 tabular-nums">
                                 <Check size={12} />
@@ -1612,14 +1814,39 @@ export default function GlasswareStore() {
 
                     {/* Card Footer */}
                     <div className="px-5 py-3.5 bg-surface-container-low/40 border-t border-outline/10 flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewTemplate({ template: tpl })}
-                        className="px-3.5 py-2 rounded-xl border border-outline/15 bg-surface text-primary hover:bg-surface-container-low text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <Eye size={14} />
-                        <span>المواصفات الكاملة</span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewTemplate({ template: tpl })}
+                          className="px-3 py-2 rounded-xl border border-outline/15 bg-surface text-primary hover:bg-surface-container-low text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <Eye size={14} />
+                          <span>المواصفات</span>
+                        </button>
+                        {tpl.isAutoDetected && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenSmartAI(tpl.nameAr)}
+                            title="استكمال المواصفات والصورة بالذكاء الاصطناعي"
+                            className="px-2.5 py-2 rounded-xl border border-primary/25 bg-primary/10 text-primary hover:bg-primary hover:text-on-primary text-xs font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <Wand2 size={13} />
+                            <span>إثراء بالـ AI</span>
+                          </button>
+                        )}
+                        {isCustomSaved && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomModel(tpl)}
+                            disabled={isBusy}
+                            aria-label={`حذف النموذج ${tpl.nameAr}`}
+                            title="حذف من قائمة النماذج المخصصة"
+                            className="p-2 rounded-xl border border-outline/15 bg-surface text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
 
                       <button
                         type="button"
@@ -1654,9 +1881,14 @@ export default function GlasswareStore() {
                   <tbody className="divide-y divide-outline/10 text-xs">
                     {filteredCatalog.map((tpl, idx) => {
                       const chosenCapacity = selectedCapacities[tpl.id] || tpl.defaultCapacity;
-                      const alreadyCount = items.filter(i =>
-                        (i.nameAr || '').includes(tpl.nameAr)
+                      const tplNorm = normalizeGlasswareKey(tpl.nameAr);
+                      const alreadyCount = items.filter(
+                        i =>
+                          (i.nameAr || '').includes(tpl.nameAr) ||
+                          (tplNorm && normalizeGlasswareKey(i.nameAr) === tplNorm)
                       ).length;
+                      const isBuiltInBase = GLASSWARE_CATALOG.some(b => b.id === tpl.id);
+                      const isCustomSaved = Boolean(tpl.isCustom) && !isBuiltInBase;
 
                       return (
                         <tr
@@ -1667,7 +1899,7 @@ export default function GlasswareStore() {
                             {idx + 1}
                           </td>
                           <td className="py-3 px-3">
-                            <div className="w-16 h-12 rounded-lg overflow-hidden border border-outline/10 bg-slate-100 dark:bg-slate-900">
+                            <div className="w-16 h-12 rounded-lg overflow-hidden border border-outline/10 bg-[#dfe3e8] dark:bg-slate-900">
                               <GlasswareThumb
                                 src={tpl.image}
                                 alt={tpl.nameAr}
@@ -1690,7 +1922,11 @@ export default function GlasswareStore() {
                             )}
                           </td>
                           <td className="py-3 px-4 max-w-[210px]">
-                            <div className="font-bold text-primary/90">{tpl.categoryAr}</div>
+                            <div className="font-bold text-primary/90">
+                              {tpl.categoryAr}
+                              {tpl.isAutoDetected && ' · مضاف آلياً'}
+                              {!tpl.isAutoDetected && isCustomSaved && ' · مضاف بالـ AI'}
+                            </div>
                             <div className="text-[11px] text-secondary/75 mt-0.5">
                               {tpl.material}
                             </div>
@@ -1728,6 +1964,16 @@ export default function GlasswareStore() {
                                 <Eye size={13} />
                                 <span>المواصفات</span>
                               </button>
+                              {tpl.isAutoDetected && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenSmartAI(tpl.nameAr)}
+                                  className="px-2.5 py-1.5 rounded-lg border border-primary/25 bg-primary/10 text-primary hover:bg-primary hover:text-on-primary text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0"
+                                >
+                                  <Wand2 size={12} />
+                                  <span>إثراء بالـ AI</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleAddCatalogTemplateToStock(tpl)}
@@ -1737,6 +1983,17 @@ export default function GlasswareStore() {
                                 <Plus size={13} />
                                 <span>إضافة</span>
                               </button>
+                              {isCustomSaved && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCustomModel(tpl)}
+                                  disabled={isBusy}
+                                  aria-label={`حذف النموذج ${tpl.nameAr}`}
+                                  className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1903,7 +2160,7 @@ export default function GlasswareStore() {
                       تعبئة سريعة من النماذج القياسية (اختياري)
                     </label>
                     <span className="text-[11px] font-bold text-secondary/70 tabular-nums">
-                      {GLASSWARE_QUICK_FILL_LIST.length} نموذجاً وقياساً
+                      {quickFillList.length} نموذجاً وقياساً
                     </span>
                   </div>
                   <div className="relative">
@@ -2187,6 +2444,15 @@ export default function GlasswareStore() {
           </div>
         </div>
       )}
+
+      {/* SMART AI GLASSWARE MODAL */}
+      <GlasswareSmartAIModal
+        isOpen={isSmartAIModalOpen}
+        onClose={() => setIsSmartAIModalOpen(false)}
+        fullCatalog={fullCatalog}
+        initialQuery={smartAIInitialQuery}
+        onConfirmAdd={handleConfirmSmartAI}
+      />
     </div>
   );
 }

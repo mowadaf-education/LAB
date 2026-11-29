@@ -211,6 +211,36 @@
         "date": { "type": "string" },
         "description": { "type": "string" }
       }
+    },
+    "glassware_model": {
+      "title": "Glassware Catalog Model Entity",
+      "description": "Custom, AI-identified, or auto-detected glassware catalog models with studio photography.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "nameAr": { "type": "string" },
+        "designationFr": { "type": "string" },
+        "type": { "type": "string" },
+        "category": { "type": "string" },
+        "categoryAr": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "image": { "type": "string" },
+        "material": { "type": "string" },
+        "capacities": { "type": "array", "items": { "type": "string" } },
+        "defaultCapacity": { "type": "string" },
+        "precisionClass": { "type": "string" },
+        "thermalResistance": { "type": "string" },
+        "primaryUses": { "type": "string" },
+        "careAndSafety": { "type": "string" },
+        "defaultUnit": { "type": "string" },
+        "defaultLocation": { "type": "string" },
+        "suggestedQuantity": { "type": "number" },
+        "keywords": { "type": "array", "items": { "type": "string" } },
+        "isCustom": { "type": "boolean" },
+        "isAutoDetected": { "type": "boolean" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "nameAr", "designationFr", "type", "category"]
     }
   },
   "firestore": {
@@ -249,6 +279,10 @@
     "schools/{userId}/safety_incidents": {
       "schema": "safety_incident",
       "description": "School-isolated safety incidents (queryable by project owner via collectionGroup)."
+    },
+    "schools/{userId}/glassware_models": {
+      "schema": "glassware_model",
+      "description": "School-isolated custom, AI-added, and auto-detected glassware catalog models."
     },
     "settings/{userId}": {
       "schema": "settings",

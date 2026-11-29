@@ -977,3 +977,55 @@ export async function analyzeExperiment(expData: any, retries = 3, delay = 5000)
     return null;
   }
 }
+
+export interface GlasswareCatalogSummaryHint {
+  id: string;
+  nameAr: string;
+  designationFr: string;
+  type: string;
+  imageKey: string;
+}
+
+export async function identifyGlasswareWithAI(params: {
+  query?: string;
+  imageBase64?: string;
+  mimeType?: 'image/jpeg' | 'image/png' | 'image/webp';
+  catalogSummary?: GlasswareCatalogSummaryHint[];
+}): Promise<any> {
+  const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+  const apiUrl = `${apiBase}/api/gemini/glassware-identify`;
+
+  let token = '';
+  try {
+    if (auth?.currentUser) {
+      token = await auth.currentUser.getIdToken();
+    }
+  } catch (tErr) {
+    console.warn('Could not retrieve Firebase token for glassware AI:', tErr);
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const res = await fetch(apiUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      query: params.query ? sanitizeInput(params.query, 900) : '',
+      imageBase64: params.imageBase64 || '',
+      mimeType: params.mimeType || 'image/jpeg',
+      catalogSummary: (params.catalogSummary || []).slice(0, 80),
+    }),
+  });
+
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(payload?.error || `تعذر التحليل بالذكاء الاصطناعي (HTTP ${res.status})`);
+  }
+
+  return payload;
+}

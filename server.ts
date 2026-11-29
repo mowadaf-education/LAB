@@ -239,6 +239,231 @@ async function startServer() {
     }
   });
 
+  // 2a. Multimodal Glassware Identification Endpoint (Text + Image Upload)
+  app.post('/api/gemini/glassware-identify', requireAuth, userGeminiLimiter, async (req: AuthRequest, res: Response) => {
+    try {
+      const apiKey = process.env.API_KEY || process.env.GEMINI_API_KEY;
+      if (!apiKey) {
+        return res.status(500).json({ error: 'مفتاح الذكاء الاصطناعي غير مهيأ على الخادم.' });
+      }
+
+      const rawQuery = typeof req.body?.query === 'string' ? req.body.query.trim().slice(0, 1000) : '';
+      const rawImageBase64 = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+      const rawMimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim() : 'image/jpeg';
+      const catalogSummary = Array.isArray(req.body?.catalogSummary)
+        ? req.body.catalogSummary.slice(0, 80)
+        : [];
+
+      if (!rawQuery && !rawImageBase64) {
+        return res.status(400).json({ error: 'يرجى رفع صورة الزجاجية أو كتابة تسميتها على الأقل.' });
+      }
+
+      if (rawImageBase64.length > 3_500_000) {
+        return res.status(400).json({ error: 'حجم الصورة كبير جداً. يرجى اختيار صورة أصغر.' });
+      }
+
+      const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+      const safeMimeType = ALLOWED_MIME_TYPES.includes(rawMimeType) ? rawMimeType : 'image/jpeg';
+
+      const GLASSWARE_IMAGE_KEYS = [
+        'beaker',
+        'erlenmeyer',
+        'graduated_cylinder',
+        'volumetric_flask',
+        'mohr_burette',
+        'volumetric_pipette',
+        'graduated_pipette',
+        'test_tube',
+        'round_flask',
+        'stirring_rod',
+        'separatory_funnel',
+        'liebig_condenser',
+        'filter_funnel',
+        'woulfe_bottle',
+        'petri_dish',
+        'watch_glass',
+        'dropper_bottle',
+        'porcelain_crucible',
+        'desiccator',
+        'alcohol_lamp',
+        'mortar_pestle',
+        'crystallizer',
+        'buchner_funnel',
+        'reagent_bottle',
+        'lab_thermometer',
+        'kipp_apparatus',
+        'microscope_slides',
+        'evaporating_dish',
+        'wash_bottle',
+        'soxhlet_extractor',
+        'vigreux_column',
+        'u_tube_electrolysis',
+        'gas_syringe',
+        'dropping_funnel',
+        'reagent_bottle_clear',
+        'buchner_vacuum_flask',
+        'allihn_condenser',
+        'vacuum_bell_jar',
+        'side_arm_test_tube',
+        'footed_glass',
+      ];
+
+      const compactCatalogHint = catalogSummary
+        .map((c: any) => `${String(c.id || '')}: ${String(c.nameAr || '')} (${String(c.designationFr || '')}) [img:${String(c.imageKey || '')}]`)
+        .join('\n');
+
+      const promptText = `You are an expert Algerian Ministry of National Education physics, chemistry, and biology laboratory curator & equipment specialist.
+Identify the laboratory glassware or porcelain item described by the user or shown in the uploaded image.
+
+${rawQuery ? `User query / name hint: "${rawQuery}"` : 'User uploaded an image without text; identify the glassware precisely from visual shape, necks, graduations, spouts, stoppers, or side-arms.'}
+
+Existing catalog reference (check if it matches an exact existing model, or leave matchedCatalogId empty if this is a distinct new model such as a 3-neck flask, Graham coil condenser, Soxhlet adapter, Thiele tube, Dean-Stark trap, etc.):
+${compactCatalogHint || '(none provided)'}
+
+Return strictly structured JSON using professional Algerian Arabic scientific terminology and accurate French designation:
+- nameAr: concise Arabic model name without forcing capacity if multi-size (e.g. "حوجلة كروية بثلاث أعناق")
+- designationFr: accurate French lab designation (e.g. "Ballon tricol à cols rodés en verre borosilicaté")
+- type: short Arabic type label (e.g. "حوجلة ثلاثية الأعناق", "مكثف", "قمع")
+- category: one of ['heating_mixing', 'volumetric_measuring', 'titration_pipetting', 'tubes_rods', 'distillation_separation', 'biology_containers', 'storage_general']
+- categoryAr: Arabic category title matching category
+- material: construction material in Arabic (e.g. "زجاج البوروسيليكات 3.3 (Pyrex)")
+- capacities: array of 2-5 standard lab capacities/dimensions (e.g. ["100 ml", "250 ml", "500 ml"])
+- defaultCapacity: primary capacity from capacities array (or matching user query)
+- precisionClass: accuracy or design class in Arabic
+- thermalResistance: thermal/chemical resistance note in Arabic
+- primaryUses: practical school/university laboratory uses in Arabic (1-2 sentences)
+- careAndSafety: cleaning, storage, and breakage prevention rules in Arabic (1-2 sentences)
+- defaultUnit: "قطعة" or "علبة" or "كغ"
+- defaultLocation: recommended cabinet/shelf location in Arabic (e.g. "خزانة الفصل والتقطير — الرف E2")
+- suggestedQuantity: sensible integer stock quantity (e.g. 2 to 10)
+- keywords: 4-6 search keywords in Arabic and French
+- matchedCatalogId: exact matching ID from existing catalog ONLY if it is the exact same apparatus; otherwise ""
+- imageKey: closest visual silhouette key from the allowed enum
+- confidenceNote: 1 short Arabic sentence explaining what was detected`;
+
+      const parts: any[] = [{ text: promptText }];
+      if (rawImageBase64) {
+        parts.push({
+          inlineData: {
+            mimeType: safeMimeType,
+            data: rawImageBase64,
+          },
+        });
+      }
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const candidateModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+      let lastError: any = null;
+
+      for (const currentModel of candidateModels) {
+        try {
+          const response = await ai.models.generateContent({
+            model: currentModel,
+            contents: [{ role: 'user', parts }],
+            config: {
+              temperature: 0.2,
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  nameAr: { type: Type.STRING },
+                  designationFr: { type: Type.STRING },
+                  type: { type: Type.STRING },
+                  category: {
+                    type: Type.STRING,
+                    enum: [
+                      'heating_mixing',
+                      'volumetric_measuring',
+                      'titration_pipetting',
+                      'tubes_rods',
+                      'distillation_separation',
+                      'biology_containers',
+                      'storage_general',
+                    ],
+                  },
+                  categoryAr: { type: Type.STRING },
+                  material: { type: Type.STRING },
+                  capacities: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  defaultCapacity: { type: Type.STRING },
+                  precisionClass: { type: Type.STRING },
+                  thermalResistance: { type: Type.STRING },
+                  primaryUses: { type: Type.STRING },
+                  careAndSafety: { type: Type.STRING },
+                  defaultUnit: { type: Type.STRING },
+                  defaultLocation: { type: Type.STRING },
+                  suggestedQuantity: { type: Type.NUMBER },
+                  keywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+                  matchedCatalogId: { type: Type.STRING },
+                  imageKey: { type: Type.STRING, enum: GLASSWARE_IMAGE_KEYS },
+                  confidenceNote: { type: Type.STRING },
+                },
+                required: [
+                  'nameAr',
+                  'designationFr',
+                  'type',
+                  'category',
+                  'material',
+                  'capacities',
+                  'defaultCapacity',
+                  'precisionClass',
+                  'thermalResistance',
+                  'primaryUses',
+                  'careAndSafety',
+                  'defaultUnit',
+                  'defaultLocation',
+                  'suggestedQuantity',
+                  'keywords',
+                  'matchedCatalogId',
+                  'imageKey',
+                  'confidenceNote',
+                ],
+              },
+            },
+          });
+
+          const rawText = (response.text ?? '{}').trim();
+          const parsed = JSON.parse(rawText);
+          return res.status(200).json(parsed);
+        } catch (err: any) {
+          lastError = err;
+          const status = err?.status || err?.code;
+          const msg = err?.message || String(err);
+          const isDemandError =
+            status === 503 ||
+            status === 429 ||
+            msg.includes('503') ||
+            msg.includes('429') ||
+            msg.includes('high demand') ||
+            msg.includes('UNAVAILABLE') ||
+            msg.includes('RESOURCE_EXHAUSTED');
+          if (isDemandError) {
+            await new Promise(resolve => setTimeout(resolve, 600));
+            continue;
+          }
+          break;
+        }
+      }
+
+      throw lastError;
+    } catch (error: any) {
+      const isDev = process.env.NODE_ENV !== 'production';
+      if (isDev) console.error('Glassware identify error:', error);
+      return res.status(500).json({
+        error: isDev
+          ? error?.message || 'فشل تحليل الزجاجية بالذكاء الاصطناعي.'
+          : 'تعذر تحليل الزجاجية بالذكاء الاصطناعي حالياً. يرجى المحاولة مجدداً.',
+      });
+    }
+  });
+
   // 2b. Owner-Only AI Executive Summary & Anomaly Detection Endpoint
   app.post('/api/admin/ai-insights', requireAuth, userGeminiLimiter, async (req: AuthRequest, res: Response) => {
     try {

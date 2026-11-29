@@ -130,5 +130,28 @@ describe('glasswareCatalogData', () => {
       matchGlasswareCatalogFromList(GLASSWARE_CATALOG_DATA, 'قمع إضافة وتنقيط متوازن الضغط').id,
       'dropping_addition_funnel'
     );
+    assert.equal(
+      matchGlasswareCatalogFromList(GLASSWARE_CATALOG_DATA, 'كأس غير مرقم 300 سل verre à pied non gradué').id,
+      'footed_glass'
+    );
+    assert.equal(
+      matchGlasswareCatalogFromList(GLASSWARE_CATALOG_DATA, 'قضبان زجاجية مفرغة baguette verre creux').id,
+      'hollow_glass_tube'
+    );
+    assert.equal(
+      matchGlasswareCatalogFromList(GLASSWARE_CATALOG_DATA, 'فرشاة تنظيف 250 مل brosse').id,
+      'glassware_cleaning_brush'
+    );
+  });
+
+  it('assigns distinct dedicated studio image keys for reagent clear, vacuum flask, allihn, bell jar, side-arm tube, and footed glass', () => {
+    const byId = new Map(GLASSWARE_CATALOG_DATA.map(item => [item.id, item]));
+    assert.equal(byId.get('reagent_bottle_clear')?.imageKey, 'reagent_bottle_clear');
+    assert.equal(byId.get('reagent_bottle_amber')?.imageKey, 'reagent_bottle');
+    assert.equal(byId.get('buchner_vacuum_flask')?.imageKey, 'buchner_vacuum_flask');
+    assert.equal(byId.get('allihn_condenser')?.imageKey, 'allihn_condenser');
+    assert.equal(byId.get('vacuum_bell_jar')?.imageKey, 'vacuum_bell_jar');
+    assert.equal(byId.get('side_arm_test_tube')?.imageKey, 'side_arm_test_tube');
+    assert.equal(byId.get('footed_glass')?.imageKey, 'footed_glass');
   });
 });

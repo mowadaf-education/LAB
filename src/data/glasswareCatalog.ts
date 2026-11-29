@@ -32,6 +32,12 @@ import singleVigreuxColumnImg from '../assets/images/single_vigreux_column_17959
 import singleUTubeElectrolysisImg from '../assets/images/single_u_tube_electrolysis_1795971924638.jpg';
 import singleGasSyringeImg from '../assets/images/single_gas_syringe_1795971925418.jpg';
 import singleDroppingFunnelImg from '../assets/images/single_dropping_funnel_1795971925838.jpg';
+import singleReagentBottleClearImg from '../assets/images/single_reagent_bottle_clear_1795988505569.jpg';
+import singleBuchnerVacuumFlaskImg from '../assets/images/single_buchner_vacuum_flask_1795988505840.jpg';
+import singleAllihnCondenserImg from '../assets/images/single_allihn_condenser_1795988506716.jpg';
+import singleVacuumBellJarImg from '../assets/images/single_vacuum_bell_jar_1795988507361.jpg';
+import singleSideArmTestTubeImg from '../assets/images/single_side_arm_test_tube_1795988507676.jpg';
+import singleFootedGlassImg from '../assets/images/single_footed_glass_1795988508473.jpg';
 
 import {
   GLASSWARE_CATALOG_DATA,
@@ -44,9 +50,9 @@ import {
 } from './glasswareCatalogData';
 
 export { GLASSWARE_CATEGORIES };
-export type { GlasswareCatalogTemplate, GlasswareCategoryId, GlasswareQuickFillModel };
+export type { GlasswareCatalogTemplate, GlasswareCategoryId, GlasswareImageKey, GlasswareQuickFillModel };
 
-const GLASSWARE_IMAGE_MAP: Record<GlasswareImageKey, string> = {
+export const GLASSWARE_IMAGE_MAP: Record<GlasswareImageKey, string> = {
   beaker: singleBeakerImg,
   erlenmeyer: singleErlenmeyerImg,
   graduated_cylinder: singleGraduatedCylinderImg,
@@ -81,7 +87,20 @@ const GLASSWARE_IMAGE_MAP: Record<GlasswareImageKey, string> = {
   u_tube_electrolysis: singleUTubeElectrolysisImg,
   gas_syringe: singleGasSyringeImg,
   dropping_funnel: singleDroppingFunnelImg,
+  reagent_bottle_clear: singleReagentBottleClearImg,
+  buchner_vacuum_flask: singleBuchnerVacuumFlaskImg,
+  allihn_condenser: singleAllihnCondenserImg,
+  vacuum_bell_jar: singleVacuumBellJarImg,
+  side_arm_test_tube: singleSideArmTestTubeImg,
+  footed_glass: singleFootedGlassImg,
 };
+
+export function resolveImageForGlasswareKey(imageKey?: string): string {
+  if (imageKey && imageKey in GLASSWARE_IMAGE_MAP) {
+    return GLASSWARE_IMAGE_MAP[imageKey as GlasswareImageKey];
+  }
+  return GLASSWARE_IMAGE_MAP.beaker;
+}
 
 export const GLASSWARE_CATALOG: GlasswareCatalogTemplate[] = GLASSWARE_CATALOG_DATA.map(item => ({
   ...item,
@@ -91,35 +110,56 @@ export const GLASSWARE_CATALOG: GlasswareCatalogTemplate[] = GLASSWARE_CATALOG_D
 export function findGlasswareCatalogMatch(
   nameAr?: string,
   designationFr?: string,
-  type?: string
+  type?: string,
+  extraCatalog?: readonly GlasswareCatalogTemplate[]
 ): GlasswareCatalogTemplate {
-  return matchGlasswareCatalogFromList(GLASSWARE_CATALOG, nameAr, designationFr, type);
+  const combined =
+    extraCatalog && extraCatalog.length > 0
+      ? [...extraCatalog, ...GLASSWARE_CATALOG]
+      : GLASSWARE_CATALOG;
+  return matchGlasswareCatalogFromList(combined, nameAr, designationFr, type);
 }
 
-export const GLASSWARE_QUICK_FILL_LIST: GlasswareQuickFillModel[] = GLASSWARE_CATALOG.flatMap(tpl =>
-  tpl.capacities.map(cap => ({
-    id: `${tpl.id}__${cap}`,
-    nameAr: `${tpl.nameAr} ${cap}`,
-    designationFr: `${tpl.designationFr} (${cap})`,
-    capacity: cap,
-    type: tpl.type,
-    categoryAr: tpl.categoryAr,
-    image: tpl.image,
-    unit: tpl.defaultUnit,
-    location: tpl.defaultLocation,
-    suggestedQuantity: tpl.suggestedQuantity,
-    notes: tpl.careAndSafety,
-  }))
-);
+export function buildQuickFillList(catalog: readonly GlasswareCatalogTemplate[]): GlasswareQuickFillModel[] {
+  return catalog.flatMap(tpl =>
+    tpl.capacities.map(cap => ({
+      id: `${tpl.id}__${cap}`,
+      nameAr: `${tpl.nameAr} ${cap}`,
+      designationFr: `${tpl.designationFr} (${cap})`,
+      capacity: cap,
+      type: tpl.type,
+      categoryAr: tpl.categoryAr,
+      image: tpl.image,
+      unit: tpl.defaultUnit,
+      location: tpl.defaultLocation,
+      suggestedQuantity: tpl.suggestedQuantity,
+      notes: tpl.careAndSafety,
+    }))
+  );
+}
+
+export const GLASSWARE_QUICK_FILL_LIST: GlasswareQuickFillModel[] = buildQuickFillList(GLASSWARE_CATALOG);
 
 export function resolveGlasswareImage(
   nameAr?: string,
   designationFr?: string,
   type?: string,
-  quickModelId?: string
+  quickModelId?: string,
+  extraCatalog?: readonly GlasswareCatalogTemplate[],
+  customImageUrl?: string
 ): string {
+  if (customImageUrl && customImageUrl.trim()) {
+    return customImageUrl;
+  }
+
+  const combined =
+    extraCatalog && extraCatalog.length > 0
+      ? [...extraCatalog, ...GLASSWARE_CATALOG]
+      : GLASSWARE_CATALOG;
+
   if (quickModelId) {
-    const quickHit = GLASSWARE_QUICK_FILL_LIST.find(m => m.id === quickModelId);
+    const quickList = buildQuickFillList(combined);
+    const quickHit = quickList.find(m => m.id === quickModelId);
     if (quickHit) return quickHit.image;
   }
 
@@ -128,5 +168,5 @@ export function resolveGlasswareImage(
     return GLASSWARE_CATALOG[0].image;
   }
 
-  return findGlasswareCatalogMatch(nameAr, designationFr, type).image;
+  return matchGlasswareCatalogFromList(combined, nameAr, designationFr, type).image;
 }

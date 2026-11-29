@@ -41,7 +41,13 @@ export type GlasswareImageKey =
   | 'vigreux_column'
   | 'u_tube_electrolysis'
   | 'gas_syringe'
-  | 'dropping_funnel';
+  | 'dropping_funnel'
+  | 'reagent_bottle_clear'
+  | 'buchner_vacuum_flask'
+  | 'allihn_condenser'
+  | 'vacuum_bell_jar'
+  | 'side_arm_test_tube'
+  | 'footed_glass';
 
 export interface GlasswareCatalogBaseTemplate {
   id: string;
@@ -62,6 +68,8 @@ export interface GlasswareCatalogBaseTemplate {
   defaultLocation: string;
   suggestedQuantity: number;
   keywords: string[];
+  isCustom?: boolean;
+  isAutoDetected?: boolean;
 }
 
 export interface GlasswareCatalogTemplate extends GlasswareCatalogBaseTemplate {
@@ -536,7 +544,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     type: 'أنبوب اختبار جانبي',
     category: 'tubes_rods',
     categoryAr: 'الأنابيب والقضبان',
-    imageKey: 'test_tube',
+    imageKey: 'side_arm_test_tube',
     material: 'زجاج البوروسيليكات الحراري 3.3 بذراع زجاجي ملحوم',
     capacities: ['18×180 mm', '20×200 mm', '25×200 mm'],
     defaultCapacity: '18×180 mm',
@@ -726,7 +734,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     type: 'مكثف كروي',
     category: 'distillation_separation',
     categoryAr: 'أدوات التقطير والفصل',
-    imageKey: 'liebig_condenser',
+    imageKey: 'allihn_condenser',
     material: 'زجاج البوروسيليكات مزدوج الغلاف بأنبوب داخلي ذي انتفاخات',
     capacities: ['300 mm', '400 mm'],
     defaultCapacity: '300 mm',
@@ -846,7 +854,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     type: 'حوجلة ترشيح بالشفط',
     category: 'distillation_separation',
     categoryAr: 'أدوات التقطير والفصل',
-    imageKey: 'erlenmeyer',
+    imageKey: 'buchner_vacuum_flask',
     material: 'زجاج بوروسيليكات سميك الجدار مقاوم للضغط المنخفض',
     capacities: ['250 ml', '500 ml', '1000 ml'],
     defaultCapacity: '500 ml',
@@ -1014,7 +1022,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     type: 'قارورة كواشف',
     category: 'storage_general',
     categoryAr: 'الحفظ والزجاجيات العامة',
-    imageKey: 'reagent_bottle',
+    imageKey: 'reagent_bottle_clear',
     material: 'زجاج البوروسيليكات الشفاف بسدادة مصنفرة قياسية',
     capacities: ['125 ml', '250 ml', '500 ml', '1000 ml'],
     defaultCapacity: '500 ml',
@@ -1143,7 +1151,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     type: 'ناقوس زجاجي',
     category: 'storage_general',
     categoryAr: 'الحفظ والزجاجيات العامة',
-    imageKey: 'desiccator',
+    imageKey: 'vacuum_bell_jar',
     material: 'زجاج مقوى سميك بحافة سفلية مصنفرة',
     capacities: ['Ø 180×250 mm', 'Ø 220×300 mm'],
     defaultCapacity: 'Ø 180×250 mm',
@@ -1175,6 +1183,106 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultLocation: 'خزانة التحضير — الرف A4',
     suggestedQuantity: 6,
     keywords: ['هاون', 'مدقة', 'mortier', 'pilon', 'mortar'],
+  },
+  {
+    id: 'footed_glass',
+    nameAr: 'كأس زجاجي بقاعدة غير مدرج',
+    designationFr: 'Verre à pied non gradué en verre de laboratoire',
+    type: 'كأس بقاعدة',
+    category: 'storage_general',
+    categoryAr: 'الحفظ والزجاجيات العامة',
+    imageKey: 'footed_glass',
+    material: 'زجاج مخبري شفاف بقاعدة دائرية ثابتة',
+    capacities: ['250 ml', '300 ml', '500 ml'],
+    defaultCapacity: '250 ml',
+    precisionClass: 'وعاء كيفي مستقر بقاعدة واسعة لمنع الانقلاب',
+    thermalResistance: 'غير مخصص للتسخين المباشر باللهب (استخدام بارد أو دافئ)',
+    primaryUses: 'إجراء الترسيب الكيفي، مراقبة تغير ألوان الكواشف، غسل الماصات، وعرض العينات السائلة أثناء الدرس.',
+    careAndSafety: 'يُحمل من القاعدة أو الجدار الجانبي ويُغسل بالماء المقطر بعد التفريغ مباشرة.',
+    defaultUnit: 'قطعة',
+    defaultLocation: 'خزانة الزجاجيات — الرف A1',
+    suggestedQuantity: 8,
+    keywords: ['كأس غير مرقم', 'كأس بقاعدة', 'verre à pied', 'verre a pied', 'footed glass'],
+  },
+  {
+    id: 'hollow_glass_tube',
+    nameAr: 'قضبان وأنابيب زجاجية مفرغة للسحب والثني',
+    designationFr: 'Baguette et tube en verre creux Ø 6-8 mm',
+    type: 'أنبوب زجاجي مفرغ',
+    category: 'tubes_rods',
+    categoryAr: 'الأنابيب والقضبان',
+    imageKey: 'stirring_rod',
+    material: 'زجاج البوروسيليكات المفرغ القابل للتليين باللهب',
+    capacities: ['Ø 6 mm (كغ)', 'Ø 8 mm (كغ)'],
+    defaultCapacity: 'Ø 6 mm (كغ)',
+    precisionClass: 'قطر موحد ملائم لثقوب السدادات المطاطية',
+    thermalResistance: 'يتلين عند 700°C–820°C للتشكيل والقص المخبري',
+    primaryUses: 'تحضير أنابيب توصيل الغازات المثنية حسب طول التركيبة التجريبية، وتصنيع الماصات الشعرية.',
+    careAndSafety: 'يجب صهر الحواف الحادة بعد القص بالنار، وترطيب الطرف بالجليسرول عند إدخاله في السدادات.',
+    defaultUnit: 'كغ',
+    defaultLocation: 'درج الأدوات المساعدة — D2',
+    suggestedQuantity: 2,
+    keywords: ['قضبان زجاجية مفرغة', 'أنبوب زجاجي مفرغ', 'verre creux', 'baguette verre creux'],
+  },
+  {
+    id: 'gas_collecting_jar',
+    nameAr: 'مخبار جمع الغازات بغطاء زجاجي مصنفر',
+    designationFr: 'Éprouvette / Flacon à gaz avec plaque de fermeture',
+    type: 'مخبار جمع غازات',
+    category: 'volumetric_measuring',
+    categoryAr: 'أدوات القياس والحجوم',
+    imageKey: 'graduated_cylinder',
+    material: 'زجاج سميك بحافة مصنفرة لإحكام الإغلاق بالغطاء المسطح',
+    capacities: ['250 ml', '500 ml'],
+    defaultCapacity: '250 ml',
+    precisionClass: 'حافة مستوية مصنفرة لاحتجاز الغازات',
+    thermalResistance: 'يتحمل احتراق المغنيسيوم أو الكبريت داخل الغاز عند تبطين القاع بالماء أو الرمل',
+    primaryUses: 'جمع غازات الأكسجين وثنائي الهيدروجين وثنائي أكسيد الكربون بالإزاحة المائية أو الهوائية.',
+    careAndSafety: 'تُدهن الحافة بقليل من الفازلين عند الحفظ وتوضع طبقة ماء/رمل عند تجارب الاحتراق الداخلي.',
+    defaultUnit: 'قطعة',
+    defaultLocation: 'خزانة القياسات — الرف B3',
+    suggestedQuantity: 6,
+    keywords: ['جمع الغازات', 'مخبار غازات', 'éprouvette à gaz', 'gas jar'],
+  },
+  {
+    id: 'pipette_bulb_propipette',
+    nameAr: 'إجاصة سحب ثلاثية الصمامات للماصات',
+    designationFr: 'Propipette / Poire à pipeter de sécurité à 3 valves',
+    type: 'إجاصة سحب',
+    category: 'titration_pipetting',
+    categoryAr: 'أدوات المعايرة والسحب',
+    imageKey: 'dropper_bottle',
+    material: 'مطاط طبيعي/سيليكون مقاوم للأبخرة الكيميائية',
+    capacities: ['قياسي (للماصات 1–25 ml)', 'دقيق بأسنان دفع'],
+    defaultCapacity: 'قياسي (للماصات 1–25 ml)',
+    precisionClass: 'تحكم بثلاث صمامات (A تفريغ / S سحب / E تفليت)',
+    thermalResistance: 'حفظ بعيداً عن الحرارة وأشعة الشمس المباشرة',
+    primaryUses: 'سحب المحاليل الحمضية والقاعدية والكواشف السامة بالماصات العيارية والمدرجة بأمان تام دون فم.',
+    careAndSafety: 'يُمنع دخول السائل داخل الإجاصة؛ تُشطف بالماء وتُجفف وتُفحص مرونة الصمامات دورياً.',
+    defaultUnit: 'قطعة',
+    defaultLocation: 'درج الماصات الأفقي — الرف C2',
+    suggestedQuantity: 10,
+    keywords: ['إجاصة سحب', 'propipette', 'poire à pipeter', 'ماصات'],
+  },
+  {
+    id: 'glassware_cleaning_brush',
+    nameAr: 'فرشاة تنظيف الزجاجيات والأنابيب والمخابير',
+    designationFr: 'Goupillon / Brosse de nettoyage pour verrerie de laboratoire',
+    type: 'فرشاة تنظيف',
+    category: 'storage_general',
+    categoryAr: 'الحفظ والزجاجيات العامة',
+    imageKey: 'test_tube',
+    material: 'شعيرات نايلون ناعمة لا تخدش البوروسيليكات + سلك مجلفن',
+    capacities: ['أنابيب 16-20 mm', 'مخابير 250 ml', 'دوارق 500 ml'],
+    defaultCapacity: 'مخابير 250 ml',
+    precisionClass: 'رأس شعيرات واقٍ لمنع خدش قعر الزجاجية',
+    thermalResistance: 'استخدام مع الماء الدافئ ومحاليل التنظيف المخبرية',
+    primaryUses: 'تنظيف أنابيب الاختبار والمخابير المدرجة والدوارق الضيقة العنق بعد انتهاء الحصص التطبيقية.',
+    careAndSafety: 'تُشطف الفرشاة جيداً بالماء المقطر بعد إزالة الأحماض وتُعلق لتجف لمنع صدأ السلك.',
+    defaultUnit: 'قطعة',
+    defaultLocation: 'حوض الغسيل وخزانة التحضير — A4',
+    suggestedQuantity: 10,
+    keywords: ['فرشاة تنظيف', 'فرشاة', 'brosse', 'goupillon'],
   },
 ];
 
