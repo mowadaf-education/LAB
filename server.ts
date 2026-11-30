@@ -6,6 +6,7 @@ import fs from 'fs';
 
 import { GoogleGenAI, Type } from '@google/genai';
 import { requireAuth, AuthRequest } from './src/middleware/auth.ts';
+import { isCorsOriginAllowed } from './src/utils/aiEndpointUtils.ts';
 
 // ─── Rate Limiter الأمني ──────────────────────────────────────────────────
 // تم تصميم هذا النظام ليكون "جاهزاً للسحاب". حالياً يعمل في الذاكرة (MemoryStore)،
@@ -144,6 +145,26 @@ async function startServer() {
 
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '10mb' }));
+
+  // Allow cross-origin API requests from GitHub Pages, Cloud Run, and configured APP_URL
+  const configuredCorsOrigins = [
+    process.env.APP_URL,
+    process.env.CORS_ORIGIN,
+  ].filter((v): v is string => Boolean(v && v.trim()));
+
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const requestOrigin = req.headers.origin;
+    if (requestOrigin && isCorsOriginAllowed(requestOrigin, configuredCorsOrigins)) {
+      res.setHeader('Access-Control-Allow-Origin', requestOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-School-Id');
+    }
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(204);
+    }
+    next();
+  });
 
   // 1. ABSOLUTE PRIORITY: Facebook Verification
   app.get('/fbvthxxtta2cr1lkxsr1x7syknal90.html', (req, res) => {

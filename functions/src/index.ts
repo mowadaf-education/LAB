@@ -22,9 +22,11 @@ export const generateContent = onCall({ cors: true }, async (request) => {
       throw new HttpsError('invalid-argument', 'Contents are required.');
     }
 
-    // Input size limit to prevent quota exhaustion attacks
+    // Input size limit (allow up to 4 MB when inlineData image is attached, 25 KB for text-only)
     const contentsStr = JSON.stringify(contents);
-    if (contentsStr.length > 25000) {
+    const hasInlineData = contentsStr.includes('inlineData');
+    const maxLen = hasInlineData ? 4_000_000 : 25_000;
+    if (contentsStr.length > maxLen) {
       throw new HttpsError('invalid-argument', 'Payload exceeds maximum allowed length.');
     }
 
@@ -50,18 +52,37 @@ export const generateContent = onCall({ cors: true }, async (request) => {
       throw new HttpsError('internal', 'Server configuration error.');
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-
-    // Call the Gemini API
-    const response = await ai.models.generateContent({
-      model,
-      contents,
-      config: safeConfig
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
     });
 
-    return {
-      text: response.text
-    };
+    const candidateModels = Array.from(new Set([model, 'gemini-4-hydrogen', 'gemini-3.1-flash-lite']));
+    let lastError: any = null;
+    for (const currentModel of candidateModels) {
+      try {
+        const response = await ai.models.generateContent({
+          model: currentModel,
+          contents,
+          config: safeConfig
+        });
+        return {
+          text: response.text
+        };
+      } catch (err: any) {
+        lastError = err;
+        const msg = err?.message || String(err);
+        if (msg.includes('503') || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
+          continue;
+        }
+        break;
+      }
+    }
+    throw lastError;
 
   } catch (error: any) {
     logger.error('Error calling Gemini API:', error);

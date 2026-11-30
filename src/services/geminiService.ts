@@ -1,21 +1,91 @@
 import { Type } from "@google/genai";
+import { httpsCallable as firebaseHttpsCallable } from 'firebase/functions';
 import { logger } from './loggingService';
-import { auth } from '../firebase';
+import { auth, functions as firebaseFunctions } from '../firebase';
+import {
+  buildApiEndpointUrl,
+  formatGeminiHttpError,
+  isStaticHostingHostname,
+  normalizeApiBaseUrl,
+  shouldAttemptExpressEndpoint,
+} from '../utils/aiEndpointUtils';
 
 // ── اسم الموديل في مكان واحد — غيّره هنا فقط إذا احتجت ─────────────────────
 const GEMINI_MODEL = "gemini-4-hydrogen";
 const GEMINI_MODEL_VISION = "gemini-4-hydrogen"; // للصور والمحادثة
 // ────────────────────────────────────────────────────────────────────────────
 
+const GLASSWARE_IMAGE_KEYS_FOR_AI = [
+  'beaker',
+  'erlenmeyer',
+  'graduated_cylinder',
+  'volumetric_flask',
+  'mohr_burette',
+  'volumetric_pipette',
+  'graduated_pipette',
+  'test_tube',
+  'round_flask',
+  'stirring_rod',
+  'separatory_funnel',
+  'liebig_condenser',
+  'filter_funnel',
+  'woulfe_bottle',
+  'petri_dish',
+  'watch_glass',
+  'dropper_bottle',
+  'porcelain_crucible',
+  'desiccator',
+  'alcohol_lamp',
+  'mortar_pestle',
+  'crystallizer',
+  'buchner_funnel',
+  'reagent_bottle',
+  'lab_thermometer',
+  'kipp_apparatus',
+  'microscope_slides',
+  'evaporating_dish',
+  'wash_bottle',
+  'soxhlet_extractor',
+  'vigreux_column',
+  'u_tube_electrolysis',
+  'gas_syringe',
+  'dropping_funnel',
+  'reagent_bottle_clear',
+  'buchner_vacuum_flask',
+  'allihn_condenser',
+  'vacuum_bell_jar',
+  'side_arm_test_tube',
+  'footed_glass',
+];
 
 function sanitizeInput(input: string, maxLength: number = 1000): string {
   if (!input) return "";
   return input.slice(0, maxLength).replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+function getRuntimeHostname(): string {
+  return typeof window !== 'undefined' && window.location ? window.location.hostname : '';
+}
+
+async function callFirebaseGenerateContentFallback(reqBody: {
+  model?: string;
+  contents: any;
+  config?: Record<string, any>;
+}): Promise<{ text: string }> {
+  if (!auth?.currentUser) {
+    throw new Error('UNAUTHENTICATED_FOR_CLOUD_FUNCTIONS');
+  }
+  const callable = firebaseHttpsCallable<any, { text?: string }>(firebaseFunctions, 'generateContent');
+  const result = await callable(reqBody);
+  return { text: String(result?.data?.text || '') };
+}
+
 export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
-  const apiUrl = `${apiBase}/api/gemini`;
+  const configuredBase = normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
+  const hostname = getRuntimeHostname();
+  const isStaticHost = isStaticHostingHostname(hostname);
+  const tryExpress = shouldAttemptExpressEndpoint(configuredBase, hostname);
+  const apiUrl = buildApiEndpointUrl('/api/gemini', configuredBase);
 
   let token = '';
   try {
@@ -26,46 +96,72 @@ export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
     console.warn('Could not retrieve Firebase token for Gemini API:', tErr);
   }
 
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json'
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
+  if (tryExpress) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json'
+        };
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
 
-      const res = await fetch(apiUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(reqBody)
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        const errMsg = err.error || `HTTP ${res.status}`;
-        const isTransient = res.status === 503 || res.status === 429 || errMsg.includes('503') || errMsg.includes('high demand');
+        const res = await fetch(apiUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(reqBody)
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          const errMsg = err.error || '';
+
+          if (res.status === 405 || res.status === 404) {
+            try {
+              const fbRes = await callFirebaseGenerateContentFallback(reqBody);
+              if (fbRes.text) {
+                return { data: { text: fbRes.text } };
+              }
+            } catch {
+              // Fall through to structured error
+            }
+            throw new Error(formatGeminiHttpError(res.status, errMsg, isStaticHost));
+          }
+
+          const isTransient = res.status === 503 || res.status === 429 || errMsg.includes('503') || errMsg.includes('high demand');
+          if (isTransient && attempt < retries) {
+            await new Promise(r => setTimeout(r, delay * (attempt + 1)));
+            continue;
+          }
+          throw new Error(formatGeminiHttpError(res.status, errMsg, isStaticHost));
+        }
+        const data = await res.json();
+        return { data: { text: data.text } };
+      } catch (err: any) {
+        const isTransient = err?.message?.includes('503') || err?.message?.includes('high demand') || err?.message?.includes('fetch');
         if (isTransient && attempt < retries) {
           await new Promise(r => setTimeout(r, delay * (attempt + 1)));
           continue;
         }
-        throw new Error(errMsg);
+        throw err;
       }
-      const data = await res.json();
-      return { data: { text: data.text } };
-    } catch (err: any) {
-      const isTransient = err?.message?.includes('503') || err?.message?.includes('high demand') || err?.message?.includes('fetch');
-      if (isTransient && attempt < retries) {
-        await new Promise(r => setTimeout(r, delay * (attempt + 1)));
-        continue;
-      }
-      throw err;
     }
+    throw new Error('خدمة الذكاء الاصطناعي تشهد ضغطاً حالياً، يرجى المحاولة لاحقاً.');
   }
-  throw new Error('خدمة الذكاء الاصطناعي تشهد ضغطاً حالياً، يرجى المحاولة لاحقاً.');
+
+  // Static-only host without VITE_API_BASE_URL: try Firebase Cloud Functions if authenticated
+  try {
+    const fbRes = await callFirebaseGenerateContentFallback(reqBody);
+    if (fbRes.text) {
+      return { data: { text: fbRes.text } };
+    }
+  } catch {
+    // Fall through to clear static-host diagnostic message
+  }
+  throw new Error(formatGeminiHttpError(405, '', isStaticHost));
 }
 
 const functions = null as any;
-const httpsCallable = (f: any, n: string) => callGeminiAPI;
+const httpsCallable = (_f: any, _n: string) => callGeminiAPI;
 
 export interface ChemicalIntelligence {
   nameEn: string;
@@ -986,14 +1082,137 @@ export interface GlasswareCatalogSummaryHint {
   imageKey: string;
 }
 
+function buildGlasswareIdentificationCallablePayload(params: {
+  query: string;
+  imageBase64: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+  catalogSummary: GlasswareCatalogSummaryHint[];
+}) {
+  const compactCatalogHint = params.catalogSummary
+    .slice(0, 80)
+    .map(c => `${String(c.id || '')}: ${String(c.nameAr || '')} (${String(c.designationFr || '')}) [img:${String(c.imageKey || '')}]`)
+    .join('\n');
+
+  const promptText = `You are an expert Algerian Ministry of National Education physics, chemistry, and biology laboratory curator & equipment specialist.
+Identify the laboratory glassware or porcelain item described by the user or shown in the uploaded image.
+
+${params.query ? `User query / name hint: "${params.query}"` : 'User uploaded an image without text; identify the glassware precisely from visual shape, necks, graduations, spouts, stoppers, or side-arms.'}
+
+Existing catalog reference (check if it matches an exact existing model, or leave matchedCatalogId empty if this is a distinct new model such as a 3-neck flask, Graham coil condenser, Soxhlet adapter, Thiele tube, Dean-Stark trap, etc.):
+${compactCatalogHint || '(none provided)'}
+
+Return strictly structured JSON using professional Algerian Arabic scientific terminology and accurate French designation:
+- nameAr: concise Arabic model name without forcing capacity if multi-size (e.g. "حوجلة كروية بثلاث أعناق")
+- designationFr: accurate French lab designation (e.g. "Ballon tricol à cols rodés en verre borosilicaté")
+- type: short Arabic type label (e.g. "حوجلة ثلاثية الأعناق", "مكثف", "قمع")
+- category: one of ['heating_mixing', 'volumetric_measuring', 'titration_pipetting', 'tubes_rods', 'distillation_separation', 'biology_containers', 'storage_general']
+- categoryAr: Arabic category title matching category
+- material: construction material in Arabic (e.g. "زجاج البوروسيليكات 3.3 (Pyrex)")
+- capacities: array of 2-5 standard lab capacities/dimensions (e.g. ["100 ml", "250 ml", "500 ml"])
+- defaultCapacity: primary capacity from capacities array (or matching user query)
+- precisionClass: accuracy or design class in Arabic
+- thermalResistance: thermal/chemical resistance note in Arabic
+- primaryUses: practical school/university laboratory uses in Arabic (1-2 sentences)
+- careAndSafety: cleaning, storage, and breakage prevention rules in Arabic (1-2 sentences)
+- defaultUnit: "قطعة" or "علبة" or "كغ"
+- defaultLocation: recommended cabinet/shelf location in Arabic (e.g. "خزانة الفصل والتقطير — الرف E2")
+- suggestedQuantity: sensible integer stock quantity (e.g. 2 to 10)
+- keywords: 4-6 search keywords in Arabic and French
+- matchedCatalogId: exact matching ID from existing catalog ONLY if it is the exact same apparatus; otherwise ""
+- imageKey: closest visual silhouette key from the allowed enum
+- confidenceNote: 1 short Arabic sentence explaining what was detected`;
+
+  const parts: any[] = [{ text: promptText }];
+  if (params.imageBase64) {
+    parts.push({
+      inlineData: {
+        mimeType: params.mimeType,
+        data: params.imageBase64,
+      },
+    });
+  }
+
+  return {
+    model: GEMINI_MODEL_VISION,
+    contents: [{ role: 'user', parts }],
+    config: {
+      temperature: 0.2,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          nameAr: { type: Type.STRING },
+          designationFr: { type: Type.STRING },
+          type: { type: Type.STRING },
+          category: {
+            type: Type.STRING,
+            enum: [
+              'heating_mixing',
+              'volumetric_measuring',
+              'titration_pipetting',
+              'tubes_rods',
+              'distillation_separation',
+              'biology_containers',
+              'storage_general',
+            ],
+          },
+          categoryAr: { type: Type.STRING },
+          material: { type: Type.STRING },
+          capacities: { type: Type.ARRAY, items: { type: Type.STRING } },
+          defaultCapacity: { type: Type.STRING },
+          precisionClass: { type: Type.STRING },
+          thermalResistance: { type: Type.STRING },
+          primaryUses: { type: Type.STRING },
+          careAndSafety: { type: Type.STRING },
+          defaultUnit: { type: Type.STRING },
+          defaultLocation: { type: Type.STRING },
+          suggestedQuantity: { type: Type.NUMBER },
+          keywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+          matchedCatalogId: { type: Type.STRING },
+          imageKey: { type: Type.STRING, enum: GLASSWARE_IMAGE_KEYS_FOR_AI },
+          confidenceNote: { type: Type.STRING },
+        },
+        required: [
+          'nameAr',
+          'designationFr',
+          'type',
+          'category',
+          'material',
+          'capacities',
+          'defaultCapacity',
+          'precisionClass',
+          'thermalResistance',
+          'primaryUses',
+          'careAndSafety',
+          'defaultUnit',
+          'defaultLocation',
+          'suggestedQuantity',
+          'keywords',
+          'matchedCatalogId',
+          'imageKey',
+          'confidenceNote',
+        ],
+      },
+    },
+  };
+}
+
 export async function identifyGlasswareWithAI(params: {
   query?: string;
   imageBase64?: string;
   mimeType?: 'image/jpeg' | 'image/png' | 'image/webp';
   catalogSummary?: GlasswareCatalogSummaryHint[];
 }): Promise<any> {
-  const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
-  const apiUrl = `${apiBase}/api/gemini/glassware-identify`;
+  const configuredBase = normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
+  const hostname = getRuntimeHostname();
+  const isStaticHost = isStaticHostingHostname(hostname);
+  const tryExpress = shouldAttemptExpressEndpoint(configuredBase, hostname);
+  const apiUrl = buildApiEndpointUrl('/api/gemini/glassware-identify', configuredBase);
+
+  const sanitizedQuery = params.query ? sanitizeInput(params.query, 900) : '';
+  const safeImageBase64 = params.imageBase64 || '';
+  const safeMimeType = params.mimeType || 'image/jpeg';
+  const safeCatalogSummary = (params.catalogSummary || []).slice(0, 80);
 
   let token = '';
   try {
@@ -1004,28 +1223,67 @@ export async function identifyGlasswareWithAI(params: {
     console.warn('Could not retrieve Firebase token for glassware AI:', tErr);
   }
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+  const tryFirebaseFallback = async (): Promise<any | null> => {
+    try {
+      const callablePayload = buildGlasswareIdentificationCallablePayload({
+        query: sanitizedQuery,
+        imageBase64: safeImageBase64,
+        mimeType: safeMimeType,
+        catalogSummary: safeCatalogSummary,
+      });
+      const fbRes = await callFirebaseGenerateContentFallback(callablePayload);
+      if (fbRes.text) {
+        return JSON.parse(fbRes.text.trim());
+      }
+    } catch {
+      return null;
+    }
+    return null;
   };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+
+  if (tryExpress) {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const res = await fetch(apiUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        query: sanitizedQuery,
+        imageBase64: safeImageBase64,
+        mimeType: safeMimeType,
+        catalogSummary: safeCatalogSummary,
+      }),
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    const isJsonResponse = contentType.includes('application/json');
+    const payload = isJsonResponse ? await res.json().catch(() => ({})) : {};
+
+    if (res.ok && isJsonResponse) {
+      return payload;
+    }
+
+    if (res.status === 405 || res.status === 404 || !isJsonResponse) {
+      const fallbackResult = await tryFirebaseFallback();
+      if (fallbackResult && fallbackResult.nameAr) {
+        return fallbackResult;
+      }
+      throw new Error(formatGeminiHttpError(res.status, payload?.error, isStaticHost));
+    }
+
+    throw new Error(formatGeminiHttpError(res.status, payload?.error, isStaticHost));
   }
 
-  const res = await fetch(apiUrl, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      query: params.query ? sanitizeInput(params.query, 900) : '',
-      imageBase64: params.imageBase64 || '',
-      mimeType: params.mimeType || 'image/jpeg',
-      catalogSummary: (params.catalogSummary || []).slice(0, 80),
-    }),
-  });
-
-  const payload = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(payload?.error || `تعذر التحليل بالذكاء الاصطناعي (HTTP ${res.status})`);
+  // Static host (e.g. github.io) without VITE_API_BASE_URL: try Firebase Cloud Functions first
+  const fallbackResult = await tryFirebaseFallback();
+  if (fallbackResult && fallbackResult.nameAr) {
+    return fallbackResult;
   }
 
-  return payload;
+  throw new Error(formatGeminiHttpError(405, '', true));
 }

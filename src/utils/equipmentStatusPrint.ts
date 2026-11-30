@@ -7,7 +7,7 @@ export interface EquipmentStatusPrintMeta {
   titleAr: string;
   titleFr: string;
   headerDocLabel: string;
-  filterSummary: string;
+  filterSummary?: string;
   dotClass: string;
 }
 

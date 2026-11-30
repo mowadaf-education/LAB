@@ -27,7 +27,9 @@ import { identifyGlasswareWithAI } from '../services/geminiService';
 import {
   AIGlasswareIdentificationResult,
   aiIdentificationToCatalogTemplate,
+  extractCapacitiesFromText,
   inferCategoryAndImageKey,
+  stripCapacityFromName,
 } from '../utils/glasswareModelsUtils';
 import {
   normalizeImageToStudioStyle,
@@ -260,6 +262,31 @@ export default function GlasswareSmartAIModal({
     } finally {
       setIsAnalyzing(false);
     }
+  };
+
+  const handleOpenManualDraft = () => {
+    const cleanQuery = queryText.trim();
+    const inferred = inferCategoryAndImageKey(cleanQuery);
+    const extractedCaps = extractCapacitiesFromText(cleanQuery);
+    const cleanName = stripCapacityFromName(cleanQuery) || cleanQuery || 'صنف زجاجي جديد';
+
+    setNameAr(cleanName);
+    setDesignationFr('');
+    setTypeLabel(inferred.defaultType);
+    setCategory(inferred.category);
+    setMaterial('زجاج البوروسيليكات 3.3 (Pyrex)');
+    if (extractedCaps.length > 0) {
+      setCapacitiesText(extractedCaps.join(', '));
+      setDefaultCapacity(extractedCaps[0]);
+    } else {
+      setCapacitiesText('100 ml, 250 ml, 500 ml');
+      setDefaultCapacity('250 ml');
+    }
+    setSelectedImageKey(inferred.imageKey);
+    setImageSourceMode(uploadedBase64 && normalizedStudioUrl ? 'uploaded_studio' : 'studio_catalog');
+    setAiConfidenceNote('');
+    setMatchedCatalogId('');
+    setHasDraft(true);
   };
 
   const handleConfirm = async (e: React.FormEvent) => {
@@ -513,24 +540,35 @@ export default function GlasswareSmartAIModal({
                 <span className="text-[11px] font-medium text-secondary/75">
                   يستنتج الذكاء الاصطناعي الاسم الفرنسي، السعات القياسية، التحمل الحراري، والصورة المتناسقة
                 </span>
-                <button
-                  type="button"
-                  onClick={handleAnalyzeWithAI}
-                  disabled={isAnalyzing || (!queryText.trim() && !uploadedBase64)}
-                  className="px-5 py-2.5 rounded-xl bg-primary text-on-primary text-xs sm:text-sm font-bold flex items-center gap-2 shadow-sm hover:bg-primary/90 disabled:opacity-50 transition-colors"
-                >
-                  {isAnalyzing ? (
-                    <>
-                      <RefreshCw size={16} className="animate-spin" />
-                      <span>جاري التحليل الذكي...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Wand2 size={16} />
-                      <span>{hasDraft ? 'إعادة التحليل بالذكاء الاصطناعي' : 'تحليل وتجهيز المواصفات بالـ AI'}</span>
-                    </>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!hasDraft && (
+                    <button
+                      type="button"
+                      onClick={handleOpenManualDraft}
+                      className="px-4 py-2.5 rounded-xl border border-outline/20 bg-surface text-xs font-bold text-primary hover:bg-surface-container transition-colors"
+                    >
+                      تعبئة النموذج يدوياً
+                    </button>
                   )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={handleAnalyzeWithAI}
+                    disabled={isAnalyzing || (!queryText.trim() && !uploadedBase64)}
+                    className="px-5 py-2.5 rounded-xl bg-primary text-on-primary text-xs sm:text-sm font-bold flex items-center gap-2 shadow-sm hover:bg-primary/90 disabled:opacity-50 transition-colors"
+                  >
+                    {isAnalyzing ? (
+                      <>
+                        <RefreshCw size={16} className="animate-spin" />
+                        <span>جاري التحليل الذكي...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Wand2 size={16} />
+                        <span>{hasDraft ? 'إعادة التحليل بالذكاء الاصطناعي' : 'تحليل وتجهيز المواصفات بالـ AI'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
