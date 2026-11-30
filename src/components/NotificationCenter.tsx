@@ -7,6 +7,8 @@ import { db, getUserCollection, auth } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { Link } from 'react-router-dom';
+import { ROUTES } from '../config/routes';
+import { resolveNotificationLink } from '../utils/notificationRoutes';
 
 interface Notification {
   id: string;
@@ -46,21 +48,24 @@ export default function NotificationCenter() {
     if (!auth.currentUser) return;
 
     // Listen to low-stock chemicals
-    const chemQ = query(getUserCollection(schoolId, 'equipment'), where('quantity', '<=', 5));
+    const chemQ = query(getUserCollection(schoolId, 'chemicals'), where('quantity', '<=', 5));
     const unsubChem = onSnapshot(chemQ, (snap) => {
-      const chemNotifs = snap.docs.map(doc => ({
-        id: `chem_${doc.id}`,
-        title: 'نقص في المخزون',
-        description: `المادة ${doc.data().nameAr} وصلت للحد الأدنى (${doc.data().quantity} متبقي)`,
-        type: 'warning' as const,
-        date: new Date().toISOString(),
-        read: false,
-        link: '/chemicals',
-        icon: Package
-      }));
+      const chemNotifs = snap.docs.map(doc => {
+        const data = doc.data();
+        return {
+          id: `chem_${doc.id}`,
+          title: 'نقص في المخزون',
+          description: `المادة ${data.nameAr || data.name || 'غير محددة'} وصلت للحد الأدنى (${data.quantity ?? 0} متبقي)`,
+          type: 'warning' as const,
+          date: new Date().toISOString(),
+          read: false,
+          link: ROUTES.CHEMICALS,
+          icon: Package
+        };
+      });
       
       updateNotifications(chemNotifs, 'chem_');
-    });
+    }, () => {});
 
     // Listen to broken equipment
     const equipQ = query(getUserCollection(schoolId, 'equipment'), where('status', 'in', ['broken', 'maintenance']));
@@ -68,16 +73,16 @@ export default function NotificationCenter() {
       const equipNotifs = snap.docs.map(doc => ({
         id: `equip_${doc.id}`,
         title: 'تنبيه صيانة',
-        description: `العتاد ${doc.data().name} بحاجة إلى صيانة (${doc.data().status === 'broken' ? 'عاطل' : 'في الصيانة'})`,
+        description: `العتاد ${doc.data().name || 'جهاز مخبري'} بحاجة إلى صيانة (${doc.data().status === 'broken' ? 'عاطل' : 'في الصيانة'})`,
         type: 'alert' as const,
         date: new Date().toISOString(),
         read: false,
-        link: '/inventory/equipment',
+        link: ROUTES.EQUIPMENT,
         icon: Wrench
       }));
       
       updateNotifications(equipNotifs, 'equip_');
-    });
+    }, () => {});
 
     // Listen to expiring chemicals (within 30 days)
     const thirtyDaysFromNow = new Date();
@@ -85,7 +90,7 @@ export default function NotificationCenter() {
     const dateStr = thirtyDaysFromNow.toISOString().split('T')[0];
 
     const expiryQ = query(
-      getUserCollection(schoolId, 'equipment'), 
+      getUserCollection(schoolId, 'chemicals'), 
       where('expiryDate', '<=', dateStr),
       where('expiryDate', '!=', '')
     );
@@ -106,13 +111,13 @@ export default function NotificationCenter() {
           type: diffDays <= 0 ? 'alert' as const : 'warning' as const,
           date: new Date().toISOString(),
           read: false,
-          link: '/inventory/chemicals',
+          link: ROUTES.CHEMICALS,
           icon: ShieldAlert
         };
       });
       
       updateNotifications(expiryNotifs, 'expiry_');
-    });
+    }, () => {});
 
     // Listen to equipment calibration due (within 15 days)
     const fifteenDaysFromNow = new Date();
@@ -141,13 +146,13 @@ export default function NotificationCenter() {
           type: diffDays <= 0 ? 'alert' as const : 'warning' as const,
           date: new Date().toISOString(),
           read: false,
-          link: '/inventory/equipment',
+          link: ROUTES.EQUIPMENT,
           icon: Activity
         };
       });
 
       updateNotifications(calNotifs, 'cal_');
-    });
+    }, () => {});
 
     // Listen to central targeted announcements (system_announcements)
     const annQ = query(collection(db, 'system_announcements'), where('active', '==', true));
@@ -194,6 +199,7 @@ export default function NotificationCenter() {
             type: data.priority === 'high' || data.category === 'urgent' ? 'alert' : 'info',
             date: createdMs,
             read: false,
+            link: data.link ? resolveNotificationLink(data.link) : undefined,
             icon: FileText,
           });
         });
@@ -212,7 +218,7 @@ export default function NotificationCenter() {
       unsubCal();
       unsubAnn();
     };
-  }, [schoolId, currentRole, userProfile?.wilaya, userProfile?.directorate, userProfile?.educationLevel]);
+  }, [schoolId, currentRole, userProfile?.wilaya, userProfile?.directorate, userProfile?.educationLevel, auth.currentUser?.uid]);
 
   const updateNotifications = (newNotifs: Notification[], prefix: string) => {
     setNotifications(prev => {
@@ -242,9 +248,12 @@ export default function NotificationCenter() {
   return (
     <div className="relative" ref={dropdownRef}>
       <button 
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
         className="relative p-2.5 hover:bg-secondary-container/50 rounded-full transition-colors group flex items-center justify-center"
         title="مركز الإشعارات"
+        aria-label="مركز الإشعارات"
+        aria-expanded={isOpen}
       >
         <Bell size={20} className={cn(
           "transition-colors",
@@ -353,7 +362,7 @@ export default function NotificationCenter() {
                             
                             {notif.link && (
                               <Link 
-                                to={notif.link}
+                                to={resolveNotificationLink(notif.link)}
                                 onClick={() => setIsOpen(false)}
                                 className={cn(
                                   "inline-block mt-1.5 text-[10px] font-bold px-2.5 py-0.5 rounded-full transition-colors",

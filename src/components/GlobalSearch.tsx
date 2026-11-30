@@ -6,6 +6,8 @@ import { db, getUserCollection } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
 import { Link } from 'react-router-dom';
 import { cn } from '../lib/utils';
+import { ROUTES } from '../config/routes';
+import { resolveNotificationLink } from '../utils/notificationRoutes';
 
 interface SearchResult {
   id: string;
@@ -49,9 +51,9 @@ export default function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
       try {
         const [eqSnap, chemSnap, teacherSnap, expSnap] = await Promise.all([
           getDocs(query(getUserCollection(schoolId, 'equipment'), limit(5))),
-          getDocs(query(getUserCollection(schoolId, 'equipment'), limit(5))),
-          getDocs(query(getUserCollection(schoolId, 'equipment'), limit(5))),
-          getDocs(query(getUserCollection(schoolId, 'equipment'), limit(5)))
+          getDocs(query(getUserCollection(schoolId, 'chemicals'), limit(5))),
+          getDocs(query(getUserCollection(schoolId, 'teachers'), limit(5))),
+          getDocs(query(getUserCollection(schoolId, 'experiment_logs'), limit(5)))
         ]);
 
         const groupedResults: Record<string, SearchResult[]> = {
@@ -70,7 +72,7 @@ export default function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
               id: doc.id,
               title: data.name,
               type: 'equipment',
-              path: '/inventory/equipment',
+              path: ROUTES.EQUIPMENT,
               subtitle: data.category
             });
           }
@@ -79,12 +81,13 @@ export default function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
         // Process Chemicals
         chemSnap.docs.forEach(doc => {
           const data = doc.data();
-          if (data.name?.toLowerCase().includes(term)) {
+          const chemName = data.nameAr || data.name || '';
+          if (chemName.toLowerCase().includes(term)) {
             groupedResults['مواد كيميائية'].push({
               id: doc.id,
-              title: data.name,
+              title: chemName,
               type: 'chemical',
-              path: '/inventory/chemicals',
+              path: ROUTES.CHEMICALS,
               subtitle: data.formula
             });
           }
@@ -98,7 +101,7 @@ export default function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
               id: doc.id,
               title: data.name,
               type: 'teacher',
-              path: '/teachers',
+              path: ROUTES.TEACHERS,
               subtitle: data.subject
             });
           }
@@ -112,7 +115,7 @@ export default function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
               id: doc.id,
               title: data.title,
               type: 'report',
-              path: '/experiments',
+              path: ROUTES.LAB_EXPERIMENTS,
               subtitle: data.type
             });
           }
@@ -202,7 +205,7 @@ export default function GlobalSearch({ isOpen, onClose }: GlobalSearchProps) {
                     return (
                       <Link
                         key={`${result.type}-${result.id}`}
-                        to={result.path}
+                        to={resolveNotificationLink(result.path)}
                         onClick={onClose}
                         className="flex items-center gap-4 p-4 rounded-2xl hover:bg-primary/5 transition-all group"
                       >
