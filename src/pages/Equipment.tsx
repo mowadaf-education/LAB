@@ -63,6 +63,7 @@ import { useTranslation } from 'react-i18next';
 import { notifyGlobal } from '../context/FeedbackContext';
 import { ROUTES } from '../config/routes';
 import { formatMaintenanceTimestamp } from '../utils/equipmentSort';
+import { EQUIPMENT_STATUS_PRINT_META } from '../utils/equipmentStatusPrint';
 import * as XLSX from 'xlsx';
 
 type HeaderMenuKind = 'print' | 'export' | null;
@@ -141,6 +142,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     handleApproveUpdate,
     handleBulkSmartUpdate,
     filteredEquipment,
+    statusCounts,
     rowVirtualizer,
     parentRef,
     totalPieces,
@@ -336,7 +338,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                 <div
                   role="menu"
                   aria-label="خيارات الطباعة والمعاينة"
-                  className="absolute end-0 mt-2 w-64 rounded-xl bg-surface border border-outline/15 shadow-xl p-1.5 z-40"
+                  className="absolute end-0 mt-2 w-72 sm:w-80 max-h-[75vh] overflow-y-auto rounded-xl bg-surface border border-outline/15 shadow-xl p-1.5 z-40"
                 >
                   <button
                     type="button"
@@ -374,6 +376,35 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                     <Tag size={15} className="text-primary shrink-0" />
                     <span>{t('equipment.btn_print_cards', 'طباعة بطاقات / ملصقات الجرد')}</span>
                   </button>
+
+                  <div className="my-1.5 border-t border-outline/10" />
+                  <p className="px-3 py-1.5 text-[11px] font-bold text-on-surface/55">
+                    قوائم خاصة حسب الحالة
+                  </p>
+
+                  {EQUIPMENT_STATUS_PRINT_META.map((meta) => (
+                    <button
+                      key={meta.status}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        handlePrintList(meta.status);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={cn('w-2 h-2 rounded-full shrink-0', meta.dotClass)}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{meta.menuLabel}</span>
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-md bg-surface-container text-[11px] font-mono tabular-nums text-on-surface/75 shrink-0">
+                        {statusCounts[meta.status] || 0}
+                      </span>
+                    </button>
+                  ))}
                 </div>
               )}
             </div>

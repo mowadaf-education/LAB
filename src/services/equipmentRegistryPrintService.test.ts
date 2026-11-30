@@ -240,3 +240,31 @@ test('buildEquipmentRegistryCustomHtml supports dedicated Economist (المقت�
   assert.doesNotMatch(singleSignerHtml, /eq-reg-sig-principal/);
 });
 
+test('buildEquipmentRegistryCustomHtml renders status-specific custom document title and header label', () => {
+  const html = buildEquipmentRegistryCustomHtml({
+    items: [
+      {
+        id: 'eq-broken',
+        name: 'أوسيلوسكوب قديم',
+        type: 'tech',
+        serialNumber: '305',
+        status: 'broken',
+        totalQuantity: 1,
+        availableQuantity: 0,
+        brokenQuantity: 1,
+      },
+    ],
+    settings: DEFAULT_PRINT_SETTINGS,
+    documentTitleAr: 'قائمة خاصة بالوسائل التالفة والمقترحة للإسقاط',
+    documentTitleFr: 'LISTE SPÉCIALE DU MATÉRIEL ENDOMMAGÉ / PROPOSÉ À LA RÉFORME',
+    documentHeaderLabel: 'قائمة خاصة — تالف / مقترح للإسقاط',
+    filterSummary: 'قائمة خاصة حسب الحالة: تالف / مقترح للإسقاط',
+  });
+
+  assert.match(html, /قائمة خاصة بالوسائل التالفة والمقترحة للإسقاط/);
+  assert.match(html, /LISTE SPÉCIALE DU MATÉRIEL ENDOMMAGÉ \/ PROPOSÉ À LA RÉFORME/);
+  assert.match(html, /قائمة خاصة — تالف \/ مقترح للإسقاط/);
+  assert.match(html, /قائمة خاصة حسب الحالة: تالف \/ مقترح للإسقاط/);
+});
+
+

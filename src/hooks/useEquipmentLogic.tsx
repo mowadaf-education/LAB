@@ -11,13 +11,18 @@ import { PDFService } from '../services/pdfService';
 import { PrintService } from '../services/printService';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
-import { Equipment, MaintenanceLog, getEquipmentStatusLabel } from '../types/equipment';
+import { Equipment, EquipmentStatus, MaintenanceLog, getEquipmentStatusLabel } from '../types/equipment';
 import { formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import { generateEquipmentStickersHtml } from '../services/equipmentStickerService';
 import {
   buildEquipmentRegistryCustomHtml,
   resolveEquipmentFrenchDesignation,
 } from '../services/equipmentRegistryPrintService';
+import {
+  countEquipmentByStatus,
+  filterEquipmentByStatus,
+  getEquipmentStatusPrintMeta,
+} from '../utils/equipmentStatusPrint';
 import { notifyGlobal, confirmGlobal } from '../context/FeedbackContext';
 import {
   escapeEquipmentHtml,
@@ -797,26 +802,37 @@ export function useEquipmentLogic(isNested = false) {
     XLSX.writeFile(workbook, `جرد_العتاد_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
-  const handlePrintList = () => {
+  const handlePrintList = (targetStatus?: EquipmentStatus) => {
     const today = new Date();
     const formattedDate = `${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}`;
+    const statusMeta = targetStatus ? getEquipmentStatusPrintMeta(targetStatus) : null;
+
+    const targetItems = targetStatus
+      ? sortEquipmentItems(filterEquipmentByStatus(equipment, targetStatus), sortField, sortDirection)
+      : filteredEquipment;
 
     const filterParts: string[] = [];
-    if (filterType !== 'all') {
-      filterParts.push(
-        filterType === 'glassware' ? 'الزجاجيات' : filterType === 'tech' ? 'الأجهزة التقنية' : 'وسائل أخرى'
-      );
+    if (!targetStatus) {
+      if (filterType !== 'all') {
+        filterParts.push(
+          filterType === 'glassware' ? 'الزجاجيات' : filterType === 'tech' ? 'الأجهزة التقنية' : 'وسائل أخرى'
+        );
+      }
+      if (filterStatus !== 'all') {
+        filterParts.push(`الحالة: ${getEquipmentStatusLabel(filterStatus)}`);
+      }
+      if (filterExitStatus === 'active') filterParts.push('العتاد النشط فقط');
+      if (filterExitStatus === 'exited') filterParts.push('العتاد المخرج / المسقط');
     }
-    if (filterStatus !== 'all') {
-      filterParts.push(`الحالة: ${getEquipmentStatusLabel(filterStatus)}`);
-    }
-    if (filterExitStatus === 'active') filterParts.push('العتاد النشط فقط');
-    if (filterExitStatus === 'exited') filterParts.push('العتاد المخرج / المسقط');
-    const filterSummary = filterParts.length > 0 ? `نطاق العرض: ${filterParts.join(' · ')}` : undefined;
+    const filterSummary = statusMeta
+      ? statusMeta.filterSummary
+      : filterParts.length > 0
+      ? `نطاق العرض: ${filterParts.join(' · ')}`
+      : undefined;
 
     const renderRegistryHtml = (activeSettings = printSettings) =>
       buildEquipmentRegistryCustomHtml({
-        items: filteredEquipment,
+        items: targetItems,
         settings: activeSettings,
         schoolInfo: {
           directorate,
@@ -829,6 +845,9 @@ export function useEquipmentLogic(isNested = false) {
         },
         generatedDate: today,
         filterSummary,
+        documentTitleAr: statusMeta?.titleAr,
+        documentTitleFr: statusMeta?.titleFr,
+        documentHeaderLabel: statusMeta?.headerDocLabel,
       });
 
     const headers = [
@@ -846,7 +865,7 @@ export function useEquipmentLogic(isNested = false) {
       'المراجعة العشرية',
       'ملاحظات',
     ];
-    const rows = filteredEquipment.map((e, index) => {
+    const rows = targetItems.map((e, index) => {
       const qtyTotal = Math.max(0, Number(e.totalQuantity) || 0);
       const qtyBroken = Math.max(0, Number(e.brokenQuantity) || 0);
       const qtyAvail =
@@ -870,22 +889,33 @@ export function useEquipmentLogic(isNested = false) {
       ];
     });
 
-    const totalQuantity = filteredEquipment.reduce((acc, curr) => acc + (Number(curr.totalQuantity) || 0), 0);
-    const functionalCount = filteredEquipment.filter(e => e.status === 'functional').length;
+    const totalQuantity = targetItems.reduce((acc, curr) => acc + (Number(curr.totalQuantity) || 0), 0);
+    const availableQuantity = targetItems.reduce((acc, curr) => acc + (Number(curr.availableQuantity) || 0), 0);
+    const brokenQuantity = targetItems.reduce((acc, curr) => acc + (Number(curr.brokenQuantity) || 0), 0);
+    const functionalCount = targetItems.filter(e => e.status === 'functional').length;
 
     openPrintPreview({
-      title: 'سجل الوسائل التعليمية للمؤسسة',
-      subtitle: `المؤسسة: ${schoolName} · عدد البنود: ${filteredEquipment.length} · التاريخ: ${formattedDate}`,
+      title: statusMeta ? statusMeta.titleAr : 'سجل الوسائل التعليمية للمؤسسة',
+      subtitle: statusMeta
+        ? `المؤسسة: ${schoolName} · الحالة: ${statusMeta.statusLabel} · عدد البنود: ${targetItems.length} · التاريخ: ${formattedDate}`
+        : `المؤسسة: ${schoolName} · عدد البنود: ${targetItems.length} · التاريخ: ${formattedDate}`,
       type: 'table',
       suggestedOrientation: 'landscape',
       headers,
       rows,
-      summaryCards: [
-        { label: 'إجمالي البنود المسجلة', value: filteredEquipment.length },
-        { label: 'إجمالي القطع والتجهيزات', value: totalQuantity },
-        { label: 'الأجهزة السليمة والجاهزة', value: functionalCount },
-        { label: 'تحت الصيانة أو الإسقاط', value: filteredEquipment.length - functionalCount }
-      ],
+      summaryCards: statusMeta
+        ? [
+            { label: 'عدد البنود في القائمة', value: targetItems.length },
+            { label: 'إجمالي الوحدات', value: totalQuantity },
+            { label: 'الوحدات الصالحة', value: availableQuantity },
+            { label: 'الوحدات التالفة', value: brokenQuantity },
+          ]
+        : [
+            { label: 'إجمالي البنود المسجلة', value: targetItems.length },
+            { label: 'إجمالي القطع والتجهيزات', value: totalQuantity },
+            { label: 'الأجهزة السليمة والجاهزة', value: functionalCount },
+            { label: 'تحت الصيانة أو الإسقاط', value: targetItems.length - functionalCount }
+          ],
       customHtml: renderRegistryHtml(printSettings),
       renderCustomHtml: (activeSettings) => renderRegistryHtml(activeSettings),
     });
@@ -1273,6 +1303,7 @@ export function useEquipmentLogic(isNested = false) {
     overscan: 10,
   });
 
+  const statusCounts = useMemo(() => countEquipmentByStatus(equipment), [equipment]);
   const totalPieces = equipment.reduce((acc, curr) => acc + (Number(curr.totalQuantity) || 0), 0);
   const totalAvailable = equipment.reduce((acc, curr) => acc + (Number(curr.availableQuantity) || 0), 0);
   const totalBroken = equipment.reduce((acc, curr) => acc + (Number(curr.brokenQuantity) || 0), 0);
@@ -1351,6 +1382,7 @@ export function useEquipmentLogic(isNested = false) {
     handleApproveUpdate,
     handleBulkSmartUpdate,
     filteredEquipment,
+    statusCounts,
     rowVirtualizer,
     parentRef,
     totalPieces,

@@ -28,6 +28,9 @@ export interface BuildEquipmentRegistryHtmlParams {
   schoolInfo?: EquipmentRegistrySchoolInfo;
   generatedDate?: Date;
   filterSummary?: string;
+  documentTitleAr?: string;
+  documentTitleFr?: string;
+  documentHeaderLabel?: string;
 }
 
 interface LabFrenchEntry {
@@ -511,6 +514,9 @@ export function buildEquipmentRegistryCustomHtml({
   schoolInfo = {},
   generatedDate = new Date(),
   filterSummary,
+  documentTitleAr,
+  documentTitleFr,
+  documentHeaderLabel,
 }: BuildEquipmentRegistryHtmlParams): string {
   const inst = settings.institution || DEFAULT_PRINT_SETTINGS.institution;
   const layout = settings.layout || DEFAULT_PRINT_SETTINGS.layout;
@@ -748,7 +754,7 @@ export function buildEquipmentRegistryCustomHtml({
 <html dir="rtl" lang="ar">
 <head>
   <meta charset="UTF-8" />
-  <title>سجل الوسائل التعليمية للمؤسسة — ${escapeEquipmentHtml(activeSchool)}</title>
+  <title>${escapeEquipmentHtml(documentTitleAr || 'سجل الوسائل التعليمية للمؤسسة')} — ${escapeEquipmentHtml(activeSchool)}</title>
   <style>
     @page {
       size: ${paperSize} ${pageOrientation};
@@ -1162,7 +1168,7 @@ export function buildEquipmentRegistryCustomHtml({
         <div class="eq-reg-header-left">
           <div class="eq-reg-header-left-row">
             <strong>الوثيقة:</strong>
-            <span>سجل الجرد العام للوسائل التعليمية</span>
+            <span>${escapeEquipmentHtml(documentHeaderLabel || 'سجل الجرد العام للوسائل التعليمية')}</span>
           </div>
           <div class="eq-reg-header-left-row">
             <strong>السنة الدراسية:</strong>
@@ -1180,8 +1186,8 @@ export function buildEquipmentRegistryCustomHtml({
     ` : ''}
 
     <div class="eq-reg-banner title-banner">
-      <h1 class="eq-reg-banner-ar">سجل الوسائل التعليمية للمؤسسة</h1>
-      <div class="eq-reg-banner-fr">REGISTRE OFFICIEL D’INVENTAIRE GÉNÉRAL DU MATÉRIEL DIDACTIQUE</div>
+      <h1 class="eq-reg-banner-ar">${escapeEquipmentHtml(documentTitleAr || 'سجل الوسائل التعليمية للمؤسسة')}</h1>
+      <div class="eq-reg-banner-fr">${escapeEquipmentHtml(documentTitleFr || 'REGISTRE OFFICIEL D’INVENTAIRE GÉNÉRAL DU MATÉRIEL DIDACTIQUE')}</div>
       ${filterSummary ? `<div class="eq-reg-banner-meta">${escapeEquipmentHtml(filterSummary)}</div>` : ''}
     </div>
 

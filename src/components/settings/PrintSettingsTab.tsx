@@ -633,6 +633,25 @@ export default function PrintSettingsTab({ profileRank }: PrintSettingsTabProps)
                   className="w-full px-4 py-2.5 rounded-xl bg-surface border border-outline-variant/30 text-xs font-semibold"
                 />
               </div>
+
+              <div className="p-4 bg-surface-container rounded-2xl space-y-3">
+                <label className="flex items-center justify-between font-bold text-xs text-primary">
+                  <span>خانة المقتصد / المسير المالي</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(sig.showEconomist)}
+                    onChange={(e) => updateSettings({ signatures: { ...sig, showEconomist: e.target.checked } })}
+                    className="w-4 h-4 rounded text-primary"
+                  />
+                </label>
+                <input
+                  type="text"
+                  value={sig.economistTitle || 'المقتصد / المسير المالي'}
+                  onChange={(e) => updateSettings({ signatures: { ...sig, economistTitle: e.target.value } })}
+                  placeholder="الصفة (مثال: المقتصد / المسير المالي)"
+                  className="w-full px-4 py-2.5 rounded-xl bg-surface border border-outline-variant/30 text-xs font-semibold"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3">
