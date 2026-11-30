@@ -66,6 +66,8 @@ export interface SignaturesPrintSettings {
   inspectorTitle: string;
   showNazir?: boolean;
   nazirTitle?: string;
+  showEconomist?: boolean;
+  economistTitle?: string;
   signersCount?: number;
   reserveStampSpace: boolean;
   customDisclaimer: string;
@@ -148,6 +150,8 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
     inspectorTitle: 'مفتش المادة',
     showNazir: true,
     nazirTitle: 'الناظر',
+    showEconomist: false,
+    economistTitle: 'المقتصد / المسير المالي',
     signersCount: 3,
     reserveStampSpace: true,
     customDisclaimer: 'وثيقة رسمية مصادق عليها صادرة عن النظام الرقمي للمخابر المدرسية'

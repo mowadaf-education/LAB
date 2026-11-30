@@ -165,3 +165,78 @@ test('buildEquipmentRegistryCustomHtml responds to PrintSettings flags (B&W, Man
   assert.match(html, /@page :left[\s\S]*margin-right:\s*22mm/);
   assert.match(html, /@page :right[\s\S]*margin-left:\s*22mm/);
 });
+
+test('buildEquipmentRegistryCustomHtml supports dedicated Economist (المقتصد) signer without truncating Principal', () => {
+  const defaultHtml = buildEquipmentRegistryCustomHtml({
+    items: [
+      {
+        id: 'eq-4',
+        name: 'مجهر ضوئي',
+        type: 'tech',
+        serialNumber: '201',
+        status: 'functional',
+        totalQuantity: 1,
+        availableQuantity: 1,
+        brokenQuantity: 0,
+      },
+    ],
+    settings: DEFAULT_PRINT_SETTINGS,
+  });
+
+  // By default showEconomist is false and Nazir is standalone
+  assert.match(defaultHtml, /eq-reg-sig-nazir/);
+  assert.doesNotMatch(defaultHtml, /eq-reg-sig-economist/);
+  assert.match(defaultHtml, /eq-reg-sig-principal/);
+
+  // Enabling showEconomist adds dedicated Economist box and preserves Principal even with signersCount: 3 or 2
+  const withEconomistSettings = {
+    ...DEFAULT_PRINT_SETTINGS,
+    signatures: {
+      ...DEFAULT_PRINT_SETTINGS.signatures,
+      showNazir: true,
+      showEconomist: true,
+      economistTitle: 'المقتصد الرئيسي للمؤسسة',
+      signersCount: 3,
+    },
+  };
+
+  const withEconomistHtml = buildEquipmentRegistryCustomHtml({
+    items: [
+      {
+        id: 'eq-5',
+        name: 'مولد كهربائي',
+        type: 'tech',
+        serialNumber: '202',
+        status: 'functional',
+        totalQuantity: 1,
+        availableQuantity: 1,
+        brokenQuantity: 0,
+      },
+    ],
+    settings: withEconomistSettings,
+  });
+
+  assert.match(withEconomistHtml, /eq-reg-sig-lab/);
+  assert.match(withEconomistHtml, /eq-reg-sig-nazir/);
+  assert.match(withEconomistHtml, /eq-reg-sig-economist/);
+  assert.match(withEconomistHtml, /المقتصد الرئيسي للمؤسسة/);
+  assert.match(withEconomistHtml, /eq-reg-sig-principal/);
+
+  // Signers count 1 without optional signers hides Nazir & Principal
+  const singleSignerHtml = buildEquipmentRegistryCustomHtml({
+    items: [],
+    settings: {
+      ...DEFAULT_PRINT_SETTINGS,
+      signatures: {
+        ...DEFAULT_PRINT_SETTINGS.signatures,
+        signersCount: 1,
+        showEconomist: false,
+      },
+    },
+  });
+
+  assert.match(singleSignerHtml, /eq-reg-sig-lab/);
+  assert.doesNotMatch(singleSignerHtml, /eq-reg-sig-nazir/);
+  assert.doesNotMatch(singleSignerHtml, /eq-reg-sig-principal/);
+});
+

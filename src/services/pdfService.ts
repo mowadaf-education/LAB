@@ -26,6 +26,9 @@ export interface LabReportPDFOptions {
   orientation?: 'p' | 'portrait' | 'l' | 'landscape';
   summaryCards?: { label: string; value: string | number }[];
   showSignatures?: boolean;
+  showNazir?: boolean;
+  showEconomist?: boolean;
+  economistTitle?: string;
   notes?: string;
   labManagerTitle?: string;
   save?: boolean;
@@ -326,37 +329,31 @@ export class PDFService {
       doc.setTextColor(30, 45, 25);
       
       const showNazir = options.showNazir !== false;
-      const sigCount = showNazir ? 3 : 2;
-      const sigColWidth = (pageWidth - margin * 2) / sigCount;
-
-      // 1. Right: Lab Officer
-      const x1 = pageWidth - margin - (sigColWidth / 2);
-      doc.setFont(fontName, 'bold');
-      doc.setFontSize(9);
-      doc.text(this.processArabic(resolveActiveLabRank(options.labManagerTitle)), x1, currentY, { align: 'center' });
-      doc.setFont(fontName, 'normal');
-      doc.setFontSize(7.5);
-      doc.text(this.processArabic('(الختم والإمضاء)'), x1, currentY + 4.5, { align: 'center' });
-
-      // 2. Center: Nazir
+      const showEconomist = options.showEconomist === true;
+      const pdfSigners: Array<{ title: string; subtitle: string }> = [
+        { title: resolveActiveLabRank(options.labManagerTitle), subtitle: '(الختم والإمضاء)' },
+      ];
       if (showNazir) {
-        const x2 = margin + (pageWidth - margin * 2) / 2;
+        pdfSigners.push({ title: 'الناظر', subtitle: '(الختم والإمضاء)' });
+      }
+      if (showEconomist) {
+        pdfSigners.push({
+          title: options.economistTitle?.trim() || 'المقتصد / المسير المالي',
+          subtitle: '(الختم والإمضاء)',
+        });
+      }
+      pdfSigners.push({ title: 'مدير(ة) المؤسسة', subtitle: '(الختم والإمضاء)' });
+
+      const sigColWidth = (pageWidth - margin * 2) / pdfSigners.length;
+      pdfSigners.forEach((signer, idx) => {
+        const centerX = pageWidth - margin - sigColWidth * (idx + 0.5);
         doc.setFont(fontName, 'bold');
         doc.setFontSize(9);
-        doc.text(this.processArabic('الناظر'), x2, currentY, { align: 'center' });
+        doc.text(this.processArabic(signer.title), centerX, currentY, { align: 'center' });
         doc.setFont(fontName, 'normal');
         doc.setFontSize(7.5);
-        doc.text(this.processArabic('(الختم والإمضاء)'), x2, currentY + 4.5, { align: 'center' });
-      }
-
-      // 3. Left: Principal
-      const x3 = margin + (sigColWidth / 2);
-      doc.setFont(fontName, 'bold');
-      doc.setFontSize(9);
-      doc.text(this.processArabic('مدير(ة) المؤسسة'), x3, currentY, { align: 'center' });
-      doc.setFont(fontName, 'normal');
-      doc.setFontSize(7.5);
-      doc.text(this.processArabic('(الختم والإمضاء)'), x3, currentY + 4.5, { align: 'center' });
+        doc.text(this.processArabic(signer.subtitle), centerX, currentY + 4.5, { align: 'center' });
+      });
     }
 
     if (options.save !== false) {

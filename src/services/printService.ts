@@ -788,6 +788,11 @@ export class PrintService {
         display: none !important;
       }
     ` : ''}
+    ${!settings.signatures.showEconomist ? `
+      .signatures-grid .sig-box-economist {
+        display: none !important;
+      }
+    ` : ''}
     ${settings.signatures.signersCount === 1 ? `
       .signatures-grid .sig-box:nth-child(2),
       .signatures-grid .sig-box:nth-child(3),
@@ -1252,6 +1257,16 @@ export class PrintService {
       <div class="signature-card">
         <div>
           <div class="signature-card-title">${(sig.nazirTitle || 'الناظر').replace(/ناظر\s*الدروس/g, 'الناظر')}</div>
+          <div class="signature-card-subtitle">(الختم والإمضاء)</div>
+        </div>
+        ${sig.reserveStampSpace ? `<div class="stamp-circle-zone">موضع الختم</div>` : ''}
+      </div>
+      ` : ''}
+
+      ${sig.showEconomist ? `
+      <div class="signature-card">
+        <div>
+          <div class="signature-card-title">${sig.economistTitle || 'المقتصد / المسير المالي'}</div>
           <div class="signature-card-subtitle">(الختم والإمضاء)</div>
         </div>
         ${sig.reserveStampSpace ? `<div class="stamp-circle-zone">موضع الختم</div>` : ''}
@@ -1811,29 +1826,40 @@ export class PrintService {
             </table>
           ` : ''}
 
-          ${(sig.showSignatures && !hasBuiltInSignatures) ? `
+          ${(sig.showSignatures && !hasBuiltInSignatures) ? (() => {
+            const wordColCount = 2 + (sig.showNazir ? 1 : 0) + (sig.showEconomist ? 1 : 0);
+            const wordColWidth = `${(100 / wordColCount).toFixed(1)}%`;
+            return `
             <table class="signatures-table" dir="rtl">
               <tr>
-                <td style="width: ${sig.showNazir ? '33.3%' : '50%'};">
+                <td style="width: ${wordColWidth};">
                   <div class="sig-title">${resolveActiveLabRank(sig.labManagerTitle)}</div>
                   <div class="sig-space">(الختم والإمضاء)</div>
                   <div style="font-size: 7.5pt; color: #777;">حرر بتاريخ: ....................</div>
                 </td>
                 ${sig.showNazir ? `
-                <td style="width: 33.3%;">
+                <td style="width: ${wordColWidth};">
                   <div class="sig-title">${(sig.nazirTitle || 'الناظر').replace(/ناظر\s*الدروس/g, 'الناظر')}</div>
                   <div class="sig-space">(الختم والإمضاء)</div>
                   <div style="font-size: 7.5pt; color: #777;">الختم ومصادقة</div>
                 </td>
                 ` : ''}
-                <td style="width: ${sig.showNazir ? '33.3%' : '50%'};">
+                ${sig.showEconomist ? `
+                <td style="width: ${wordColWidth};">
+                  <div class="sig-title">${sig.economistTitle || 'المقتصد / المسير المالي'}</div>
+                  <div class="sig-space">(الختم والإمضاء)</div>
+                  <div style="font-size: 7.5pt; color: #777;">التأشيرة المالية</div>
+                </td>
+                ` : ''}
+                <td style="width: ${wordColWidth};">
                   <div class="sig-title">${sig.principalTitle || 'مدير(ة) المؤسسة'}</div>
                   <div class="sig-space">(الختم والإمضاء)</div>
                   <div style="font-size: 7.5pt; color: #777;">في: .............................</div>
                 </td>
               </tr>
             </table>
-          ` : ''}
+          `;
+          })() : ''}
 
           <table class="footer-table" dir="rtl">
             <tr>

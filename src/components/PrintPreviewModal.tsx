@@ -90,6 +90,8 @@ export default function PrintPreviewModal() {
   const [localCopies, setLocalCopies] = useState<number>(1);
   const [localSignersCount, setLocalSignersCount] = useState<number | null>(null);
   const [localShowNazir, setLocalShowNazir] = useState<boolean | null>(null);
+  const [localShowEconomist, setLocalShowEconomist] = useState<boolean | null>(null);
+  const [localEconomistTitle, setLocalEconomistTitle] = useState<string | null>(null);
   const [localShowTeacher, setLocalShowTeacher] = useState<boolean | null>(null);
   const [localShowInspector, setLocalShowInspector] = useState<boolean | null>(null);
   const [localFontFamily, setLocalFontFamily] = useState<'Cairo' | 'Amiri' | 'ManaraDocs' | 'system' | null>(null);
@@ -155,6 +157,8 @@ export default function PrintPreviewModal() {
       setLocalCopies(1);
       setLocalSignersCount(null);
       setLocalShowNazir(null);
+      setLocalShowEconomist(null);
+      setLocalEconomistTitle(null);
       setLocalShowTeacher(null);
       setLocalShowInspector(null);
       setLocalFontFamily(null);
@@ -209,6 +213,8 @@ export default function PrintPreviewModal() {
   const copies = localCopies || 1;
   const signersCount = localSignersCount !== null ? localSignersCount : (globalSettings.signatures?.signersCount || 3);
   const showNazir = localShowNazir !== null ? localShowNazir : (globalSettings.signatures?.showNazir ?? true);
+  const showEconomist = localShowEconomist !== null ? localShowEconomist : (globalSettings.signatures?.showEconomist ?? false);
+  const economistTitle = localEconomistTitle !== null ? localEconomistTitle : (globalSettings.signatures?.economistTitle || 'المقتصد / المسير المالي');
   const showTeacher = localShowTeacher !== null ? localShowTeacher : (globalSettings.signatures?.showTeacher ?? false);
   const showInspector = localShowInspector !== null ? localShowInspector : (globalSettings.signatures?.showInspector ?? false);
 
@@ -249,6 +255,8 @@ export default function PrintPreviewModal() {
         showSignatures,
         reserveStampSpace: stampSpace,
         showNazir,
+        showEconomist,
+        economistTitle,
         showTeacher,
         showInspector,
         signersCount
@@ -280,6 +288,8 @@ export default function PrintPreviewModal() {
     copies,
     signersCount,
     showNazir,
+    showEconomist,
+    economistTitle,
     showTeacher,
     showInspector
   ]);
@@ -337,6 +347,8 @@ export default function PrintPreviewModal() {
         summaryCards: previewData.summaryCards || [],
         showSignatures,
         showNazir,
+        showEconomist,
+        economistTitle,
         labManagerTitle: activeLabRank,
         notes: previewData.notes,
         save: true
@@ -381,6 +393,8 @@ export default function PrintPreviewModal() {
         summaryCards: previewData.summaryCards || [],
         showSignatures,
         showNazir,
+        showEconomist,
+        economistTitle,
         labManagerTitle: activeLabRank,
         notes: previewData.notes,
         save: false
@@ -461,6 +475,8 @@ export default function PrintPreviewModal() {
     setLocalCopies(1);
     setLocalSignersCount(null);
     setLocalShowNazir(null);
+    setLocalShowEconomist(null);
+    setLocalEconomistTitle(null);
     setLocalShowTeacher(null);
     setLocalShowInspector(null);
     setLocalFontFamily(null);
@@ -1108,6 +1124,11 @@ export default function PrintPreviewModal() {
                             display: none !important;
                           }
                         ` : ''}
+                        ${!showEconomist ? `
+                          .custom-rendered-sheet .signatures-grid .sig-box-economist {
+                            display: none !important;
+                          }
+                        ` : ''}
                         ${signersCount === 1 ? `
                           .custom-rendered-sheet .signatures-grid .sig-box:nth-child(2),
                           .custom-rendered-sheet .signatures-grid .sig-box:nth-child(3),
@@ -1386,6 +1407,20 @@ export default function PrintPreviewModal() {
                             <div className="flex-1 border border-dashed border-neutral-300 rounded p-2 bg-neutral-50 flex flex-col justify-between min-h-[85px]">
                               <div>
                                 <div className="text-[11px] font-bold text-neutral-800">{(sig.nazirTitle || 'الناظر').replace(/ناظر\s*الدروس/g, 'الناظر')}</div>
+                                <div className="text-[9px] text-neutral-500">(الختم والإمضاء)</div>
+                              </div>
+                              {stampSpace && (
+                                <div className="w-12 h-12 rounded-full border border-dotted border-neutral-300 mx-auto my-1 flex items-center justify-center text-[8px] text-neutral-400">
+                                  موضع الختم
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {showEconomist && (
+                            <div className="flex-1 border border-dashed border-neutral-300 rounded p-2 bg-neutral-50 flex flex-col justify-between min-h-[85px]">
+                              <div>
+                                <div className="text-[11px] font-bold text-neutral-800">{economistTitle.trim() || 'المقتصد / المسير المالي'}</div>
                                 <div className="text-[9px] text-neutral-500">(الختم والإمضاء)</div>
                               </div>
                               {stampSpace && (
@@ -2589,6 +2624,34 @@ export default function PrintPreviewModal() {
                                       className="rounded text-primary focus:ring-primary w-4 h-4"
                                     />
                                   </label>
+
+                                  {/* Economist (المقتصد) signature and stamp */}
+                                  <div className="rounded-xl border border-outline-variant/20 hover:bg-surface-container/50 transition-colors">
+                                    <label className="flex items-center justify-between text-xs font-bold text-secondary cursor-pointer p-2.5">
+                                      <div>
+                                        <span className="block font-bold text-primary">المقتصد (الختم والإمضاء)</span>
+                                        <span className="text-[10px] text-secondary font-normal">إدراج خانة تأشيرة وختم المقتصد / المسير المالي</span>
+                                      </div>
+                                      <input
+                                        type="checkbox"
+                                        checked={showEconomist}
+                                        onChange={(e) => setLocalShowEconomist(e.target.checked)}
+                                        className="rounded text-primary focus:ring-primary w-4 h-4"
+                                      />
+                                    </label>
+                                    {showEconomist && (
+                                      <div className="px-2.5 pb-2.5">
+                                        <input
+                                          type="text"
+                                          value={economistTitle}
+                                          onChange={(e) => setLocalEconomistTitle(e.target.value)}
+                                          placeholder="مثال: المقتصد / المسير المالي"
+                                          aria-label="تخصيص صفة المقتصد"
+                                          className="w-full px-3 py-1.5 rounded-lg border border-outline-variant/30 text-[11px] font-bold bg-surface focus:border-primary outline-none"
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
 
                                   {/* Teacher signature */}
                                   <label className="flex items-center justify-between text-xs font-bold text-secondary cursor-pointer p-2.5 rounded-xl hover:bg-surface-container/50 border border-outline-variant/20 transition-colors">

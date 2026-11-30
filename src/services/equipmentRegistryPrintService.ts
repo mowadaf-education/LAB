@@ -607,44 +607,47 @@ export function buildEquipmentRegistryCustomHtml({
   if (sig.showLabManager !== false) {
     resolvedSigners.push({
       title: activeLabRank,
-      subtitle: 'مسك وضبط السجل العام',
+      subtitle: '(الختم والإمضاء)',
       className: 'eq-reg-sig-lab',
     });
   }
-  if (sig.showNazir !== false) {
+  if (sig.signersCount !== 1 && sig.showNazir !== false) {
     resolvedSigners.push({
-      title: (sig.nazirTitle || 'الناظر / المقتصد').replace(/ناظر\s*الدروس/g, 'الناظر'),
-      subtitle: 'المراقبة البيداغوجية والمالية',
+      title: (sig.nazirTitle || 'الناظر').replace(/ناظر\s*الدروس/g, 'الناظر'),
+      subtitle: '(الختم والإمضاء)',
       className: 'eq-reg-sig-nazir',
+    });
+  }
+  if (sig.showEconomist) {
+    resolvedSigners.push({
+      title: (sig.economistTitle || 'المقتصد / المسير المالي').trim() || 'المقتصد / المسير المالي',
+      subtitle: '(الختم والإمضاء)',
+      className: 'eq-reg-sig-economist',
     });
   }
   if (sig.showTeacher) {
     resolvedSigners.push({
       title: sig.teacherTitle || 'الأستاذ مسؤول المادة',
-      subtitle: 'المعاينة التقنية والتربوية',
+      subtitle: '(الختم والإمضاء)',
       className: 'eq-reg-sig-teacher',
     });
   }
   if (sig.showInspector) {
     resolvedSigners.push({
       title: sig.inspectorTitle || 'مفتش المادة / التسيير المالي',
-      subtitle: 'تأشيرة التفتيش والزيارة',
+      subtitle: '(الختم والإمضاء)',
       className: 'eq-reg-sig-inspector',
     });
   }
-  if (sig.showPrincipal !== false) {
+  if (sig.signersCount !== 1 && sig.showPrincipal !== false) {
     resolvedSigners.push({
       title: sig.principalTitle || 'مدير(ة) المؤسسة',
-      subtitle: 'المصادقة والختم الرسمي',
+      subtitle: '(الختم والإمضاء)',
       className: 'eq-reg-sig-principal',
     });
   }
 
-  const requestedSignersCount = sig.signersCount || resolvedSigners.length;
-  const visibleSigners =
-    sig.showSignatures === false
-      ? []
-      : resolvedSigners.slice(0, Math.max(1, requestedSignersCount));
+  const visibleSigners = sig.showSignatures === false ? [] : resolvedSigners;
 
   const tableRowsHtml = items
     .map((item, idx) => {
