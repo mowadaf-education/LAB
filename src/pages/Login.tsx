@@ -14,7 +14,10 @@ import {
   signInAnonymously
 } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
-import { auth, db, checkIsAdmin } from '../firebase';
+import { auth, db, checkIsAdmin, ensureFraudDefenseInitialized } from '../firebase';
+import { getFraudDefenseAuthErrorMessage, isFraudDefenseAuthError } from '../utils/fraudDefense';
+import { parseLoginIdentifier } from '../utils/authIdentifier';
+import { resolveEmailForLogin } from '../services/authIdentifierService';
 import { 
   Lock as LockIcon, 
   User, 
@@ -47,12 +50,6 @@ import { useUserRole, ROLE_CONFIGS } from '../context/UserRoleContext';
 import { ROUTES } from '../config/routes';
 import { Teacher } from '../types/teachers';
 import { getTeachers } from '../lib/api/teachers';
-
-declare global {
-  interface Window {
-    grecaptcha: any;
-  }
-}
 
 interface LoginProps {
   onRoleLogin?: () => void;
@@ -247,20 +244,31 @@ export default function Login({ onRoleLogin }: LoginProps) {
 
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email) {
-      setError('يرجى إدخال البريد الإلكتروني أولاً.');
+    const parsedIdentifier = parseLoginIdentifier(email);
+    if (!parsedIdentifier.valid) {
+      setError(parsedIdentifier.error || 'يرجى إدخال البريد الإلكتروني أو اسم المستخدم أو رقم الهاتف.');
       return;
     }
     setError('');
     setSuccessInfo(null);
     setLoading(true);
     try {
-      await sendPasswordResetEmail(auth, email.trim());
-      setSuccessInfo('تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني بنجاح. يرجى مراجعة صندوق الوارد (أو مجلد الرسائل غير المرغوب فيها Spam).');
+      await ensureFraudDefenseInitialized();
+      const resolved = await resolveEmailForLogin(email);
+      await sendPasswordResetEmail(auth, resolved.email);
+      setSuccessInfo('تم إرسال رابط إعادة تعيين كلمة المرور إلى البريد الإلكتروني المرتبط بحسابك بنجاح. يرجى مراجعة صندوق الوارد (أو مجلد الرسائل غير المرغوب فيها Spam).');
       setIsResetting(false);
     } catch (err: any) {
       console.warn('Reset password notice:', err?.code || err?.message);
-      if (err.code === 'auth/user-not-found') {
+      const fraudMsg = getFraudDefenseAuthErrorMessage(
+        err,
+        typeof window !== 'undefined' ? window.location.hostname : undefined
+      );
+      if (fraudMsg) {
+        setError(fraudMsg);
+      } else if (err?.code === 'auth/invalid-login-identifier' || err?.code === 'auth/identifier-not-found') {
+        setError(err.message);
+      } else if (err.code === 'auth/user-not-found') {
         setError('هذا البريد الإلكتروني غير مسجل لدينا في النظام.');
       } else if (err.code === 'auth/invalid-email') {
         setError('صيغة عنوان البريد الإلكتروني غير صالحة.');
@@ -276,17 +284,30 @@ export default function Login({ onRoleLogin }: LoginProps) {
     e.preventDefault();
     setError('');
     setSuccessInfo(null);
-    setLoading(true);
-    
-    if (!isLogin && password !== confirmPassword) {
-      setError('كلمات المرور غير متطابقة.');
-      setLoading(false);
+
+    const parsedIdentifier = parseLoginIdentifier(email);
+    if (!parsedIdentifier.valid) {
+      setError(parsedIdentifier.error || 'يرجى إدخال البريد الإلكتروني أو اسم المستخدم أو رقم الهاتف.');
       return;
     }
 
+    if (!isLogin && parsedIdentifier.kind !== 'email') {
+      setError('يرجى إدخال بريد إلكتروني صالح لإنشاء حساب جديد.');
+      return;
+    }
+
+    if (!isLogin && password !== confirmPassword) {
+      setError('كلمات المرور غير متطابقة.');
+      return;
+    }
+
+    setLoading(true);
+
     try {
+      await ensureFraudDefenseInitialized();
       if (isLogin) {
-        const userCredential = await signInWithEmailAndPassword(auth, email.trim(), password);
+        const resolved = await resolveEmailForLogin(email);
+        const userCredential = await signInWithEmailAndPassword(auth, resolved.email, password);
         const loggedUser = userCredential.user;
         await handlePostLoginUserSync(loggedUser);
         const resolvedRole = await syncUserRoleFromAuth(loggedUser.uid, loggedUser.email);
@@ -298,7 +319,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
           navigate(targetPath, { replace: true });
         }, 350);
       } else {
-        const userCredential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        const userCredential = await createUserWithEmailAndPassword(auth, parsedIdentifier.normalized, password);
         const newUser = userCredential.user;
         const isAdmin = await checkIsAdmin(newUser);
         const defaultRole = isAdmin ? 'director' : 'lab_manager';
@@ -319,23 +340,37 @@ export default function Login({ onRoleLogin }: LoginProps) {
       }
     } catch (err: any) {
       const code = err?.code || '';
-      const isExpectedUserAuthError = [
-        'auth/user-not-found',
-        'auth/wrong-password',
-        'auth/invalid-credential',
-        'auth/invalid-email',
-        'auth/too-many-requests',
-        'auth/user-disabled',
-        'auth/email-already-in-use',
-        'auth/weak-password',
-        'auth/operation-not-allowed',
-      ].includes(code);
+      const isExpectedUserAuthError =
+        [
+          'auth/user-not-found',
+          'auth/wrong-password',
+          'auth/invalid-credential',
+          'auth/invalid-email',
+          'auth/user-disabled',
+          'auth/email-already-in-use',
+          'auth/weak-password',
+          'auth/operation-not-allowed',
+          'auth/invalid-login-identifier',
+          'auth/identifier-not-found',
+        ].includes(code) || isFraudDefenseAuthError(err);
 
       if (!isExpectedUserAuthError) {
         console.warn('Auth warning:', code || err?.message);
       }
 
-      if (code === 'auth/unauthorized-domain') {
+      if (code === 'auth/invalid-login-identifier' || code === 'auth/identifier-not-found') {
+        setError(err.message);
+        return;
+      }
+
+      const currentHost = typeof window !== 'undefined' ? window.location.hostname : undefined;
+      const fraudDefenseMsg = code !== 'auth/unauthorized-domain'
+        ? getFraudDefenseAuthErrorMessage(err, currentHost)
+        : null;
+
+      if (fraudDefenseMsg) {
+        setError(fraudDefenseMsg);
+      } else if (code === 'auth/unauthorized-domain') {
         setError(
           <div className="text-right p-4 bg-error/5 rounded-2xl border border-error/20">
             <p className="font-black text-error mb-2">النطاق غير مصرح به في إعدادات Firebase</p>
@@ -505,7 +540,11 @@ export default function Login({ onRoleLogin }: LoginProps) {
     } else if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') {
       setError('تم إغلاق نافذة تسجيل الدخول قبل اكتمال العملية. يرجى الضغط مجدداً واختيار حسابك.');
     } else {
-      setError(err?.message || `فشل تسجيل الدخول عبر ${providerType === 'google' ? 'جوجل' : 'فيسبوك'}. يرجى المحاولة مرة أخرى.`);
+      const fraudMsg = getFraudDefenseAuthErrorMessage(
+        err,
+        typeof window !== 'undefined' ? window.location.hostname : undefined
+      );
+      setError(fraudMsg || err?.message || `فشل تسجيل الدخول عبر ${providerType === 'google' ? 'جوجل' : 'فيسبوك'}. يرجى المحاولة مرة أخرى.`);
     }
   };
 
@@ -635,8 +674,8 @@ export default function Login({ onRoleLogin }: LoginProps) {
             </div>
           </div>
         </div>
-        {/* High-contrast gradient scrim for crisp hero typography */}
-        <div className="absolute inset-0 z-10 bg-gradient-to-t from-[#091c12]/95 via-[#091c12]/70 to-[#091c12]/40 pointer-events-none" />
+        {/* Transparent overlay above the background mosaic */}
+        <div className="absolute inset-0 z-10 bg-transparent pointer-events-none" />
 
         {/* Branding Content */}
         <div className="relative z-20 h-full flex flex-col justify-between">
@@ -780,22 +819,23 @@ export default function Login({ onRoleLogin }: LoginProps) {
           {loginTab === 'email' && (
             <div className="animate-in fade-in duration-200">
               {isResetting ? (
-                <form onSubmit={handleResetPassword} className="space-y-4">
+                <form onSubmit={handleResetPassword} noValidate className="space-y-4">
                   <div className="text-center mb-3">
                     <h4 className="text-base font-black text-primary">استعادة كلمة المرور</h4>
-                    <p className="text-on-surface/60 text-xs mt-1">أدخل بريدك الإلكتروني المؤسساتي وسنرسل لك رابطاً لإعادة التعيين فوراً.</p>
+                    <p className="text-on-surface/60 text-xs mt-1">أدخل البريد الإلكتروني أو اسم المستخدم أو رقم الهاتف وسنرسل رابط الاستعادة إلى بريدك المرتبط.</p>
                   </div>
                   <div className="space-y-1.5 text-right">
-                    <label className="block text-[10px] font-black text-on-surface/50 uppercase tracking-wider mr-1" htmlFor="reset-email">البريد الإلكتروني</label>
+                    <label className="block text-[10px] font-black text-on-surface/50 uppercase tracking-wider mr-1" htmlFor="reset-email">البريد الإلكتروني أو اسم المستخدم أو الهاتف</label>
                     <div className="relative group">
                       <div className="absolute inset-y-0 right-0 flex items-center pr-3.5 pointer-events-none text-on-surface/30 group-focus-within:text-primary transition-colors">
                         <Mail size={18} />
                       </div>
                       <input 
-                        className="w-full bg-surface border border-outline/20 focus:border-primary focus:bg-surface rounded-xl py-3 pr-11 pl-4 text-on-surface font-bold placeholder-on-surface/20 shadow-xs focus:shadow-md transition-all outline-none text-sm"
+                        className="w-full bg-surface border border-outline/20 focus:border-primary focus:bg-surface rounded-xl py-3 pr-11 pl-4 text-on-surface font-bold placeholder-on-surface/20 shadow-xs focus:shadow-md transition-all outline-none text-sm dir-ltr text-right"
                         id="reset-email" 
-                        type="email" 
-                        placeholder="name@education.dz"
+                        type="text"
+                        autoComplete="username"
+                        placeholder="name@education.dz أو username أو 0555123456"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         required
@@ -821,20 +861,21 @@ export default function Login({ onRoleLogin }: LoginProps) {
                   </div>
                 </form>
               ) : (
-                <form onSubmit={handleAuth} className="space-y-3.5">
+                <form onSubmit={handleAuth} noValidate className="space-y-3.5">
                   <div className="space-y-1 text-right">
                     <label className="block text-[10px] font-black text-on-surface/50 uppercase tracking-wider mr-1" htmlFor="email">
-                      البريد الإلكتروني المؤسساتي
+                      البريد الإلكتروني أو اسم المستخدم أو رقم الهاتف
                     </label>
                     <div className="relative group">
                       <div className="absolute inset-y-0 right-0 flex items-center pr-3.5 pointer-events-none text-on-surface/30 group-focus-within:text-primary transition-colors">
                         <User size={18} />
                       </div>
                       <input 
-                        className="w-full bg-surface border border-outline/20 focus:border-primary focus:bg-surface rounded-xl py-3 pr-11 pl-4 text-on-surface font-bold placeholder-on-surface/20 shadow-xs focus:shadow-md transition-all outline-none text-sm"
+                        className="w-full bg-surface border border-outline/20 focus:border-primary focus:bg-surface rounded-xl py-3 pr-11 pl-4 text-on-surface font-bold placeholder-on-surface/20 shadow-xs focus:shadow-md transition-all outline-none text-sm dir-ltr text-right"
                         id="email" 
-                        type="email" 
-                        placeholder="name@education.dz أو بريدك الشخصي"
+                        type="text"
+                        autoComplete="username"
+                        placeholder="name@education.dz / username / 0555123456"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         required

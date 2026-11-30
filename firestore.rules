@@ -14,6 +14,8 @@ service cloud.firestore {
     // Verified Project Owner ONLY (lab.education.dz@gmail.com)
     function isProjectOwner() {
       return isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
         request.auth.token.email_verified == true &&
         request.auth.token.email.lower() == 'lab.education.dz@gmail.com';
     }
@@ -67,6 +69,40 @@ service cloud.firestore {
         isProjectOwner();
 
       allow delete: if isProjectOwner();
+    }
+
+    // --- Unique Login Aliases (Username u_* and Normalized Phone p_* Index) ---
+    function isValidAliasId(aliasId) {
+      return aliasId is string &&
+        aliasId.size() >= 4 &&
+        aliasId.size() <= 64 &&
+        aliasId.matches('^[up]_[a-z0-9._\\-]+$');
+    }
+
+    function isValidLoginAlias(data) {
+      return data.keys().hasAll(['uid', 'email', 'kind', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'kind', 'updatedAt']) &&
+        data.uid is string &&
+        data.uid == request.auth.uid &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 254 &&
+        data.kind in ['username', 'phone'] &&
+        data.updatedAt == request.time;
+    }
+
+    match /login_aliases/{aliasId} {
+      allow get: if isValidAliasId(aliasId);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidAliasId(aliasId) && isValidLoginAlias(request.resource.data);
+      allow update: if isSignedIn() &&
+        isValidAliasId(aliasId) &&
+        isValidLoginAlias(request.resource.data) &&
+        resource.data.uid == request.auth.uid &&
+        request.resource.data.uid == resource.data.uid;
+      allow delete: if isSignedIn() &&
+        isValidAliasId(aliasId) &&
+        (resource.data.uid == request.auth.uid || isProjectOwner());
     }
 
     // --- Registered Schools Directory ---
@@ -131,9 +167,26 @@ service cloud.firestore {
     // --- Settings Profiles (School Settings & User Calibration) ---
     match /settings/{settingId} {
       allow read: if isSignedIn() && (isOwner(settingId) || isSchoolMember(settingId) || isProjectOwner());
-      allow write: if isSignedIn() && (isOwner(settingId) || isSchoolMember(settingId) || isProjectOwner()) &&
-        ((!('role' in request.resource.data) || !(request.resource.data.role in ['Admin', 'admin']) || isProjectOwner()) &&
-         (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false || isProjectOwner()));
+
+      allow create: if isSignedIn() && (isOwner(settingId) || isSchoolMember(settingId) || isProjectOwner()) && (
+        isProjectOwner() || (
+          (!('role' in request.resource.data) || !(request.resource.data.role in ['Admin', 'admin'])) &&
+          (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false)
+        )
+      );
+
+      allow update: if isSignedIn() && (isOwner(settingId) || isSchoolMember(settingId) || isProjectOwner()) && (
+        isProjectOwner() || (
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']) ||
+            !('role' in request.resource.data) ||
+            !(request.resource.data.role in ['Admin', 'admin'])) &&
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin']) ||
+            !('isAdmin' in request.resource.data) ||
+            request.resource.data.isAdmin == false)
+        )
+      );
+
+      allow delete: if isOwner(settingId) || isProjectOwner();
     }
     match /settings {
       allow list: if isProjectOwner();

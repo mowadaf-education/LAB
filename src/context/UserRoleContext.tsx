@@ -5,12 +5,16 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { findGradeByCodeOrName, cleanGradeName, OFFICIAL_GRADES, getWorkspaceRoleForGrade } from '../constants/grades';
 import { DEFAULT_FALLBACK_LAB_RANK, getCurrentAcademicYear, isGenericLabRolePlaceholder, resolveActiveLabRank } from '../lib/utils';
+import { validatePhoneNumber } from '../utils/authIdentifier';
+import { checkIdentifierAvailability, syncUserLoginAliases } from '../services/authIdentifierService';
 
 export type UserRole = 'director' | 'censor' | 'teacher' | 'lab_manager' | 'economist';
 
 export interface UserProfileData {
   uid?: string;
   name: string;
+  username?: string;
+  normalizedUsername?: string;
   email: string;
   role: UserRole;
   nationalId: string;       // رقم التعريف الوطني أو الوظيفي
@@ -20,6 +24,7 @@ export interface UserProfileData {
   directorate?: string;     // مديرية التربية
   educationLevel?: string;  // الطور التعليمي
   phone?: string;           // رقم الهاتف
+  normalizedPhone?: string; // رقم الهاتف الموحد (E.164)
   subject?: string;         // مادة التدريس (للأستاذ)
   grade?: string;           // الدرجة أو الرتبة
   gradeCode?: string;       // رمز الرتبة الوزاري الرسمي
@@ -242,6 +247,25 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
     if (!currentUser) throw new Error('يجب تسجيل الدخول أولاً');
     const uid = currentUser.uid;
 
+    const phoneValidation = validatePhoneNumber(input.phone);
+    if (!phoneValidation.valid) {
+      throw new Error(phoneValidation.error || 'صيغة رقم الهاتف غير صالحة.');
+    }
+    const normalizedPhone = phoneValidation.e164;
+    if (normalizedPhone) {
+      const availability = await checkIdentifierAvailability({ uid, phone: normalizedPhone });
+      if (!availability.ok && availability.phoneError) {
+        throw new Error(availability.phoneError);
+      }
+      if (currentUser.email) {
+        await syncUserLoginAliases({
+          uid,
+          email: currentUser.email,
+          newPhone: normalizedPhone,
+        });
+      }
+    }
+
     const officialGrade = findGradeByCodeOrName(input.gradeCode) || findGradeByCodeOrName(input.gradeName);
     const resolvedRole: UserRole = officialGrade ? getWorkspaceRoleForGrade(officialGrade) : 'lab_manager';
 
@@ -263,7 +287,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
         directorUid: uid,
         directorName: input.fullName,
         directorEmail: currentUser.email || '',
-        phone: input.phone
+        phone: normalizedPhone
       });
       assignedSchoolId = regSchool.id;
     } else {
@@ -287,7 +311,8 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
       commune: input.commune,
       directorate: input.directorate,
       educationLevel: eduLevel,
-      phone: input.phone || '',
+      phone: normalizedPhone || '',
+      ...(normalizedPhone ? { normalizedPhone } : {}),
       ...(resolvedRole === 'teacher'
         ? {
             subject: input.subject || 'العلوم الفيزيائية والتكنولوجيا',
@@ -321,13 +346,27 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
       { merge: true }
     );
 
+    if (normalizedPhone) {
+      try {
+        await setDoc(
+          doc(db, 'settings', uid),
+          {
+            phone: normalizedPhone,
+            normalizedPhone,
+            updatedAt: new Date().toISOString()
+          },
+          { merge: true }
+        );
+      } catch {}
+    }
+
     let teacherObject: Teacher | null = null;
     if (resolvedRole === 'teacher') {
       teacherObject = {
         id: uid,
         name: input.fullName,
         email: currentUser.email || '',
-        phone: input.phone || '',
+        phone: normalizedPhone || '',
         subject: input.subject || 'العلوم الفيزيائية والتكنولوجيا',
         levels: input.levels || [],
         grade: officialGrade?.name || input.gradeName || '',
@@ -496,6 +535,8 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
       const profile: UserProfileData = {
         uid,
         name: data?.name || data?.displayName || teacherDocData?.name || (email ? email.split('@')[0] : 'موظف'),
+        username: data?.username || settingsFallback?.username || '',
+        normalizedUsername: data?.normalizedUsername || settingsFallback?.normalizedUsername || '',
         email: email || data?.email || '',
         role: role,
         nationalId: data?.nationalId || teacherDocData?.functionalCode || '',
@@ -504,7 +545,8 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
         commune: data?.commune || settingsFallback?.communeName || '',
         directorate: data?.directorate || settingsFallback?.directorateName || '',
         educationLevel: data?.educationLevel || settingsFallback?.cycle || '',
-        phone: data?.phone || '',
+        phone: data?.phone || settingsFallback?.phone || '',
+        normalizedPhone: data?.normalizedPhone || settingsFallback?.normalizedPhone || '',
         subject: data?.subject || teacherDocData?.subject || '',
         grade: officialGrade?.name || rawUserGrade || teacherDocData?.rank || '',
         gradeCode: officialGrade?.code || data?.gradeCode || '',

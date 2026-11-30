@@ -6,7 +6,10 @@ import {
   updateProfile 
 } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db } from '../firebase';
+import { auth, db, ensureFraudDefenseInitialized } from '../firebase';
+import { getFraudDefenseAuthErrorMessage, isFraudDefenseAuthError } from '../utils/fraudDefense';
+import { validatePhoneNumber } from '../utils/authIdentifier';
+import { checkIdentifierAvailability, syncUserLoginAliases } from '../services/authIdentifierService';
 import { 
   Building2, 
   FileCheck, 
@@ -289,20 +292,57 @@ export default function Signup() {
       return;
     }
 
+    const phoneValidation = validatePhoneNumber(phone);
+    if (!phoneValidation.valid) {
+      setError(phoneValidation.error || 'يرجى إدخال رقم هاتف صحيح.');
+      return;
+    }
+    const normalizedPhone = phoneValidation.e164;
+
     setLoading(true);
 
     try {
+      if (normalizedPhone) {
+        const phoneCheck = await checkIdentifierAvailability({ phone: normalizedPhone });
+        if (!phoneCheck.ok && phoneCheck.phoneError) {
+          setError(phoneCheck.phoneError);
+          setLoading(false);
+          return;
+        }
+      }
+
       let uid = `user_${Date.now()}`;
       let firebaseUser: any = null;
 
       try {
+        await ensureFraudDefenseInitialized();
         const userCred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         firebaseUser = userCred.user;
         uid = firebaseUser.uid;
         await updateProfile(firebaseUser, { displayName: fullName.trim() });
       } catch (authErr: any) {
-        if (authErr.code === 'auth/email-already-in-use') {
+        const code = authErr?.code || '';
+        const fraudMsg = getFraudDefenseAuthErrorMessage(
+          authErr,
+          typeof window !== 'undefined' ? window.location.hostname : undefined
+        );
+        if (fraudMsg || isFraudDefenseAuthError(authErr)) {
+          setError(fraudMsg || 'تعذر التحقق الأمني أثناء إنشاء الحساب. يرجى المحاولة مجدداً.');
+          setLoading(false);
+          return;
+        }
+        if (code === 'auth/email-already-in-use') {
           setError('هذا البريد الإلكتروني مسجل بالفعل. يرجى تسجيل الدخول أو استخدام بريد آخر.');
+          setLoading(false);
+          return;
+        }
+        if (code === 'auth/weak-password') {
+          setError('كلمة المرور ضعيفة جداً. يجب أن تتكون من 6 أحرف أو أرقام على الأقل.');
+          setLoading(false);
+          return;
+        }
+        if (code === 'auth/invalid-email') {
+          setError('صيغة البريد الإلكتروني غير صالحة.');
           setLoading(false);
           return;
         }
@@ -343,7 +383,7 @@ export default function Signup() {
           directorUid: uid,
           directorName: fullName.trim(),
           directorEmail: email.trim(),
-          phone: phone.trim()
+          phone: normalizedPhone
         });
         assignedSchoolId = regSchool.id;
       } else {
@@ -366,7 +406,8 @@ export default function Signup() {
         commune: communeName,
         directorate: dirName,
         educationLevel: eduLevel,
-        phone: phone.trim(),
+        phone: normalizedPhone,
+        ...(normalizedPhone ? { normalizedPhone } : {}),
         ...(selectedRole === 'teacher'
           ? {
               subject: teacherSubject || 'العلوم الفيزيائية والتكنولوجيا',
@@ -394,9 +435,27 @@ export default function Signup() {
         }).filter(([, value]) => value !== undefined)
       );
 
-      // 1. Save profile to Firestore users collection with assignedSchoolId and Statutory Decree Data
+      // 1. Save profile to Firestore users collection, settings phone mirror, and login_aliases
       try {
         await setDoc(doc(db, 'users', uid), sanitizedFirestorePayload, { merge: true });
+        if (normalizedPhone) {
+          await setDoc(
+            doc(db, 'settings', uid),
+            {
+              phone: normalizedPhone,
+              normalizedPhone,
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          );
+          if (firebaseUser) {
+            await syncUserLoginAliases({
+              uid,
+              email: email.trim(),
+              newPhone: normalizedPhone,
+            });
+          }
+        }
       } catch (fsErr) {
         console.warn('Firestore write warning:', fsErr);
       }
@@ -408,7 +467,7 @@ export default function Signup() {
           id: uid,
           name: fullName.trim(),
           email: email.trim(),
-          phone: phone.trim(),
+          phone: normalizedPhone,
           subject: teacherSubject || 'العلوم الفيزيائية والتكنولوجيا',
           levels: teacherLevels || [],
           grade: finalGradeName,
@@ -496,7 +555,7 @@ export default function Signup() {
   return (
     <div className="min-h-screen bg-surface flex flex-col justify-center py-10 px-4 sm:px-6 lg:px-8 font-sans" dir="rtl">
       <Helmet>
-        <title>إنشاء حساب جديد طبقاً للمرسوم 25-54 | الأرضية الرقمية للمخابر المدرسية</title>
+        <title>إنشاء حساب جديد في الأرضية الرقمية للمخابر المدرسية</title>
       </Helmet>
 
       {/* Top Brand Header */}
@@ -509,7 +568,7 @@ export default function Signup() {
         <div className="flex items-center justify-center gap-2 mb-2">
           <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-900 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 shadow-xs">
             <Award size={14} className="text-emerald-600 dark:text-emerald-400" />
-            طبقاً للمرسوم التنفيذي رقم 25-54 المتضمن القانون الأساسي لأسلاك التربية الوطنية
+            البوابة الرقمية لموظفي قطاع التربية الوطنية
           </span>
         </div>
 
@@ -549,7 +608,7 @@ export default function Signup() {
                 <div>
                   <label className="text-sm font-black text-primary uppercase tracking-wider flex items-center gap-2">
                     <ShieldCheck size={18} className="text-secondary" />
-                    <span>1. الشعب والأسلاك والرتب الرسمية (المرسوم التنفيذي 25-54)</span>
+                    <span>1. الشعب والأسلاك والرتب الرسمية </span>
                     <span className="text-error">*</span>
                   </label>
                   <p className="text-[11px] text-on-surface/65 font-medium mt-0.5">

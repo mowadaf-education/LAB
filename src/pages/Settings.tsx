@@ -37,13 +37,18 @@ import {
   Image as ImageIcon,
   Sparkles,
   Eye,
-  Calendar
+  Calendar,
+  AtSign,
+  Phone
 } from 'lucide-react';
 import ministryLogo from '/ministry-logo.png';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
 import PrintSettingsTab from '../components/settings/PrintSettingsTab';
-import { auth, db, storage, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
+import { auth, db, storage, handleFirestoreError, OperationType, getUserCollection, ensureFraudDefenseInitialized } from '../firebase';
+import { getFraudDefenseAuthErrorMessage } from '../utils/fraudDefense';
+import { formatNormalizedPhoneE164, validatePhoneNumber, validateUsername } from '../utils/authIdentifier';
+import { checkIdentifierAvailability, syncUserLoginAliases } from '../services/authIdentifierService';
 import { 
   updateProfile, 
   signOut, 
@@ -127,6 +132,13 @@ export default function SettingsPage() {
 
   const [displayName, setDisplayName] = useState(auth.currentUser?.displayName || '');
   const [email] = useState(auth.currentUser?.email || '');
+  const [username, setUsername] = useState('');
+  const [phone, setPhone] = useState('');
+  const [initialUsername, setInitialUsername] = useState('');
+  const [initialPhone, setInitialPhone] = useState('');
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [isCheckingIdentifiers, setIsCheckingIdentifiers] = useState(false);
   const [userPhotoUrl, setUserPhotoUrl] = useState<string>(auth.currentUser?.photoURL || '');
   const [isSaving, setIsSaving] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
@@ -880,6 +892,36 @@ export default function SettingsPage() {
             setUserPhotoUrl(data.profilePhoto);
           }
 
+          let loadedUsername = typeof data.username === 'string' ? data.username : '';
+          let loadedPhone = typeof data.phone === 'string' ? data.phone : '';
+
+          if (!loadedPhone || !loadedUsername) {
+            try {
+              const userSnap = await getDoc(doc(db, 'users', auth.currentUser.uid));
+              if (userSnap.exists()) {
+                const uData = userSnap.data();
+                if (!loadedUsername && typeof uData.username === 'string') loadedUsername = uData.username;
+                if (!loadedPhone && typeof uData.phone === 'string') loadedPhone = uData.phone;
+              }
+            } catch {}
+          }
+
+          const normalizedLoadedPhone = formatNormalizedPhoneE164(loadedPhone) || loadedPhone;
+          const normalizedLoadedUsername = validateUsername(loadedUsername).normalized;
+          setUsername(normalizedLoadedUsername);
+          setPhone(normalizedLoadedPhone);
+          setInitialUsername(normalizedLoadedUsername);
+          setInitialPhone(normalizedLoadedPhone);
+
+          if (auth.currentUser.email && (normalizedLoadedUsername || normalizedLoadedPhone)) {
+            syncUserLoginAliases({
+              uid: auth.currentUser.uid,
+              email: auth.currentUser.email,
+              newUsername: normalizedLoadedUsername,
+              newPhone: normalizedLoadedPhone,
+            }).catch(() => {});
+          }
+
           setInitialSettings({
             directorate: data.directorate || data.directorateName || '',
             commune: data.commune || data.communeName || '',
@@ -888,6 +930,27 @@ export default function SettingsPage() {
             schoolName: data.schoolName || '',
             academicYear: data.academicYear || data.schoolYear || getCurrentAcademicYear()
           });
+        } else {
+          try {
+            const userSnap = await getDoc(doc(db, 'users', auth.currentUser.uid));
+            if (userSnap.exists()) {
+              const uData = userSnap.data();
+              const normalizedLoadedPhone = formatNormalizedPhoneE164(uData.phone || '') || '';
+              const normalizedLoadedUsername = validateUsername(uData.username || '').normalized;
+              setUsername(normalizedLoadedUsername);
+              setPhone(normalizedLoadedPhone);
+              setInitialUsername(normalizedLoadedUsername);
+              setInitialPhone(normalizedLoadedPhone);
+              if (auth.currentUser.email && (normalizedLoadedUsername || normalizedLoadedPhone)) {
+                syncUserLoginAliases({
+                  uid: auth.currentUser.uid,
+                  email: auth.currentUser.email,
+                  newUsername: normalizedLoadedUsername,
+                  newPhone: normalizedLoadedPhone,
+                }).catch(() => {});
+              }
+            }
+          } catch {}
         }
       } catch (error) {
         handleFirestoreError(error, OperationType.GET, `settings/${auth.currentUser.uid}`);
@@ -895,6 +958,27 @@ export default function SettingsPage() {
     };
     fetchSettings();
   }, []);
+
+  const checkIdentifierFieldAvailability = async (field: 'username' | 'phone') => {
+    if (field === 'username') setUsernameError(null);
+    if (field === 'phone') setPhoneError(null);
+    setIsCheckingIdentifiers(true);
+    try {
+      const result = await checkIdentifierAvailability({
+        uid: auth.currentUser?.uid,
+        username: field === 'username' ? username : undefined,
+        phone: field === 'phone' ? phone : undefined,
+      });
+      if (field === 'username' && result.usernameError) {
+        setUsernameError(result.usernameError);
+      }
+      if (field === 'phone' && result.phoneError) {
+        setPhoneError(result.phoneError);
+      }
+    } finally {
+      setIsCheckingIdentifiers(false);
+    }
+  };
 
   const [isCheckingConnection, setIsCheckingConnection] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<'idle' | 'success' | 'error'>('idle');
@@ -947,7 +1031,32 @@ export default function SettingsPage() {
   };
 
   const handleSave = async () => {
+    setUsernameError(null);
+    setPhoneError(null);
     setIsSaving(true);
+
+    const identifierCheck = await checkIdentifierAvailability({
+      uid: auth.currentUser?.uid,
+      username,
+      phone,
+    });
+
+    if (!identifierCheck.ok) {
+      if (identifierCheck.usernameError) setUsernameError(identifierCheck.usernameError);
+      if (identifierCheck.phoneError) setPhoneError(identifierCheck.phoneError);
+      showToast(
+        identifierCheck.usernameError || identifierCheck.phoneError || 'يرجى التحقق من اسم المستخدم ورقم الهاتف.',
+        'error'
+      );
+      setIsSaving(false);
+      return;
+    }
+
+    const cleanUsername = identifierCheck.normalizedUsername;
+    const cleanPhone = identifierCheck.normalizedPhone;
+    setUsername(cleanUsername);
+    setPhone(cleanPhone);
+
     const autoAcademic = getCurrentAcademicYear();
     const autoFiscal = getCurrentFiscalYear();
     const cleanAcademicYear = academicYearMode === 'auto' ? autoAcademic : (academicYear.trim() || autoAcademic);
@@ -960,6 +1069,29 @@ export default function SettingsPage() {
       : (matchedSchoolObj?.name || (selectedSchool === '__custom__' ? (customSchoolName || 'ثانوية عامة') : (selectedSchool || 'ثانوية عامة')));
 
     try {
+      if (auth.currentUser) {
+        try {
+          await syncUserLoginAliases({
+            uid: auth.currentUser.uid,
+            email: auth.currentUser.email || email,
+            newUsername: cleanUsername,
+            newPhone: cleanPhone,
+            previousUsername: initialUsername,
+            previousPhone: initialPhone,
+          });
+          setInitialUsername(cleanUsername);
+          setInitialPhone(cleanPhone);
+        } catch (aliasErr: any) {
+          if (aliasErr?.code === 'auth/username-already-in-use' || aliasErr?.code === 'auth/invalid-username') {
+            setUsernameError(aliasErr.message);
+          } else if (aliasErr?.code === 'auth/phone-already-in-use' || aliasErr?.code === 'auth/invalid-phone-number') {
+            setPhoneError(aliasErr.message);
+          }
+          showToast(aliasErr?.message || 'اسم المستخدم أو رقم الهاتف مستخدم بالفعل من طرف حساب آخر.', 'error');
+          setIsSaving(false);
+          return;
+        }
+      }
       // 1. Instantly apply to Context and LocalStorage so all pages and documents update immediately
       setAcademicYear(cleanAcademicYear);
       setFiscalYear(cleanFiscalYear);
@@ -1007,6 +1139,8 @@ export default function SettingsPage() {
           setUserProfile({
             ...userProfile,
             name: displayName || userProfile.name,
+            username: cleanUsername || undefined,
+            phone: cleanPhone || userProfile.phone,
             grade: jobTitle,
             gradeCode: officialGrade?.code || userProfile.gradeCode,
             corps: officialGrade?.corps || userProfile.corps,
@@ -1046,6 +1180,10 @@ export default function SettingsPage() {
         }
 
         await setDoc(doc(db, 'settings', auth.currentUser.uid), {
+          username: cleanUsername,
+          normalizedUsername: cleanUsername,
+          phone: cleanPhone,
+          normalizedPhone: cleanPhone,
           jobTitle,
           grade,
           specialty,
@@ -1079,6 +1217,10 @@ export default function SettingsPage() {
           const resolvedRole = officialGrade ? getWorkspaceRoleForGrade(officialGrade) : 'director';
           await setDoc(doc(db, 'users', auth.currentUser.uid), {
             displayName,
+            username: cleanUsername,
+            normalizedUsername: cleanUsername,
+            phone: cleanPhone,
+            normalizedPhone: cleanPhone,
             grade: jobTitle,
             gradeCode: officialGrade?.code || null,
             corps: officialGrade?.corps || null,
@@ -1131,8 +1273,10 @@ export default function SettingsPage() {
       showToast('تم تثبيت كافة التغييرات وتطبيق السنة الدراسية بنجاح على كافة الوثائق والصفحات!', 'success');
       setTimeout(() => setShowSuccess(false), 3000);
     } catch (error: any) {
-      if (error.code === 'auth/requires-recent-login') {
+      if (error?.code === 'auth/requires-recent-login') {
         showToast('يجب عليك تسجيل الخروج ثم الدخول مرة أخرى لتغيير كلمة المرور لأسباب أمنية.', 'error');
+      } else if (error?.message === 'كلمات المرور غير متطابقة' || String(error?.code || '').startsWith('auth/')) {
+        showToast(error?.message || 'حدث خطأ أثناء تحديث بيانات المصادقة.', 'error');
       } else {
         if (auth.currentUser) {
           handleFirestoreError(error, OperationType.WRITE, `settings/${auth.currentUser.uid}`);
@@ -1149,11 +1293,16 @@ export default function SettingsPage() {
     if (!auth.currentUser?.email) return;
     setIsResettingPassword(true);
     try {
+      await ensureFraudDefenseInitialized();
       await sendPasswordResetEmail(auth, auth.currentUser.email);
       showToast('تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني.', 'success');
     } catch (error: any) {
       console.error('Error sending reset email:', error);
-      showToast('حدث خطأ أثناء إرسال البريد الإلكتروني.', 'error');
+      const fraudMsg = getFraudDefenseAuthErrorMessage(
+        error,
+        typeof window !== 'undefined' ? window.location.hostname : undefined
+      );
+      showToast(fraudMsg || 'حدث خطأ أثناء إرسال البريد الإلكتروني.', 'error');
     } finally {
       setIsResettingPassword(false);
     }
@@ -1489,6 +1638,74 @@ export default function SettingsPage() {
                         value={email}
                         disabled
                       />
+                    </div>
+                    <div className="space-y-3">
+                      <label className="text-sm font-black text-secondary mr-2 flex items-center gap-2" htmlFor="settings-username">
+                        <AtSign size={15} className="text-primary" />
+                        <span>اسم المستخدم</span>
+                      </label>
+                      <input 
+                        id="settings-username"
+                        className={cn(
+                          "w-full bg-background border-2 rounded-[20px] px-6 py-4 focus:ring-0 transition-all text-on-surface font-bold dir-ltr text-right",
+                          usernameError ? "border-red-500 focus:border-red-500" : "border-transparent focus:border-primary"
+                        )}
+                        type="text" 
+                        value={username}
+                        onChange={(e) => {
+                          setUsername(e.target.value);
+                          if (usernameError) setUsernameError(null);
+                        }}
+                        onBlur={() => checkIdentifierFieldAvailability('username')}
+                        placeholder="ahmed.lab"
+                        disabled={isCheckingIdentifiers && !username}
+                      />
+                      {usernameError ? (
+                        <p className="text-xs font-bold text-red-600 mr-2 flex items-center gap-1.5">
+                          <AlertCircle size={13} />
+                          <span>{usernameError}</span>
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-on-surface/60 mr-2">
+                          يقبل أحرف إنجليزية، أرقام، أو ( . _ - ) من 3 إلى 32 حرفاً ويمنع تكراره بين الحسابات.
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-3">
+                      <label className="text-sm font-black text-secondary mr-2 flex items-center gap-2" htmlFor="settings-phone">
+                        <Phone size={15} className="text-primary" />
+                        <span>رقم الهاتف</span>
+                      </label>
+                      <input 
+                        id="settings-phone"
+                        className={cn(
+                          "w-full bg-background border-2 rounded-[20px] px-6 py-4 focus:ring-0 transition-all text-on-surface font-bold font-mono dir-ltr text-right",
+                          phoneError ? "border-red-500 focus:border-red-500" : "border-transparent focus:border-primary"
+                        )}
+                        type="tel" 
+                        value={phone}
+                        onChange={(e) => {
+                          setPhone(e.target.value);
+                          if (phoneError) setPhoneError(null);
+                        }}
+                        onBlur={() => checkIdentifierFieldAvailability('phone')}
+                        placeholder="0555 12 34 56 أو +213 555 12 34 56"
+                      />
+                      {phoneError ? (
+                        <p className="text-xs font-bold text-red-600 mr-2 flex items-center gap-1.5">
+                          <AlertCircle size={13} />
+                          <span>{phoneError}</span>
+                        </p>
+                      ) : phone.trim() && validatePhoneNumber(phone).valid ? (
+                        <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 mr-2 flex items-center gap-1.5">
+                          <Check size={13} />
+                          <span>الصيغة الموحدة للحفظ والدخول: <span className="font-mono dir-ltr inline-block">{formatNormalizedPhoneE164(phone)}</span></span>
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-on-surface/60 mr-2">
+                          يتم توحيد الصيغة تلقائياً (مثلاً 0555... و +213 555... متطابقتان) مع منع تكرار الرقم.
+                        </p>
+                      )}
                     </div>
                   </div>
                 </section>

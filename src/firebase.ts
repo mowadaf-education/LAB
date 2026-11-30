@@ -1,10 +1,11 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, setPersistence, browserLocalPersistence } from 'firebase/auth';
+import { getAuth, setPersistence, browserLocalPersistence, initializeRecaptchaConfig } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, getFirestore, doc, getDoc, getDocFromServer, collection, setLogLevel } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { getAnalytics } from 'firebase/analytics';
 import { getFunctions } from 'firebase/functions';
 import firebaseConfig from '../firebase-applet-config.json';
+import { awaitFraudDefenseSafely, resolveRecaptchaSiteKey } from './utils/fraudDefense';
 
 // ── Logger داخلي لـ firebase.ts (يتجنب الاستيراد الدائري من loggingService) ──
 const _isDev = import.meta.env.DEV;
@@ -58,11 +59,37 @@ setLogLevel('silent');
 
 export const auth = getAuth(app);
 
-// Set persistence to LOCAL to handle mobile redirects better
-if (typeof window !== 'undefined') {
-  setPersistence(auth, browserLocalPersistence).catch((err) => {
-    fbError("Error setting persistence:", err);
-  });
+export const recaptchaSiteKey = resolveRecaptchaSiteKey({
+  envSiteKey: import.meta.env.VITE_RECAPTCHA_SITE_KEY,
+  configSiteKey: (firebaseConfig as { recaptchaSiteKey?: string }).recaptchaSiteKey,
+});
+
+// Set persistence to LOCAL to handle mobile redirects better & pre-load Identity Platform Fraud Defense
+export const fraudDefenseReady: Promise<boolean> =
+  typeof window !== 'undefined'
+    ? (async () => {
+        try {
+          await setPersistence(auth, browserLocalPersistence).catch((err) => {
+            fbError('Error setting persistence:', err);
+          });
+          await initializeRecaptchaConfig(auth);
+          fbLog(
+            '[Firebase Fraud Defense] Identity Platform reCAPTCHA config initialized.',
+            recaptchaSiteKey ? `SiteKey=${recaptchaSiteKey.slice(0, 10)}...` : 'Project default'
+          );
+          return true;
+        } catch (err: any) {
+          fbWarn(
+            '[Firebase Fraud Defense] reCAPTCHA config initialization skipped/deferred:',
+            err?.code || err?.message || err
+          );
+          return false;
+        }
+      })()
+    : Promise.resolve(false);
+
+export async function ensureFraudDefenseInitialized(): Promise<boolean> {
+  return awaitFraudDefenseSafely(fraudDefenseReady);
 }
 
 export const storage = getStorage(app);

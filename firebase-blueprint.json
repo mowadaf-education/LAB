@@ -80,6 +80,10 @@
       "type": "object",
       "properties": {
         "fullName": { "type": "string" },
+        "username": { "type": "string", "description": "Unique lowercase login username" },
+        "normalizedUsername": { "type": "string", "description": "Normalized lowercase username key" },
+        "phone": { "type": "string", "description": "Normalized E.164 phone number (+213...)" },
+        "normalizedPhone": { "type": "string", "description": "Normalized phone number for uniqueness and login" },
         "school": { "type": "string" },
         "directorate": { "type": "string" },
         "commune": { "type": "string" },
@@ -87,6 +91,18 @@
         "profilePhoto": { "type": "string" },
         "levels": { "type": "array" }
       }
+    },
+    "login_alias": {
+      "title": "Login Alias Index Entity",
+      "description": "Uniqueness-enforced lookup mapping a normalized username (u_*) or phone number (p_*) to a user UID and sign-in email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "kind": { "type": "string", "enum": ["username", "phone"] },
+        "updatedAt": { "type": "object", "description": "Firestore server timestamp" }
+      },
+      "required": ["uid", "email", "kind", "updatedAt"]
     },
     "log": {
       "title": "Activity Log Entity",
@@ -291,6 +307,10 @@
     "users/{userId}": {
       "schema": "settings",
       "description": "User profile, role, and account status."
+    },
+    "login_aliases/{aliasId}": {
+      "schema": "login_alias",
+      "description": "Unique username and normalized phone index for login resolution without enumeration."
     },
     "admins/{adminId}": {
       "schema": "delegated_admin",
