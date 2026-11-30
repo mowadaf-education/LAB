@@ -34,6 +34,7 @@ import { useUserRole, StatutoryProfileInput, ROLE_CONFIGS } from '../context/Use
 import { useTheme } from '../context/ThemeContext';
 import { cn } from '../lib/utils';
 import { useNavigate } from 'react-router-dom';
+import { auth } from '../firebase';
 
 interface StatutoryProfileModalProps {
   isOpen: boolean;
@@ -64,7 +65,7 @@ export default function StatutoryProfileModal({
   // Personal info
   const [fullName, setFullName] = useState(userProfile?.name || '');
   const [nationalId, setNationalId] = useState(userProfile?.nationalId || '');
-  const [phone, setPhone] = useState(userProfile?.phone || '');
+  const [phone, setPhone] = useState(userProfile?.phone || auth.currentUser?.phoneNumber || '');
 
   // Teaching / Lab specifics
   const [teacherSubject, setTeacherSubject] = useState(userProfile?.subject || 'العلوم الفيزيائية والتكنولوجيا');
@@ -107,10 +108,11 @@ export default function StatutoryProfileModal({
 
   // Sync initial userProfile data when available
   useEffect(() => {
-    if (userProfile) {
-      if (userProfile.name && !fullName) setFullName(userProfile.name);
-      if (userProfile.phone && !phone) setPhone(userProfile.phone);
-      if (userProfile.nationalId && !nationalId) setNationalId(userProfile.nationalId);
+    if (userProfile || auth.currentUser?.phoneNumber) {
+      if (userProfile?.name && !fullName) setFullName(userProfile.name);
+      const resolvedPhone = userProfile?.phone || auth.currentUser?.phoneNumber || '';
+      if (resolvedPhone && !phone) setPhone(resolvedPhone);
+      if (userProfile?.nationalId && !nationalId) setNationalId(userProfile.nationalId);
       if (userProfile.gradeCode && !selectedGradeCode) {
         setSelectedGradeCode(userProfile.gradeCode);
         const g = findGradeByCodeOrName(userProfile.gradeCode);

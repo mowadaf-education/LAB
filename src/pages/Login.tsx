@@ -15,7 +15,11 @@ import {
 } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { auth, db, checkIsAdmin, ensureFraudDefenseInitialized } from '../firebase';
-import { getFraudDefenseAuthErrorMessage, isFraudDefenseAuthError } from '../utils/fraudDefense';
+import {
+  extractAuthErrorCode,
+  getFraudDefenseAuthErrorMessage,
+  isFraudDefenseAuthError,
+} from '../utils/fraudDefense';
 import { parseLoginIdentifier } from '../utils/authIdentifier';
 import { resolveEmailForLogin } from '../services/authIdentifierService';
 import { 
@@ -41,7 +45,8 @@ import {
   CheckCircle2,
   Mail,
   Shield,
-  Sparkles
+  Sparkles,
+  Smartphone
 } from 'lucide-react';
 import logo from '/ministry-logo.png';
 import { cn } from '../lib/utils';
@@ -50,6 +55,7 @@ import { useUserRole, ROLE_CONFIGS } from '../context/UserRoleContext';
 import { ROUTES } from '../config/routes';
 import { Teacher } from '../types/teachers';
 import { getTeachers } from '../lib/api/teachers';
+import PhoneSmsAuthForm from '../components/PhoneSmsAuthForm';
 
 interface LoginProps {
   onRoleLogin?: () => void;
@@ -58,7 +64,7 @@ interface LoginProps {
 export default function Login({ onRoleLogin }: LoginProps) {
   const navigate = useNavigate();
   const { setRole, setTeacherLogin, syncUserRoleFromAuth } = useUserRole();
-  const [loginTab, setLoginTab] = useState<'email' | 'teacher'>('email');
+  const [loginTab, setLoginTab] = useState<'email' | 'phone' | 'teacher'>('email');
   const [functionalCode, setFunctionalCode] = useState('');
   const [teacherSearchQuery, setTeacherSearchQuery] = useState('');
   const [teachersList, setTeachersList] = useState<Teacher[]>([]);
@@ -259,19 +265,22 @@ export default function Login({ onRoleLogin }: LoginProps) {
       setSuccessInfo('تم إرسال رابط إعادة تعيين كلمة المرور إلى البريد الإلكتروني المرتبط بحسابك بنجاح. يرجى مراجعة صندوق الوارد (أو مجلد الرسائل غير المرغوب فيها Spam).');
       setIsResetting(false);
     } catch (err: any) {
-      console.warn('Reset password notice:', err?.code || err?.message);
+      const code = extractAuthErrorCode(err);
+      console.warn('Reset password notice:', code || err?.message);
       const fraudMsg = getFraudDefenseAuthErrorMessage(
         err,
         typeof window !== 'undefined' ? window.location.hostname : undefined
       );
       if (fraudMsg) {
         setError(fraudMsg);
-      } else if (err?.code === 'auth/invalid-login-identifier' || err?.code === 'auth/identifier-not-found') {
+      } else if (code === 'auth/invalid-login-identifier' || code === 'auth/identifier-not-found') {
         setError(err.message);
-      } else if (err.code === 'auth/user-not-found') {
+      } else if (code === 'auth/user-not-found') {
         setError('هذا البريد الإلكتروني غير مسجل لدينا في النظام.');
-      } else if (err.code === 'auth/invalid-email') {
+      } else if (code === 'auth/invalid-email') {
         setError('صيغة عنوان البريد الإلكتروني غير صالحة.');
+      } else if (code === 'auth/internal-error') {
+        setError('حدث خطأ داخلي في خدمة التحقق الأمني. يرجى تحديث الصفحة والمحاولة مجدداً.');
       } else {
         setError('حدث خطأ أثناء محاولة إرسال رابط إعادة التعيين. يرجى المحاولة لاحقاً.');
       }
@@ -339,7 +348,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
         navigate(targetPath, { replace: true });
       }
     } catch (err: any) {
-      const code = err?.code || '';
+      const code = extractAuthErrorCode(err);
       const isExpectedUserAuthError =
         [
           'auth/user-not-found',
@@ -352,6 +361,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
           'auth/operation-not-allowed',
           'auth/invalid-login-identifier',
           'auth/identifier-not-found',
+          'auth/internal-error',
         ].includes(code) || isFraudDefenseAuthError(err);
 
       if (!isExpectedUserAuthError) {
@@ -420,6 +430,8 @@ export default function Login({ onRoleLogin }: LoginProps) {
           setError('تعذر الاتصال بالخادم. يرجى التحقق من اتصالك بالإنترنت.');
         } else if (code === 'auth/user-disabled') {
           setError('تم تعطيل هذا الحساب من قبل إدارة النظام.');
+        } else if (code === 'auth/internal-error') {
+          setError('حدث خطأ داخلي في خدمة المصادقة أو التحقق الأمني. يرجى تحديث الصفحة والمحاولة مجدداً أو الدخول عبر SMS.');
         } else {
           setError('خطأ في تسجيل الدخول. يرجى التحقق من صحة البريد الإلكتروني وكلمة المرور.');
         }
@@ -430,6 +442,8 @@ export default function Login({ onRoleLogin }: LoginProps) {
           setError('كلمة المرور ضعيفة جداً. يجب أن تتكون من 6 أحرف أو أرقام على الأقل.');
         } else if (code === 'auth/operation-not-allowed') {
           setError('إنشاء الحساب بالبريد وكلمة المرور غير مفعل حالياً في Firebase. يرجى المتابعة عبر حساب Google.');
+        } else if (code === 'auth/internal-error') {
+          setError('حدث خطأ داخلي في خدمة المصادقة أو التحقق الأمني. يرجى تحديث الصفحة والمحاولة مجدداً.');
         } else {
           setError('فشل إنشاء الحساب. يرجى المحاولة مرة أخرى.');
         }
@@ -453,19 +467,26 @@ export default function Login({ onRoleLogin }: LoginProps) {
     try {
       const userRef = doc(db, 'users', user.uid);
       const userDoc = await getDoc(userRef);
+      const phoneVal = user.phoneNumber || null;
+      const fallbackDisplayName =
+        user.displayName || user.email?.split('@')[0] || phoneVal || 'مستخدم جديد';
 
       if (!userDoc.exists()) {
         await setDoc(userRef, {
           uid: user.uid,
-          email: user.email,
-          displayName: user.displayName || user.email?.split('@')[0] || 'مستخدم جديد',
+          email: user.email || null,
+          ...(phoneVal ? { phone: phoneVal, phoneNumber: phoneVal, normalizedPhone: phoneVal } : {}),
+          displayName: fallbackDisplayName,
           photoURL: user.photoURL || null,
           createdAt: new Date().toISOString()
         }, { merge: true });
       } else {
+        const existingData = userDoc.data();
         await setDoc(userRef, {
-          photoURL: user.photoURL || null,
-          displayName: user.displayName || userDoc.data()?.displayName || user.email?.split('@')[0]
+          photoURL: user.photoURL || existingData?.photoURL || null,
+          ...(phoneVal && !existingData?.phone ? { phone: phoneVal, normalizedPhone: phoneVal } : {}),
+          ...(phoneVal ? { phoneNumber: phoneVal } : {}),
+          displayName: user.displayName || existingData?.displayName || fallbackDisplayName
         }, { merge: true });
       }
     } catch (profileErr) {
@@ -473,11 +494,24 @@ export default function Login({ onRoleLogin }: LoginProps) {
     }
   };
 
+  const handlePhoneUserAuthenticated = async (loggedUser: any) => {
+    await handlePostLoginUserSync(loggedUser);
+    const resolvedRole = await syncUserRoleFromAuth(loggedUser.uid, loggedUser.email);
+    onRoleLogin?.();
+    const roleLabel = ROLE_CONFIGS[resolvedRole]?.label || 'النظام';
+    setSuccessInfo(`تم التحقق من رقم الهاتف وتسجيل الدخول بنجاح (${roleLabel}). جاري التوجيه...`);
+    const targetPath = ROLE_CONFIGS[resolvedRole]?.defaultPath || ROUTES.HOME;
+    window.setTimeout(() => {
+      navigate(targetPath, { replace: true });
+    }, 350);
+  };
+
   const handleAuthError = (err: any, providerType: 'google' | 'facebook') => {
-    console.warn(`${providerType} login notice:`, err?.code || err?.message);
+    const code = extractAuthErrorCode(err);
+    console.warn(`${providerType} login notice:`, code || err?.message);
     setLoading(false);
 
-    if (err.code === 'auth/unauthorized-domain') {
+    if (code === 'auth/unauthorized-domain') {
       const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
       const projectId = auth.app.options.projectId || 'education-dz-lab';
       
@@ -518,7 +552,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
           </div>
         </div>
       );
-    } else if (err.code === 'auth/popup-blocked') {
+    } else if (code === 'auth/popup-blocked') {
       setError(
         <div className="text-right p-4 bg-amber-500/10 rounded-2xl border border-amber-500/30 space-y-3">
           <p className="font-black text-amber-600 dark:text-amber-400 text-xs flex items-center gap-2">
@@ -537,8 +571,12 @@ export default function Login({ onRoleLogin }: LoginProps) {
           </button>
         </div>
       );
-    } else if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') {
+    } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
       setError('تم إغلاق نافذة تسجيل الدخول قبل اكتمال العملية. يرجى الضغط مجدداً واختيار حسابك.');
+    } else if (code === 'auth/internal-error') {
+      setError(
+        'حدث خطأ داخلي أثناء الاتصال بخدمة المصادقة (غالباً بسبب قيود النوافذ المنبثقة أو التحقق الأمني داخل إطار المعاينة). يرجى تحديث الصفحة أو استخدام الدخول عبر البريد أو SMS.'
+      );
     } else {
       const fraudMsg = getFraudDefenseAuthErrorMessage(
         err,
@@ -769,34 +807,48 @@ export default function Login({ onRoleLogin }: LoginProps) {
             </Link>
           </div>
 
-          {/* Unified Two-Tab Switcher: 1. Official Email (Unified Auto-Detection) / 2. Teacher Code */}
-          <div className="grid grid-cols-2 gap-1.5 p-1 bg-surface rounded-2xl border border-outline/15 mb-5 shadow-xs">
+          {/* Unified Three-Tab Switcher: 1. Official Email / 2. SMS Phone OTP / 3. Teacher Code */}
+          <div className="grid grid-cols-3 gap-1 p-1 bg-surface rounded-2xl border border-outline/15 mb-5 shadow-xs">
             <button
               type="button"
               onClick={() => { setLoginTab('email'); setError(''); setSuccessInfo(null); }}
               className={cn(
-                "py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2",
+                "py-2.5 px-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap",
                 loginTab === 'email'
                   ? "bg-primary text-on-primary shadow-xs font-black"
                   : "text-on-surface/70 hover:bg-surface-container-high"
               )}
             >
-              <User size={16} />
-              <span>تسجيل الدخول الرسمي</span>
+              <User size={15} className="shrink-0" />
+              <span>الحساب الرسمي</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => { setLoginTab('phone'); setError(''); setSuccessInfo(null); }}
+              className={cn(
+                "py-2.5 px-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap",
+                loginTab === 'phone'
+                  ? "bg-emerald-600 text-white shadow-xs font-black"
+                  : "text-on-surface/70 hover:bg-surface-container-high"
+              )}
+            >
+              <Smartphone size={15} className="shrink-0" />
+              <span>دخول بـ SMS</span>
             </button>
 
             <button
               type="button"
               onClick={() => { setLoginTab('teacher'); setError(''); setSuccessInfo(null); }}
               className={cn(
-                "py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2",
+                "py-2.5 px-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap",
                 loginTab === 'teacher'
                   ? "bg-sky-600 text-white shadow-xs font-black"
                   : "text-on-surface/70 hover:bg-surface-container-high"
               )}
             >
-              <GraduationCap size={16} />
-              <span>فضاء الأساتذة بالرمز</span>
+              <GraduationCap size={15} className="shrink-0" />
+              <span>فضاء الأساتذة</span>
             </button>
           </div>
 
@@ -1003,9 +1055,28 @@ export default function Login({ onRoleLogin }: LoginProps) {
                       <span>Facebook</span>
                     </button>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => { setLoginTab('phone'); setError(''); setSuccessInfo(null); }}
+                    disabled={loading}
+                    className="w-full bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/60 hover:border-emerald-400 text-emerald-800 dark:text-emerald-200 font-bold py-2.5 rounded-xl transition-all flex items-center justify-center gap-2 shadow-xs active:scale-95 text-xs disabled:opacity-50"
+                  >
+                    <Smartphone size={16} />
+                    <span>الدخول السريع برقم الهاتف (SMS OTP)</span>
+                  </button>
                 </form>
               )}
             </div>
+          )}
+
+          {/* TAB 2: SMS PHONE NUMBER AUTHENTICATION (signInWithPhoneNumber + RecaptchaVerifier) */}
+          {loginTab === 'phone' && (
+            <PhoneSmsAuthForm
+              onAuthenticated={handlePhoneUserAuthenticated}
+              onErrorChange={setError}
+              onSuccessInfoChange={setSuccessInfo}
+            />
           )}
 
           {/* TAB 2: TEACHER CODE LOGIN (STRICT FUNCTIONAL CODE VERIFICATION) */}

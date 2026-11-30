@@ -67,6 +67,16 @@ export default defineConfig(({mode}) => {
     },
     define: {
     },
+    optimizeDeps: {
+      include: [
+        'firebase/app',
+        'firebase/auth',
+        'firebase/app-check',
+        'firebase/firestore',
+        'firebase/storage',
+        'firebase/functions',
+      ],
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),

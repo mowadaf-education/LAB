@@ -7,6 +7,7 @@ export const FRAUD_DEFENSE_AUTH_ERROR_CODES = [
   'auth/recaptcha-not-enabled',
   'auth/missing-client-type',
   'auth/unauthorized-domain',
+  'auth/firebase-app-check-token-is-invalid',
   'auth/too-many-requests',
 ] as const;
 
@@ -46,7 +47,9 @@ export function extractAuthErrorCode(errorOrCode: unknown): string {
   if (typeof errorOrCode === 'object') {
     const maybeCode = (errorOrCode as { code?: unknown }).code;
     if (typeof maybeCode === 'string' && maybeCode.trim()) {
-      return maybeCode.trim().toLowerCase();
+      const trimmed = maybeCode.trim();
+      const match = trimmed.match(/auth\/[a-z0-9-]+/i);
+      return match ? match[0].toLowerCase() : trimmed.toLowerCase();
     }
     const maybeMessage = (errorOrCode as { message?: unknown }).message;
     if (typeof maybeMessage === 'string' && maybeMessage.trim()) {
@@ -91,6 +94,10 @@ export function getFraudDefenseAuthErrorMessage(
       return 'ميزة حماية reCAPTCHA غير مفعلة بعد في إعدادات Identity Platform لمشروع Firebase.';
     case 'auth/too-many-requests':
       return 'تم تقييد محاولات الدخول مؤقتاً بواسطة نظام الحماية (Fraud Defense). يرجى الانتظار قليلاً ثم المحاولة مجدداً.';
+    case 'auth/firebase-app-check-token-is-invalid': {
+      const hostNote = currentHost ? ` (${currentHost})` : '';
+      return `تعذر التحقق الأمني من التطبيق (Firebase App Check) على هذا النطاق${hostNote}. تأكد من تحديث الصفحة أو إدراج النطاق في إعدادات reCAPTCHA Enterprise.`;
+    }
     case 'auth/unauthorized-domain': {
       const hostNote = currentHost ? ` (${currentHost})` : '';
       return `نطاق الموقع الحالي${hostNote} غير مدرج ضمن النطاقات المصرح بها (Authorized Domains / Allowed Domains) في إعدادات Firebase وreCAPTCHA.`;

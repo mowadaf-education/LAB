@@ -252,18 +252,21 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
       throw new Error(phoneValidation.error || 'صيغة رقم الهاتف غير صالحة.');
     }
     const normalizedPhone = phoneValidation.e164;
-    if (normalizedPhone) {
+    const isVerifiedAuthPhone =
+      Boolean(currentUser.phoneNumber) && currentUser.phoneNumber === normalizedPhone;
+
+    if (normalizedPhone && !isVerifiedAuthPhone) {
       const availability = await checkIdentifierAvailability({ uid, phone: normalizedPhone });
       if (!availability.ok && availability.phoneError) {
         throw new Error(availability.phoneError);
       }
-      if (currentUser.email) {
-        await syncUserLoginAliases({
-          uid,
-          email: currentUser.email,
-          newPhone: normalizedPhone,
-        });
-      }
+    }
+    if (normalizedPhone && currentUser.email) {
+      await syncUserLoginAliases({
+        uid,
+        email: currentUser.email,
+        newPhone: normalizedPhone,
+      });
     }
 
     const officialGrade = findGradeByCodeOrName(input.gradeCode) || findGradeByCodeOrName(input.gradeName);
@@ -438,6 +441,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
   const syncUserRoleFromAuth = async (uid: string, userEmail?: string | null): Promise<UserRole> => {
     try {
       const email = (userEmail || auth.currentUser?.email || '').trim().toLowerCase();
+      const authPhone = auth.currentUser?.phoneNumber || '';
 
       // 1. Direct fetch from users/{uid}
       const userDocRef = doc(db, 'users', uid);
@@ -534,7 +538,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
 
       const profile: UserProfileData = {
         uid,
-        name: data?.name || data?.displayName || teacherDocData?.name || (email ? email.split('@')[0] : 'موظف'),
+        name: data?.name || data?.displayName || teacherDocData?.name || (email ? email.split('@')[0] : (authPhone || 'موظف')),
         username: data?.username || settingsFallback?.username || '',
         normalizedUsername: data?.normalizedUsername || settingsFallback?.normalizedUsername || '',
         email: email || data?.email || '',
@@ -545,8 +549,8 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
         commune: data?.commune || settingsFallback?.communeName || '',
         directorate: data?.directorate || settingsFallback?.directorateName || '',
         educationLevel: data?.educationLevel || settingsFallback?.cycle || '',
-        phone: data?.phone || settingsFallback?.phone || '',
-        normalizedPhone: data?.normalizedPhone || settingsFallback?.normalizedPhone || '',
+        phone: data?.phone || settingsFallback?.phone || authPhone || '',
+        normalizedPhone: data?.normalizedPhone || settingsFallback?.normalizedPhone || authPhone || '',
         subject: data?.subject || teacherDocData?.subject || '',
         grade: officialGrade?.name || rawUserGrade || teacherDocData?.rank || '',
         gradeCode: officialGrade?.code || data?.gradeCode || '',

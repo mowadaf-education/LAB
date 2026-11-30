@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, setPersistence, browserLocalPersistence, initializeRecaptchaConfig } from 'firebase/auth';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check';
 import { initializeFirestore, persistentLocalCache, getFirestore, doc, getDoc, getDocFromServer, collection, setLogLevel } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { getAnalytics } from 'firebase/analytics';
@@ -64,6 +65,69 @@ export const recaptchaSiteKey = resolveRecaptchaSiteKey({
   configSiteKey: (firebaseConfig as { recaptchaSiteKey?: string }).recaptchaSiteKey,
 });
 
+export let appCheck: AppCheck | null = null;
+
+async function preloadEnterpriseRecaptchaScript(siteKey: string, timeoutMs: number = 3500): Promise<void> {
+  if (typeof window === 'undefined' || !siteKey) return;
+  const g = (window as unknown as { grecaptcha?: { enterprise?: unknown } }).grecaptcha;
+  if (g?.enterprise) return;
+
+  const expectedSrc = `https://www.google.com/recaptcha/enterprise.js?render=${encodeURIComponent(siteKey)}`;
+  const existing = Array.from(document.querySelectorAll('script')).find(
+    (s) => s.src && s.src.includes('recaptcha/enterprise.js')
+  );
+  if (existing) {
+    await new Promise<void>((resolve) => {
+      if ((window as unknown as { grecaptcha?: { enterprise?: unknown } }).grecaptcha?.enterprise) {
+        resolve();
+        return;
+      }
+      const timer = window.setTimeout(resolve, timeoutMs);
+      existing.addEventListener('load', () => {
+        window.clearTimeout(timer);
+        resolve();
+      }, { once: true });
+      existing.addEventListener('error', () => {
+        window.clearTimeout(timer);
+        resolve();
+      }, { once: true });
+    });
+    return;
+  }
+
+  await new Promise<void>((resolve) => {
+    const script = document.createElement('script');
+    script.src = expectedSrc;
+    script.async = true;
+    const timer = window.setTimeout(resolve, timeoutMs);
+    script.onload = () => {
+      window.clearTimeout(timer);
+      resolve();
+    };
+    script.onerror = () => {
+      window.clearTimeout(timer);
+      resolve();
+    };
+    document.head.appendChild(script);
+  });
+}
+
+function initAppCheckOnce(): AppCheck | null {
+  if (typeof window === 'undefined' || !recaptchaSiteKey) return null;
+  if (appCheck) return appCheck;
+  try {
+    appCheck = initializeAppCheck(app, {
+      provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+    fbLog('[Firebase App Check] Initialized with ReCaptchaEnterpriseProvider.');
+    return appCheck;
+  } catch (err: any) {
+    fbWarn('[Firebase App Check] Initialization notice:', err?.code || err?.message || err);
+    return null;
+  }
+}
+
 // Set persistence to LOCAL to handle mobile redirects better & pre-load Identity Platform Fraud Defense
 export const fraudDefenseReady: Promise<boolean> =
   typeof window !== 'undefined'
@@ -72,6 +136,10 @@ export const fraudDefenseReady: Promise<boolean> =
           await setPersistence(auth, browserLocalPersistence).catch((err) => {
             fbError('Error setting persistence:', err);
           });
+          if (recaptchaSiteKey) {
+            await preloadEnterpriseRecaptchaScript(recaptchaSiteKey);
+            initAppCheckOnce();
+          }
           await initializeRecaptchaConfig(auth);
           fbLog(
             '[Firebase Fraud Defense] Identity Platform reCAPTCHA config initialized.',
@@ -89,7 +157,7 @@ export const fraudDefenseReady: Promise<boolean> =
     : Promise.resolve(false);
 
 export async function ensureFraudDefenseInitialized(): Promise<boolean> {
-  return awaitFraudDefenseSafely(fraudDefenseReady);
+  return awaitFraudDefenseSafely(fraudDefenseReady, 4500);
 }
 
 export const storage = getStorage(app);

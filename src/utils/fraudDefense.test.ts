@@ -52,6 +52,7 @@ test('isFraudDefenseAuthError flags reCAPTCHA and rate-limit errors while leavin
   assert.equal(isFraudDefenseAuthError({ code: 'auth/missing-recaptcha-token' }), true);
   assert.equal(isFraudDefenseAuthError({ code: 'auth/recaptcha-not-enabled' }), true);
   assert.equal(isFraudDefenseAuthError({ code: 'auth/unauthorized-domain' }), true);
+  assert.equal(isFraudDefenseAuthError({ code: 'auth/firebase-app-check-token-is-invalid.' }), true);
   assert.equal(isFraudDefenseAuthError({ code: 'auth/too-many-requests' }), true);
   assert.equal(isFraudDefenseAuthError({ code: 'auth/wrong-password' }), false);
   assert.equal(isFraudDefenseAuthError({ code: 'auth/email-already-in-use' }), false);
