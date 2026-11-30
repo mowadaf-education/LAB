@@ -133537,6 +133537,36 @@ var import_firebase_admin2 = __toESM(require("firebase-admin"), 1);
 var import_fs2 = __toESM(require("fs"), 1);
 var import_genai = require("@google/genai");
 init_auth();
+
+// src/utils/aiEndpointUtils.ts
+function isCorsOriginAllowed(origin, configuredOrigins = []) {
+  if (!origin) return false;
+  try {
+    const parsed = new URL(origin);
+    const hostname = parsed.hostname.toLowerCase();
+    if (hostname === "localhost" || hostname === "127.0.0.1") {
+      return true;
+    }
+    if (hostname === "mowadaf-education.github.io" || hostname.endsWith(".github.io")) {
+      return parsed.protocol === "https:";
+    }
+    if (hostname.endsWith(".run.app")) {
+      return parsed.protocol === "https:";
+    }
+    const normalizedOrigin = parsed.origin.toLowerCase();
+    return configuredOrigins.some((allowed) => {
+      try {
+        return new URL(allowed).origin.toLowerCase() === normalizedOrigin;
+      } catch {
+        return allowed.trim().replace(/\/+$/, "").toLowerCase() === normalizedOrigin;
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
+// server.ts
 var import_ioredis = __toESM(require("ioredis"), 1);
 var MemoryStore = class {
   constructor() {
@@ -133632,6 +133662,23 @@ async function startServer() {
   const PORT = 3e3;
   app.set("trust proxy", 1);
   app.use(import_express2.default.json({ limit: "10mb" }));
+  const configuredCorsOrigins = [
+    process.env.APP_URL,
+    process.env.CORS_ORIGIN
+  ].filter((v) => Boolean(v && v.trim()));
+  app.use("/api", (req, res, next) => {
+    const requestOrigin = req.headers.origin;
+    if (requestOrigin && isCorsOriginAllowed(requestOrigin, configuredCorsOrigins)) {
+      res.setHeader("Access-Control-Allow-Origin", requestOrigin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-School-Id");
+    }
+    if (req.method === "OPTIONS") {
+      return res.sendStatus(204);
+    }
+    next();
+  });
   app.get("/fbvthxxtta2cr1lkxsr1x7syknal90.html", (req, res) => {
     res.setHeader("Content-Type", "text/html");
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
