@@ -11,11 +11,11 @@ var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, { get: all[name], enumerable: true });
 };
-var __copyProps = (to, from, except, desc2) => {
+var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
     for (let key of __getOwnPropNames(from))
       if (!__hasOwnProp.call(to, key) && key !== except)
-        __defProp(to, key, { get: () => from[key], enumerable: !(desc2 = __getOwnPropDesc(from, key)) || desc2.enumerable });
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
   }
   return to;
 };
@@ -27,136 +27,6 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
   mod
 ));
-
-// src/lib/firebase-admin.ts
-function ensureAdminInitialized() {
-  if (!(0, import_app.getApps)().length) {
-    let projectId = "education-dz-lab";
-    try {
-      const configPath = import_path.default.join(process.cwd(), "firebase-applet-config.json");
-      if (import_fs.default.existsSync(configPath)) {
-        const config = JSON.parse(import_fs.default.readFileSync(configPath, "utf8"));
-        if (config.projectId) projectId = config.projectId;
-      }
-    } catch (e) {
-      console.warn("Could not read firebase-applet-config.json, using default projectId", e);
-    }
-    (0, import_app.initializeApp)({ projectId });
-  }
-}
-function getAdminAuth() {
-  if (!cachedAuth) {
-    ensureAdminInitialized();
-    cachedAuth = (0, import_auth.getAuth)();
-  }
-  return cachedAuth;
-}
-function getAdminFirestore() {
-  if (!cachedFirestore) {
-    ensureAdminInitialized();
-    let dbId;
-    try {
-      const configPath = import_path.default.join(process.cwd(), "firebase-applet-config.json");
-      if (import_fs.default.existsSync(configPath)) {
-        const config = JSON.parse(import_fs.default.readFileSync(configPath, "utf8"));
-        dbId = config.firestoreDatabaseId;
-      }
-    } catch (e) {
-      console.warn("Notice reading databaseId for admin firestore:", e);
-    }
-    cachedFirestore = dbId ? (0, import_firestore.getFirestore)((0, import_app.getApps)()[0], dbId) : (0, import_firestore.getFirestore)();
-  }
-  return cachedFirestore;
-}
-var import_app, import_auth, import_firestore, import_fs, import_path, cachedAuth, cachedFirestore, adminAuth;
-var init_firebase_admin = __esm({
-  "src/lib/firebase-admin.ts"() {
-    import_app = require("firebase-admin/app");
-    import_auth = require("firebase-admin/auth");
-    import_firestore = require("firebase-admin/firestore");
-    import_fs = __toESM(require("fs"), 1);
-    import_path = __toESM(require("path"), 1);
-    cachedAuth = null;
-    cachedFirestore = null;
-    adminAuth = {
-      verifyIdToken: async (token) => {
-        const auth = getAdminAuth();
-        return auth.verifyIdToken(token);
-      }
-    };
-  }
-});
-
-// src/middleware/auth.ts
-async function resolveVerifiedSchoolId(uid, headerSchoolId, isAdminUser) {
-  if (isAdminUser && headerSchoolId) {
-    return headerSchoolId;
-  }
-  const cached = schoolMembershipCache.get(uid);
-  const now = Date.now();
-  if (cached && cached.expiresAt > now) {
-    if (headerSchoolId && headerSchoolId !== cached.schoolId && !isAdminUser) {
-      throw new Error("School membership mismatch: User does not belong to the requested school.");
-    }
-    return cached.schoolId;
-  }
-  try {
-    const fs3 = getAdminFirestore();
-    const userDoc = await fs3.collection("users").doc(uid).get();
-    let resolvedId = uid;
-    if (userDoc.exists) {
-      const data = userDoc.data();
-      if (data?.schoolId) {
-        resolvedId = data.schoolId;
-      }
-    }
-    schoolMembershipCache.set(uid, {
-      schoolId: resolvedId,
-      expiresAt: now + 5 * 60 * 1e3
-    });
-    if (headerSchoolId && headerSchoolId !== resolvedId && !isAdminUser) {
-      throw new Error("School membership mismatch: User does not belong to the requested school.");
-    }
-    return resolvedId;
-  } catch (err) {
-    if (err?.message?.includes("membership mismatch")) {
-      throw err;
-    }
-    return headerSchoolId || uid;
-  }
-}
-var schoolMembershipCache, requireAuth;
-var init_auth = __esm({
-  "src/middleware/auth.ts"() {
-    init_firebase_admin();
-    schoolMembershipCache = /* @__PURE__ */ new Map();
-    requireAuth = async (req, res, next) => {
-      const authHeader = req.headers.authorization;
-      if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        return res.status(401).json({ error: "Unauthorized: Missing or invalid authorization token." });
-      }
-      const token = authHeader.split("Bearer ")[1].trim();
-      try {
-        const decodedToken = await adminAuth.verifyIdToken(token);
-        req.user = decodedToken;
-        const normalizedEmail = (decodedToken.email || "").trim().toLowerCase();
-        const isVerifiedOwner = Boolean(normalizedEmail === "lab.education.dz@gmail.com" && decodedToken.email_verified === true);
-        req.isOwner = isVerifiedOwner;
-        req.isAdmin = Boolean(decodedToken.admin === true || isVerifiedOwner);
-        const headerSchoolId = req.headers["x-school-id"] ? String(req.headers["x-school-id"]) : void 0;
-        try {
-          req.schoolId = await resolveVerifiedSchoolId(decodedToken.uid, headerSchoolId, req.isAdmin);
-        } catch (mismatchErr) {
-          return res.status(403).json({ error: mismatchErr.message || "Forbidden: Access to this school is denied." });
-        }
-        next();
-      } catch (error) {
-        console.error("Error verifying Firebase ID token in requireAuth:", error);
-        return res.status(401).json({ error: "Unauthorized: Invalid or expired token." });
-      }
-    };
-  }
-});
 
 // src/data/schools.ts
 var schools_exports = {};
@@ -132383,1160 +132253,137 @@ var init_schools = __esm({
   }
 });
 
-// src/db/schema.ts
-var schema_exports = {};
-__export(schema_exports, {
-  chemicals: () => chemicals,
-  equipment: () => equipment,
-  equipmentScrapping: () => equipmentScrapping,
-  glasswareInventory: () => glasswareInventory,
-  labSchedule: () => labSchedule,
-  labSessions: () => labSessions,
-  labUsageLogs: () => labUsageLogs,
-  maintenanceLogs: () => maintenanceLogs,
-  studentClasses: () => studentClasses,
-  teachers: () => teachers,
-  users: () => users
-});
-var import_pg_core, users, chemicals, equipment, teachers, studentClasses, labSessions, labSchedule, glasswareInventory, equipmentScrapping, maintenanceLogs, labUsageLogs;
-var init_schema = __esm({
-  "src/db/schema.ts"() {
-    import_pg_core = require("drizzle-orm/pg-core");
-    users = (0, import_pg_core.pgTable)("users", {
-      id: (0, import_pg_core.serial)("id").primaryKey(),
-      uid: (0, import_pg_core.text)("uid").notNull().unique(),
-      email: (0, import_pg_core.text)("email").notNull(),
-      createdAt: (0, import_pg_core.timestamp)("created_at").defaultNow()
-    });
-    chemicals = (0, import_pg_core.pgTable)("chemicals", {
-      id: (0, import_pg_core.varchar)("id", { length: 128 }).primaryKey(),
-      schoolId: (0, import_pg_core.text)("school_id").notNull(),
-      nameEn: (0, import_pg_core.text)("name_en").notNull(),
-      nameAr: (0, import_pg_core.text)("name_ar").notNull(),
-      formula: (0, import_pg_core.text)("formula"),
-      casNumber: (0, import_pg_core.text)("cas_number"),
-      storageTemp: (0, import_pg_core.text)("storage_temp"),
-      unit: (0, import_pg_core.text)("unit").notNull(),
-      quantity: (0, import_pg_core.integer)("quantity").notNull().default(0),
-      state: (0, import_pg_core.text)("state"),
-      hazardClass: (0, import_pg_core.text)("hazard_class"),
-      ghs: (0, import_pg_core.json)("ghs").default([]),
-      shelf: (0, import_pg_core.text)("shelf"),
-      expiryDate: (0, import_pg_core.text)("expiry_date"),
-      notes: (0, import_pg_core.text)("notes"),
-      createdAt: (0, import_pg_core.timestamp)("created_at").defaultNow(),
-      updatedAt: (0, import_pg_core.timestamp)("updated_at").defaultNow()
-    }, (table) => [
-      (0, import_pg_core.index)("chemicals_school_id_idx").on(table.schoolId)
-    ]);
-    equipment = (0, import_pg_core.pgTable)("equipment", {
-      id: (0, import_pg_core.varchar)("id", { length: 128 }).primaryKey(),
-      schoolId: (0, import_pg_core.text)("school_id").notNull(),
-      name: (0, import_pg_core.text)("name").notNull(),
-      type: (0, import_pg_core.text)("type").notNull(),
-      // 'glassware' | 'tech' | 'other'
-      serialNumber: (0, import_pg_core.text)("serial_number"),
-      status: (0, import_pg_core.text)("status").notNull(),
-      // 'functional' | 'maintenance' | 'broken'
-      totalQuantity: (0, import_pg_core.integer)("total_quantity").notNull().default(0),
-      availableQuantity: (0, import_pg_core.integer)("available_quantity").notNull().default(0),
-      brokenQuantity: (0, import_pg_core.integer)("broken_quantity").notNull().default(0),
-      lastCalibration: (0, import_pg_core.text)("last_calibration"),
-      nextCalibration: (0, import_pg_core.text)("next_calibration"),
-      supplier: (0, import_pg_core.text)("supplier"),
-      location: (0, import_pg_core.text)("location"),
-      notes: (0, import_pg_core.text)("notes"),
-      source: (0, import_pg_core.text)("source"),
-      price: (0, import_pg_core.text)("price"),
-      registrationDate: (0, import_pg_core.text)("registration_date"),
-      exitDate: (0, import_pg_core.text)("exit_date"),
-      foundationalInventory: (0, import_pg_core.text)("foundational_inventory"),
-      decennialReview: (0, import_pg_core.text)("decennial_review"),
-      smartNameAr: (0, import_pg_core.text)("smart_name_ar"),
-      smartDescriptionAr: (0, import_pg_core.text)("smart_description_ar"),
-      imageKeyword: (0, import_pg_core.text)("image_keyword"),
-      lastSmartUpdate: (0, import_pg_core.timestamp)("last_smart_update"),
-      createdAt: (0, import_pg_core.timestamp)("created_at").defaultNow(),
-      updatedAt: (0, import_pg_core.timestamp)("updated_at").defaultNow()
-    }, (table) => [
-      (0, import_pg_core.index)("equipment_school_id_idx").on(table.schoolId)
-    ]);
-    teachers = (0, import_pg_core.pgTable)("teachers", {
-      id: (0, import_pg_core.varchar)("id", { length: 128 }).primaryKey(),
-      schoolId: (0, import_pg_core.text)("school_id").notNull(),
-      functionalCode: (0, import_pg_core.text)("functional_code"),
-      firstName: (0, import_pg_core.text)("first_name").notNull(),
-      lastName: (0, import_pg_core.text)("last_name").notNull(),
-      name: (0, import_pg_core.text)("name").notNull(),
-      // Combined
-      birthDate: (0, import_pg_core.text)("birth_date"),
-      rank: (0, import_pg_core.text)("rank"),
-      subject: (0, import_pg_core.text)("subject"),
-      grade: (0, import_pg_core.text)("grade"),
-      effectiveDate: (0, import_pg_core.text)("effective_date"),
-      email: (0, import_pg_core.text)("email"),
-      levels: (0, import_pg_core.json)("levels").default([]),
-      createdAt: (0, import_pg_core.timestamp)("created_at").defaultNow(),
-      updatedAt: (0, import_pg_core.timestamp)("updated_at").defaultNow()
-    }, (table) => [
-      (0, import_pg_core.index)("teachers_school_id_idx").on(table.schoolId)
-    ]);
-    studentClasses = (0, import_pg_core.pgTable)("student_classes", {
-      id: (0, import_pg_core.varchar)("id", { length: 128 }).primaryKey(),
-      schoolId: (0, import_pg_core.text)("school_id").notNull(),
-      name: (0, import_pg_core.text)("name").notNull(),
-      level: (0, import_pg_core.text)("level").notNull(),
-      academicYear: (0, import_pg_core.text)("academic_year"),
-      groups: (0, import_pg_core.json)("groups").default([]),
-      createdAt: (0, import_pg_core.timestamp)("created_at").defaultNow(),
-      updatedAt: (0, import_pg_core.timestamp)("updated_at").defaultNow()
-    }, (table) => [
-      (0, import_pg_core.index)("student_classes_school_id_idx").on(table.schoolId)
-    ]);
-    labSessions = (0, import_pg_core.pgTable)("lab_sessions", {
-      id: (0, import_pg_core.varchar)("id", { length: 128 }).primaryKey(),
-      schoolId: (0, import_pg_core.text)("school_id").notNull(),
-      classId: (0, import_pg_core.text)("class_id"),
-      className: (0, import_pg_core.text)("class_name").notNull(),
-      groupName: (0, import_pg_core.text)("group_name").notNull(),
-      teacherName: (0, import_pg_core.text)("teacher_name").notNull(),
-      roomName: (0, import_pg_core.text)("room_name").notNull(),
-      benches: (0, import_pg_core.integer)("benches").default(12),
-      status: (0, import_pg_core.text)("status").notNull().default("active"),
-      date: (0, import_pg_core.text)("date"),
-      incidents: (0, import_pg_core.json)("incidents").default([]),
-      createdAt: (0, import_pg_core.timestamp)("created_at").defaultNow(),
-      updatedAt: (0, import_pg_core.timestamp)("updated_at").defaultNow()
-    }, (table) => [
-      (0, import_pg_core.index)("lab_sessions_school_id_idx").on(table.schoolId)
-    ]);
-    labSchedule = (0, import_pg_core.pgTable)("lab_schedule", {
-      id: (0, import_pg_core.varchar)("id", { length: 128 }).primaryKey(),
-      schoolId: (0, import_pg_core.text)("school_id").notNull(),
-      labName: (0, import_pg_core.text)("lab_name").notNull(),
-      day: (0, import_pg_core.text)("day").notNull(),
-      time: (0, import_pg_core.text)("time").notNull(),
-      teacher: (0, import_pg_core.text)("teacher").notNull(),
-      subject: (0, import_pg_core.text)("subject").notNull(),
-      group: (0, import_pg_core.text)("group").notNull(),
-      status: (0, import_pg_core.text)("status").notNull().default("confirmed"),
-      createdAt: (0, import_pg_core.timestamp)("created_at").defaultNow(),
-      updatedAt: (0, import_pg_core.timestamp)("updated_at").defaultNow()
-    }, (table) => [
-      (0, import_pg_core.index)("lab_schedule_school_id_idx").on(table.schoolId)
-    ]);
-    glasswareInventory = (0, import_pg_core.pgTable)("glassware_inventory", {
-      id: (0, import_pg_core.varchar)("id", { length: 128 }).primaryKey(),
-      schoolId: (0, import_pg_core.text)("school_id").notNull(),
-      designationFr: (0, import_pg_core.text)("designation_fr"),
-      nameAr: (0, import_pg_core.text)("name_ar").notNull(),
-      type: (0, import_pg_core.text)("type").notNull(),
-      unit: (0, import_pg_core.text)("unit").notNull().default("\u0642\u0637\u0639\u0629"),
-      quantity: (0, import_pg_core.integer)("quantity").notNull().default(0),
-      status: (0, import_pg_core.text)("status").notNull().default("\u062C\u064A\u062F\u0629"),
-      location: (0, import_pg_core.text)("location"),
-      notes: (0, import_pg_core.text)("notes"),
-      createdAt: (0, import_pg_core.timestamp)("created_at").defaultNow(),
-      updatedAt: (0, import_pg_core.timestamp)("updated_at").defaultNow()
-    }, (table) => [
-      (0, import_pg_core.index)("glassware_inventory_school_id_idx").on(table.schoolId)
-    ]);
-    equipmentScrapping = (0, import_pg_core.pgTable)("equipment_scrapping", {
-      id: (0, import_pg_core.varchar)("id", { length: 128 }).primaryKey(),
-      schoolId: (0, import_pg_core.text)("school_id").notNull(),
-      pvNumber: (0, import_pg_core.text)("pv_number"),
-      date: (0, import_pg_core.text)("date"),
-      location: (0, import_pg_core.text)("location"),
-      committeeMembers: (0, import_pg_core.json)("committee_members").default([]),
-      scrapItems: (0, import_pg_core.json)("scrap_items").default([]),
-      proposalData: (0, import_pg_core.json)("proposal_data"),
-      status: (0, import_pg_core.text)("status").default("submitted"),
-      createdAt: (0, import_pg_core.timestamp)("created_at").defaultNow(),
-      updatedAt: (0, import_pg_core.timestamp)("updated_at").defaultNow()
-    }, (table) => [
-      (0, import_pg_core.index)("equipment_scrapping_school_id_idx").on(table.schoolId)
-    ]);
-    maintenanceLogs = (0, import_pg_core.pgTable)("maintenance_logs", {
-      id: (0, import_pg_core.varchar)("id", { length: 128 }).primaryKey(),
-      schoolId: (0, import_pg_core.text)("school_id").notNull(),
-      equipmentId: (0, import_pg_core.text)("equipment_id"),
-      equipmentName: (0, import_pg_core.text)("equipment_name").notNull(),
-      issue: (0, import_pg_core.text)("issue").notNull(),
-      technician: (0, import_pg_core.text)("technician"),
-      status: (0, import_pg_core.text)("status").notNull().default("pending"),
-      priority: (0, import_pg_core.text)("priority").notNull().default("medium"),
-      cost: (0, import_pg_core.text)("cost"),
-      startDate: (0, import_pg_core.text)("start_date"),
-      completionDate: (0, import_pg_core.text)("completion_date"),
-      notes: (0, import_pg_core.text)("notes"),
-      createdAt: (0, import_pg_core.timestamp)("created_at").defaultNow(),
-      updatedAt: (0, import_pg_core.timestamp)("updated_at").defaultNow()
-    }, (table) => [
-      (0, import_pg_core.index)("maintenance_logs_school_id_idx").on(table.schoolId)
-    ]);
-    labUsageLogs = (0, import_pg_core.pgTable)("lab_usage_logs", {
-      id: (0, import_pg_core.varchar)("id", { length: 128 }).primaryKey(),
-      schoolId: (0, import_pg_core.text)("school_id").notNull(),
-      date: (0, import_pg_core.text)("date").notNull(),
-      teacherName: (0, import_pg_core.text)("teacher_name").notNull(),
-      className: (0, import_pg_core.text)("class_name").notNull(),
-      groupName: (0, import_pg_core.text)("group_name"),
-      experimentTitle: (0, import_pg_core.text)("experiment_title").notNull(),
-      consumedItems: (0, import_pg_core.json)("consumed_items").default([]),
-      notes: (0, import_pg_core.text)("notes"),
-      signed: (0, import_pg_core.text)("signed").default("\u0646\u0639\u0645"),
-      createdAt: (0, import_pg_core.timestamp)("created_at").defaultNow(),
-      updatedAt: (0, import_pg_core.timestamp)("updated_at").defaultNow()
-    }, (table) => [
-      (0, import_pg_core.index)("lab_usage_logs_school_id_idx").on(table.schoolId)
-    ]);
-  }
-});
-
-// src/db/index.ts
-var import_node_postgres, import_pg, createPool, pool, db;
-var init_db = __esm({
-  "src/db/index.ts"() {
-    import_node_postgres = require("drizzle-orm/node-postgres");
-    import_pg = require("pg");
-    init_schema();
-    createPool = () => {
-      if (!global._postgresPool) {
-        global._postgresPool = new import_pg.Pool({
-          host: process.env.SQL_HOST,
-          user: process.env.SQL_USER,
-          password: process.env.SQL_PASSWORD,
-          database: process.env.SQL_DB_NAME,
-          max: 10,
-          connectionTimeoutMillis: 15e3
-        });
-        global._postgresPool.on("error", (err) => {
-          console.error("Unexpected error on idle SQL pool client:", err);
-        });
-      }
-      return global._postgresPool;
-    };
-    pool = createPool();
-    db = (0, import_node_postgres.drizzle)(pool, { schema: schema_exports });
-  }
-});
-
-// src/routes/dbRoutes.ts
-var dbRoutes_exports = {};
-__export(dbRoutes_exports, {
-  default: () => dbRoutes_default
-});
-function generateId() {
-  if (typeof crypto !== "undefined" && crypto.randomUUID) {
-    return crypto.randomUUID();
-  }
-  return Math.random().toString(36).substring(2, 11);
-}
-function pickAllowed(obj, allowedKeys) {
-  const result = {};
-  if (!obj || typeof obj !== "object") return result;
-  for (const key of allowedKeys) {
-    if (obj[key] !== void 0) {
-      result[key] = obj[key];
-    }
-  }
-  return result;
-}
-function getSchoolId(req, res) {
-  const schoolId = req.schoolId || req.user?.uid;
-  if (!schoolId) {
-    res.status(401).json({ error: "Unauthorized: School ID could not be identified" });
-    return null;
-  }
-  return schoolId;
-}
-function normalizeChemicalPayload(raw) {
-  const cleaned = pickAllowed(raw, chemicalAllowedFields);
-  if (cleaned.quantity !== void 0) {
-    cleaned.quantity = Math.max(0, Math.round(Number(cleaned.quantity) || 0));
-  }
-  return cleaned;
-}
-function prepareChemicalInsert(raw, schoolId) {
-  const cleaned = normalizeChemicalPayload(raw);
-  const fallbackName = String(raw?.name || cleaned.nameAr || cleaned.nameEn || "\u0645\u0627\u062F\u0629 \u0643\u064A\u0645\u064A\u0627\u0626\u064A\u0629").trim();
-  return {
-    ...cleaned,
-    id: raw?.id || generateId(),
-    schoolId,
-    nameEn: String(cleaned.nameEn || fallbackName),
-    nameAr: String(cleaned.nameAr || fallbackName),
-    unit: String(cleaned.unit || "g"),
-    quantity: cleaned.quantity !== void 0 ? cleaned.quantity : 0,
-    ghs: Array.isArray(cleaned.ghs) ? cleaned.ghs : []
-  };
-}
-var import_express, import_drizzle_orm, router, MAX_BULK_ITEMS, chemicalAllowedFields, equipmentAllowedFields, teacherAllowedFields, studentClassAllowedFields, labSessionAllowedFields, labScheduleAllowedFields, glasswareAllowedFields, equipmentScrappingAllowedFields, maintenanceLogsAllowedFields, labUsageLogsAllowedFields, dbRoutes_default;
-var init_dbRoutes = __esm({
-  "src/routes/dbRoutes.ts"() {
-    import_express = __toESM(require("express"), 1);
-    init_db();
-    init_schema();
-    init_auth();
-    import_drizzle_orm = require("drizzle-orm");
-    router = import_express.default.Router();
-    router.use(requireAuth);
-    MAX_BULK_ITEMS = 250;
-    chemicalAllowedFields = [
-      "nameEn",
-      "nameAr",
-      "formula",
-      "casNumber",
-      "storageTemp",
-      "unit",
-      "quantity",
-      "state",
-      "hazardClass",
-      "ghs",
-      "shelf",
-      "expiryDate",
-      "notes"
-    ];
-    equipmentAllowedFields = [
-      "name",
-      "type",
-      "serialNumber",
-      "status",
-      "totalQuantity",
-      "availableQuantity",
-      "brokenQuantity",
-      "lastCalibration",
-      "nextCalibration",
-      "supplier",
-      "location",
-      "notes",
-      "source",
-      "price",
-      "registrationDate",
-      "exitDate",
-      "foundationalInventory",
-      "decennialReview",
-      "smartNameAr",
-      "smartDescriptionAr",
-      "imageKeyword",
-      "lastSmartUpdate"
-    ];
-    teacherAllowedFields = [
-      "functionalCode",
-      "firstName",
-      "lastName",
-      "name",
-      "birthDate",
-      "rank",
-      "subject",
-      "grade",
-      "effectiveDate",
-      "email",
-      "levels"
-    ];
-    studentClassAllowedFields = [
-      "name",
-      "level",
-      "academicYear",
-      "groups"
-    ];
-    labSessionAllowedFields = [
-      "classId",
-      "className",
-      "groupName",
-      "teacherName",
-      "roomName",
-      "benches",
-      "status",
-      "date",
-      "incidents"
-    ];
-    labScheduleAllowedFields = [
-      "labName",
-      "day",
-      "time",
-      "teacher",
-      "subject",
-      "group",
-      "status"
-    ];
-    glasswareAllowedFields = [
-      "designationFr",
-      "nameAr",
-      "type",
-      "unit",
-      "quantity",
-      "status",
-      "location",
-      "notes"
-    ];
-    equipmentScrappingAllowedFields = [
-      "pvNumber",
-      "date",
-      "location",
-      "committeeMembers",
-      "scrapItems",
-      "proposalData",
-      "status"
-    ];
-    maintenanceLogsAllowedFields = [
-      "equipmentId",
-      "equipmentName",
-      "issue",
-      "technician",
-      "status",
-      "priority",
-      "cost",
-      "startDate",
-      "completionDate",
-      "notes"
-    ];
-    labUsageLogsAllowedFields = [
-      "date",
-      "teacherName",
-      "className",
-      "groupName",
-      "experimentTitle",
-      "consumedItems",
-      "notes",
-      "signed"
-    ];
-    router.get("/chemicals", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const data = await db.select().from(chemicals).where((0, import_drizzle_orm.eq)(chemicals.schoolId, schoolId));
-        res.json(data);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to fetch chemicals" });
-      }
-    });
-    router.put("/chemicals/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        const cleaned = normalizeChemicalPayload(req.body);
-        const [updated] = await db.update(chemicals).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(chemicals.id, id), (0, import_drizzle_orm.eq)(chemicals.schoolId, schoolId))).returning();
-        if (!updated) return res.status(404).json({ error: "Chemical not found" });
-        res.json(updated);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to update chemical" });
-      }
-    });
-    router.delete("/chemicals/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        await db.delete(chemicals).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(chemicals.id, id), (0, import_drizzle_orm.eq)(chemicals.schoolId, schoolId)));
-        res.json({ success: true });
-      } catch (error) {
-        res.status(500).json({ error: "Failed to delete chemical" });
-      }
-    });
-    router.post("/chemicals", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const newChemical = prepareChemicalInsert(req.body, schoolId);
-        const [inserted] = await db.insert(chemicals).values(newChemical).returning();
-        res.json(inserted);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to insert chemical" });
-      }
-    });
-    router.post("/chemicals/bulk", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const items = Array.isArray(req.body) ? req.body : req.body.items;
-        if (!items || !items.length) return res.status(400).json({ error: "No items provided" });
-        if (items.length > MAX_BULK_ITEMS) {
-          return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
-        }
-        const formatted = items.map((item) => prepareChemicalInsert(item, schoolId));
-        const inserted = await db.insert(chemicals).values(formatted).returning();
-        res.json(inserted);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to bulk insert chemicals" });
-      }
-    });
-    router.post("/chemicals/bulk-delete", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id) => typeof id === "string" && id.trim().length > 0) : [];
-        if (ids.length === 0) {
-          return res.status(400).json({ error: "No chemical IDs provided" });
-        }
-        if (ids.length > MAX_BULK_ITEMS) {
-          return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
-        }
-        await db.delete(chemicals).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.inArray)(chemicals.id, ids), (0, import_drizzle_orm.eq)(chemicals.schoolId, schoolId)));
-        res.json({ success: true, deletedCount: ids.length });
-      } catch (error) {
-        console.error("Failed to bulk delete chemicals:", error);
-        res.status(500).json({ error: "Failed to bulk delete chemicals" });
-      }
-    });
-    router.get("/equipment", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const data = await db.select().from(equipment).where((0, import_drizzle_orm.eq)(equipment.schoolId, schoolId));
-        res.json(data);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to fetch equipment" });
-      }
-    });
-    router.put("/equipment/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        const cleaned = pickAllowed(req.body, equipmentAllowedFields);
-        if (cleaned.totalQuantity !== void 0) cleaned.totalQuantity = Math.max(0, Math.round(Number(cleaned.totalQuantity) || 0));
-        if (cleaned.availableQuantity !== void 0) cleaned.availableQuantity = Math.max(0, Math.round(Number(cleaned.availableQuantity) || 0));
-        if (cleaned.brokenQuantity !== void 0) cleaned.brokenQuantity = Math.max(0, Math.round(Number(cleaned.brokenQuantity) || 0));
-        const [updated] = await db.update(equipment).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(equipment.id, id), (0, import_drizzle_orm.eq)(equipment.schoolId, schoolId))).returning();
-        if (!updated) return res.status(404).json({ error: "Equipment not found" });
-        res.json(updated);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to update equipment" });
-      }
-    });
-    router.delete("/equipment/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        await db.delete(equipment).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(equipment.id, id), (0, import_drizzle_orm.eq)(equipment.schoolId, schoolId)));
-        res.json({ success: true });
-      } catch (error) {
-        res.status(500).json({ error: "Failed to delete equipment" });
-      }
-    });
-    router.post("/equipment", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const id = req.body.id || generateId();
-        const cleaned = pickAllowed(req.body, equipmentAllowedFields);
-        const newEquipment = {
-          name: "\u0635\u0646\u0641 \u0628\u062F\u0648\u0646 \u0627\u0633\u0645",
-          type: "other",
-          status: "functional",
-          ...cleaned,
-          totalQuantity: Math.max(0, Math.round(Number(cleaned.totalQuantity) || 0)),
-          availableQuantity: Math.max(0, Math.round(Number(cleaned.availableQuantity) || 0)),
-          brokenQuantity: Math.max(0, Math.round(Number(cleaned.brokenQuantity) || 0)),
-          id,
-          schoolId
-        };
-        const [inserted] = await db.insert(equipment).values(newEquipment).returning();
-        res.json(inserted);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to insert equipment" });
-      }
-    });
-    router.post("/equipment/bulk", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const items = Array.isArray(req.body) ? req.body : req.body.items;
-        if (!items || !items.length) return res.status(400).json({ error: "No items provided" });
-        if (items.length > MAX_BULK_ITEMS) {
-          return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
-        }
-        const formatted = items.map((item) => {
-          const cleaned = pickAllowed(item, equipmentAllowedFields);
-          return {
-            name: "\u0635\u0646\u0641 \u0628\u062F\u0648\u0646 \u0627\u0633\u0645",
-            type: "other",
-            status: "functional",
-            ...cleaned,
-            totalQuantity: Math.max(0, Math.round(Number(cleaned.totalQuantity) || 0)),
-            availableQuantity: Math.max(0, Math.round(Number(cleaned.availableQuantity) || 0)),
-            brokenQuantity: Math.max(0, Math.round(Number(cleaned.brokenQuantity) || 0)),
-            id: item.id || generateId(),
-            schoolId
-          };
-        });
-        const inserted = await db.insert(equipment).values(formatted).returning();
-        res.json(inserted);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to bulk insert equipment" });
-      }
-    });
-    router.post("/equipment/bulk-delete", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id) => typeof id === "string" && id.trim().length > 0) : [];
-        if (ids.length === 0) {
-          return res.status(400).json({ error: "No equipment IDs provided" });
-        }
-        if (ids.length > MAX_BULK_ITEMS) {
-          return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
-        }
-        await db.delete(equipment).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.inArray)(equipment.id, ids), (0, import_drizzle_orm.eq)(equipment.schoolId, schoolId)));
-        res.json({ success: true, deletedCount: ids.length });
-      } catch (error) {
-        console.error("Failed to bulk delete equipment:", error);
-        res.status(500).json({ error: "Failed to bulk delete equipment" });
-      }
-    });
-    router.get("/teachers", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const data = await db.select().from(teachers).where((0, import_drizzle_orm.eq)(teachers.schoolId, schoolId));
-        res.json(data);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to fetch teachers" });
-      }
-    });
-    router.put("/teachers/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        const cleaned = pickAllowed(req.body, teacherAllowedFields);
-        const [updated] = await db.update(teachers).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(teachers.id, id), (0, import_drizzle_orm.eq)(teachers.schoolId, schoolId))).returning();
-        if (!updated) return res.status(404).json({ error: "Teacher not found" });
-        res.json(updated);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to update teacher" });
-      }
-    });
-    router.delete("/teachers/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        await db.delete(teachers).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(teachers.id, id), (0, import_drizzle_orm.eq)(teachers.schoolId, schoolId)));
-        res.json({ success: true });
-      } catch (error) {
-        res.status(500).json({ error: "Failed to delete teacher" });
-      }
-    });
-    router.post("/teachers", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const id = req.body.id || generateId();
-        const cleaned = pickAllowed(req.body, teacherAllowedFields);
-        const firstName = String(cleaned.firstName || "");
-        const lastName = String(cleaned.lastName || "");
-        const fullName = String(cleaned.name || `${firstName} ${lastName}`.trim() || "");
-        const newTeacher = {
-          ...cleaned,
-          id,
-          schoolId,
-          firstName,
-          lastName,
-          name: fullName,
-          levels: Array.isArray(cleaned.levels) ? cleaned.levels : []
-        };
-        const [inserted] = await db.insert(teachers).values(newTeacher).returning();
-        res.json(inserted);
-      } catch (error) {
-        console.error("Failed to insert teacher:", error);
-        res.status(500).json({ error: "Failed to insert teacher" });
-      }
-    });
-    router.post("/teachers/bulk", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const items = Array.isArray(req.body) ? req.body : req.body.items;
-        if (!items || !items.length) return res.status(400).json({ error: "No items provided" });
-        if (items.length > MAX_BULK_ITEMS) {
-          return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
-        }
-        const formatted = items.map((item) => {
-          const cleaned = pickAllowed(item, teacherAllowedFields);
-          const firstName = String(cleaned.firstName || "");
-          const lastName = String(cleaned.lastName || "");
-          const fullName = String(cleaned.name || `${firstName} ${lastName}`.trim() || "");
-          return {
-            ...cleaned,
-            id: item.id || generateId(),
-            schoolId,
-            firstName,
-            lastName,
-            name: fullName,
-            levels: Array.isArray(cleaned.levels) ? cleaned.levels : []
-          };
-        });
-        const inserted = await db.insert(teachers).values(formatted).returning();
-        res.json(inserted);
-      } catch (error) {
-        console.error("Failed to bulk insert teachers:", error);
-        res.status(500).json({ error: "Failed to bulk insert teachers" });
-      }
-    });
-    router.post("/teachers/bulk-delete", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id) => typeof id === "string" && id.trim()) : [];
-        if (ids.length === 0) return res.status(400).json({ error: "No teacher IDs provided" });
-        if (ids.length > MAX_BULK_ITEMS) {
-          return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
-        }
-        await db.delete(teachers).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.inArray)(teachers.id, ids), (0, import_drizzle_orm.eq)(teachers.schoolId, schoolId)));
-        res.json({ success: true, deletedCount: ids.length });
-      } catch (error) {
-        console.error("Failed to bulk delete teachers:", error);
-        res.status(500).json({ error: "Failed to bulk delete teachers" });
-      }
-    });
-    router.get("/student-classes", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const data = await db.select().from(studentClasses).where((0, import_drizzle_orm.eq)(studentClasses.schoolId, schoolId));
-        res.json(data);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to fetch student classes" });
-      }
-    });
-    router.post("/student-classes", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const id = req.body.id || generateId();
-        const cleaned = pickAllowed(req.body, studentClassAllowedFields);
-        const [inserted] = await db.insert(studentClasses).values({
-          ...cleaned,
-          id,
-          schoolId,
-          name: String(cleaned.name || "\u0642\u0633\u0645"),
-          level: String(cleaned.level || "1"),
-          groups: Array.isArray(cleaned.groups) ? cleaned.groups : []
-        }).returning();
-        res.json(inserted);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to create student class" });
-      }
-    });
-    router.put("/student-classes/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        const cleaned = pickAllowed(req.body, studentClassAllowedFields);
-        const [updated] = await db.update(studentClasses).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(studentClasses.id, id), (0, import_drizzle_orm.eq)(studentClasses.schoolId, schoolId))).returning();
-        if (!updated) return res.status(404).json({ error: "Student class not found" });
-        res.json(updated);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to update student class" });
-      }
-    });
-    router.delete("/student-classes/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        await db.delete(studentClasses).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(studentClasses.id, id), (0, import_drizzle_orm.eq)(studentClasses.schoolId, schoolId)));
-        res.json({ success: true });
-      } catch (error) {
-        res.status(500).json({ error: "Failed to delete student class" });
-      }
-    });
-    router.get("/lab-sessions", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const data = await db.select().from(labSessions).where((0, import_drizzle_orm.eq)(labSessions.schoolId, schoolId)).orderBy((0, import_drizzle_orm.desc)(labSessions.createdAt));
-        res.json(data);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to fetch lab sessions" });
-      }
-    });
-    router.post("/lab-sessions", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const id = req.body.id || generateId();
-        const cleaned = pickAllowed(req.body, labSessionAllowedFields);
-        const [inserted] = await db.insert(labSessions).values({
-          ...cleaned,
-          id,
-          schoolId,
-          className: String(cleaned.className || "\u0642\u0633\u0645"),
-          groupName: String(cleaned.groupName || "\u0627\u0644\u0641\u0648\u062C 1"),
-          teacherName: String(cleaned.teacherName || ""),
-          roomName: String(cleaned.roomName || "\u0627\u0644\u0645\u062E\u0628\u0631 1"),
-          benches: Math.max(1, Math.round(Number(cleaned.benches) || 12)),
-          status: String(cleaned.status || "active"),
-          incidents: Array.isArray(cleaned.incidents) ? cleaned.incidents : []
-        }).returning();
-        res.json(inserted);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to create lab session" });
-      }
-    });
-    router.put("/lab-sessions/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        const cleaned = pickAllowed(req.body, labSessionAllowedFields);
-        const [updated] = await db.update(labSessions).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(labSessions.id, id), (0, import_drizzle_orm.eq)(labSessions.schoolId, schoolId))).returning();
-        if (!updated) return res.status(404).json({ error: "Lab session not found" });
-        res.json(updated);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to update lab session" });
-      }
-    });
-    router.delete("/lab-sessions/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        await db.delete(labSessions).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(labSessions.id, id), (0, import_drizzle_orm.eq)(labSessions.schoolId, schoolId)));
-        res.json({ success: true });
-      } catch (error) {
-        res.status(500).json({ error: "Failed to delete lab session" });
-      }
-    });
-    router.get("/lab-schedule", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const data = await db.select().from(labSchedule).where((0, import_drizzle_orm.eq)(labSchedule.schoolId, schoolId));
-        res.json(data);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to fetch lab schedule" });
-      }
-    });
-    router.post("/lab-schedule", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const id = req.body.id || generateId();
-        const cleaned = pickAllowed(req.body, labScheduleAllowedFields);
-        const [inserted] = await db.insert(labSchedule).values({
-          ...cleaned,
-          id,
-          schoolId,
-          labName: String(cleaned.labName || "\u0645\u062E\u0628\u0631 \u0627\u0644\u0639\u0644\u0648\u0645 1"),
-          day: String(cleaned.day || "\u0627\u0644\u0623\u062D\u062F"),
-          time: String(cleaned.time || "08:00 - 09:00"),
-          teacher: String(cleaned.teacher || ""),
-          subject: String(cleaned.subject || "\u0641\u064A\u0632\u064A\u0627\u0621"),
-          group: String(cleaned.group || ""),
-          status: String(cleaned.status || "confirmed")
-        }).returning();
-        res.json(inserted);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to create lab reservation" });
-      }
-    });
-    router.put("/lab-schedule/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        const cleaned = pickAllowed(req.body, labScheduleAllowedFields);
-        const [updated] = await db.update(labSchedule).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(labSchedule.id, id), (0, import_drizzle_orm.eq)(labSchedule.schoolId, schoolId))).returning();
-        if (!updated) return res.status(404).json({ error: "Lab reservation not found" });
-        res.json(updated);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to update lab reservation" });
-      }
-    });
-    router.delete("/lab-schedule/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        await db.delete(labSchedule).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(labSchedule.id, id), (0, import_drizzle_orm.eq)(labSchedule.schoolId, schoolId)));
-        res.json({ success: true });
-      } catch (error) {
-        res.status(500).json({ error: "Failed to delete lab reservation" });
-      }
-    });
-    router.get("/glassware", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const data = await db.select().from(glasswareInventory).where((0, import_drizzle_orm.eq)(glasswareInventory.schoolId, schoolId));
-        res.json(data);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to fetch glassware" });
-      }
-    });
-    router.post("/glassware", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const id = req.body.id || generateId();
-        const cleaned = pickAllowed(req.body, glasswareAllowedFields);
-        const [inserted] = await db.insert(glasswareInventory).values({
-          ...cleaned,
-          id,
-          schoolId,
-          nameAr: cleaned.nameAr || req.body.name || "\u0632\u062C\u0627\u062C\u064A\u0629 \u0645\u062E\u0628\u0631\u064A\u0629",
-          type: cleaned.type || "\u0623\u062E\u0631\u0649",
-          unit: cleaned.unit || "\u0642\u0637\u0639\u0629",
-          quantity: Math.max(0, Math.round(Number(cleaned.quantity) || 0)),
-          status: cleaned.status || "\u062C\u064A\u062F\u0629"
-        }).returning();
-        res.json(inserted);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to create glassware item" });
-      }
-    });
-    router.post("/glassware/bulk", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const items = Array.isArray(req.body) ? req.body : req.body.items;
-        if (!items || !items.length) return res.status(400).json({ error: "No items provided" });
-        if (items.length > MAX_BULK_ITEMS) {
-          return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
-        }
-        const formatted = items.map((item) => {
-          const cleaned = pickAllowed(item, glasswareAllowedFields);
-          return {
-            ...cleaned,
-            id: item.id || generateId(),
-            schoolId,
-            nameAr: cleaned.nameAr || item.name || "\u0632\u062C\u0627\u062C\u064A\u0629 \u0645\u062E\u0628\u0631\u064A\u0629",
-            type: cleaned.type || "\u0623\u062E\u0631\u0649",
-            unit: cleaned.unit || "\u0642\u0637\u0639\u0629",
-            quantity: Math.max(0, Math.round(Number(cleaned.quantity) || 0)),
-            status: cleaned.status || "\u062C\u064A\u062F\u0629"
-          };
-        });
-        const inserted = await db.insert(glasswareInventory).values(formatted).returning();
-        res.json(inserted);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to bulk insert glassware" });
-      }
-    });
-    router.post("/glassware/bulk-delete", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((id) => typeof id === "string" && id.trim().length > 0) : [];
-        if (ids.length === 0) {
-          return res.status(400).json({ error: "No glassware IDs provided" });
-        }
-        if (ids.length > MAX_BULK_ITEMS) {
-          return res.status(400).json({ error: `Payload too large: maximum ${MAX_BULK_ITEMS} items allowed per bulk request` });
-        }
-        await db.delete(glasswareInventory).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.inArray)(glasswareInventory.id, ids), (0, import_drizzle_orm.eq)(glasswareInventory.schoolId, schoolId)));
-        res.json({ success: true, deletedCount: ids.length });
-      } catch (error) {
-        console.error("Failed to bulk delete glassware:", error);
-        res.status(500).json({ error: "Failed to bulk delete glassware" });
-      }
-    });
-    router.put("/glassware/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        const cleaned = pickAllowed(req.body, glasswareAllowedFields);
-        if (cleaned.quantity !== void 0) cleaned.quantity = Math.max(0, Math.round(Number(cleaned.quantity) || 0));
-        const [updated] = await db.update(glasswareInventory).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(glasswareInventory.id, id), (0, import_drizzle_orm.eq)(glasswareInventory.schoolId, schoolId))).returning();
-        if (!updated) return res.status(404).json({ error: "Glassware item not found" });
-        res.json(updated);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to update glassware" });
-      }
-    });
-    router.delete("/glassware/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        await db.delete(glasswareInventory).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(glasswareInventory.id, id), (0, import_drizzle_orm.eq)(glasswareInventory.schoolId, schoolId)));
-        res.json({ success: true });
-      } catch (error) {
-        res.status(500).json({ error: "Failed to delete glassware" });
-      }
-    });
-    router.get("/equipment-scrapping", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const data = await db.select().from(equipmentScrapping).where((0, import_drizzle_orm.eq)(equipmentScrapping.schoolId, schoolId)).orderBy((0, import_drizzle_orm.desc)(equipmentScrapping.createdAt));
-        res.json(data);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to fetch equipment scrapping records" });
-      }
-    });
-    router.post("/equipment-scrapping", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const id = req.body.id || generateId();
-        const cleaned = pickAllowed(req.body, equipmentScrappingAllowedFields);
-        const [inserted] = await db.insert(equipmentScrapping).values({
-          ...cleaned,
-          id,
-          schoolId,
-          committeeMembers: Array.isArray(cleaned.committeeMembers) ? cleaned.committeeMembers : [],
-          scrapItems: Array.isArray(cleaned.scrapItems) ? cleaned.scrapItems : [],
-          status: String(cleaned.status || "submitted")
-        }).returning();
-        res.json(inserted);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to create scrapping record" });
-      }
-    });
-    router.put("/equipment-scrapping/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        const cleaned = pickAllowed(req.body, equipmentScrappingAllowedFields);
-        const [updated] = await db.update(equipmentScrapping).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(equipmentScrapping.id, id), (0, import_drizzle_orm.eq)(equipmentScrapping.schoolId, schoolId))).returning();
-        if (!updated) return res.status(404).json({ error: "Scrapping record not found" });
-        res.json(updated);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to update scrapping record" });
-      }
-    });
-    router.delete("/equipment-scrapping/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        await db.delete(equipmentScrapping).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(equipmentScrapping.id, id), (0, import_drizzle_orm.eq)(equipmentScrapping.schoolId, schoolId)));
-        res.json({ success: true });
-      } catch (error) {
-        res.status(500).json({ error: "Failed to delete scrapping record" });
-      }
-    });
-    router.get("/maintenance", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const data = await db.select().from(maintenanceLogs).where((0, import_drizzle_orm.eq)(maintenanceLogs.schoolId, schoolId)).orderBy((0, import_drizzle_orm.desc)(maintenanceLogs.createdAt));
-        res.json(data);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to fetch maintenance logs" });
-      }
-    });
-    router.post("/maintenance", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const id = req.body.id || generateId();
-        const cleaned = pickAllowed(req.body, maintenanceLogsAllowedFields);
-        const [inserted] = await db.insert(maintenanceLogs).values({
-          ...cleaned,
-          id,
-          schoolId,
-          equipmentName: String(cleaned.equipmentName || "\u062C\u0647\u0627\u0632 \u0645\u062E\u0628\u0631\u064A"),
-          issue: String(cleaned.issue || "\u0635\u064A\u0627\u0646\u0629 \u062F\u0648\u0631\u064A\u0629"),
-          status: String(cleaned.status || "pending"),
-          priority: String(cleaned.priority || "medium")
-        }).returning();
-        res.json(inserted);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to create maintenance log" });
-      }
-    });
-    router.put("/maintenance/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        const cleaned = pickAllowed(req.body, maintenanceLogsAllowedFields);
-        const [updated] = await db.update(maintenanceLogs).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(maintenanceLogs.id, id), (0, import_drizzle_orm.eq)(maintenanceLogs.schoolId, schoolId))).returning();
-        if (!updated) return res.status(404).json({ error: "Maintenance log not found" });
-        res.json(updated);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to update maintenance log" });
-      }
-    });
-    router.delete("/maintenance/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        await db.delete(maintenanceLogs).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(maintenanceLogs.id, id), (0, import_drizzle_orm.eq)(maintenanceLogs.schoolId, schoolId)));
-        res.json({ success: true });
-      } catch (error) {
-        res.status(500).json({ error: "Failed to delete maintenance log" });
-      }
-    });
-    router.get("/lab-usage-logs", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const data = await db.select().from(labUsageLogs).where((0, import_drizzle_orm.eq)(labUsageLogs.schoolId, schoolId)).orderBy((0, import_drizzle_orm.desc)(labUsageLogs.date));
-        res.json(data);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to fetch lab usage logs" });
-      }
-    });
-    router.post("/lab-usage-logs", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const id = req.body.id || generateId();
-        const cleaned = pickAllowed(req.body, labUsageLogsAllowedFields);
-        const [inserted] = await db.insert(labUsageLogs).values({
-          ...cleaned,
-          id,
-          schoolId,
-          date: String(cleaned.date || (/* @__PURE__ */ new Date()).toISOString().split("T")[0]),
-          teacherName: String(cleaned.teacherName || ""),
-          className: String(cleaned.className || ""),
-          experimentTitle: String(cleaned.experimentTitle || ""),
-          consumedItems: Array.isArray(cleaned.consumedItems) ? cleaned.consumedItems : [],
-          signed: String(cleaned.signed || "\u0646\u0639\u0645")
-        }).returning();
-        res.json(inserted);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to create lab usage log" });
-      }
-    });
-    router.put("/lab-usage-logs/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        const cleaned = pickAllowed(req.body, labUsageLogsAllowedFields);
-        const [updated] = await db.update(labUsageLogs).set({ ...cleaned, updatedAt: /* @__PURE__ */ new Date() }).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(labUsageLogs.id, id), (0, import_drizzle_orm.eq)(labUsageLogs.schoolId, schoolId))).returning();
-        if (!updated) return res.status(404).json({ error: "Lab usage log not found" });
-        res.json(updated);
-      } catch (error) {
-        res.status(500).json({ error: "Failed to update lab usage log" });
-      }
-    });
-    router.delete("/lab-usage-logs/:id", async (req, res) => {
-      try {
-        const schoolId = getSchoolId(req, res);
-        if (!schoolId) return;
-        const { id } = req.params;
-        await db.delete(labUsageLogs).where((0, import_drizzle_orm.and)((0, import_drizzle_orm.eq)(labUsageLogs.id, id), (0, import_drizzle_orm.eq)(labUsageLogs.schoolId, schoolId)));
-        res.json({ success: true });
-      } catch (error) {
-        res.status(500).json({ error: "Failed to delete lab usage log" });
-      }
-    });
-    dbRoutes_default = router;
-  }
-});
-
 // server.ts
-var import_express2 = __toESM(require("express"), 1);
+var import_express = __toESM(require("express"), 1);
 var import_vite = require("vite");
 var import_path2 = __toESM(require("path"), 1);
-var import_firebase_admin2 = __toESM(require("firebase-admin"), 1);
-var import_fs2 = __toESM(require("fs"), 1);
 var import_genai = require("@google/genai");
-init_auth();
+
+// src/lib/firebase-admin.ts
+var import_app = require("firebase-admin/app");
+var import_auth = require("firebase-admin/auth");
+var import_firestore = require("firebase-admin/firestore");
+var import_fs = __toESM(require("fs"), 1);
+var import_path = __toESM(require("path"), 1);
+var cachedAuth = null;
+var cachedFirestore = null;
+function ensureAdminInitialized() {
+  if (!(0, import_app.getApps)().length) {
+    let projectId = "education-dz-lab";
+    try {
+      const configPath = import_path.default.join(process.cwd(), "firebase-applet-config.json");
+      if (import_fs.default.existsSync(configPath)) {
+        const config = JSON.parse(import_fs.default.readFileSync(configPath, "utf8"));
+        if (config.projectId) projectId = config.projectId;
+      }
+    } catch (e) {
+      console.warn("Could not read firebase-applet-config.json, using default projectId", e);
+    }
+    (0, import_app.initializeApp)({ projectId });
+  }
+}
+function getAdminAuth() {
+  if (!cachedAuth) {
+    ensureAdminInitialized();
+    cachedAuth = (0, import_auth.getAuth)();
+  }
+  return cachedAuth;
+}
+function getAdminFirestore() {
+  if (!cachedFirestore) {
+    ensureAdminInitialized();
+    let dbId;
+    try {
+      const configPath = import_path.default.join(process.cwd(), "firebase-applet-config.json");
+      if (import_fs.default.existsSync(configPath)) {
+        const config = JSON.parse(import_fs.default.readFileSync(configPath, "utf8"));
+        dbId = config.firestoreDatabaseId;
+      }
+    } catch (e) {
+      console.warn("Notice reading databaseId for admin firestore:", e);
+    }
+    cachedFirestore = dbId ? (0, import_firestore.getFirestore)((0, import_app.getApps)()[0], dbId) : (0, import_firestore.getFirestore)();
+  }
+  return cachedFirestore;
+}
+var adminAuth = {
+  verifyIdToken: async (token) => {
+    const auth = getAdminAuth();
+    return auth.verifyIdToken(token);
+  }
+};
+
+// src/middleware/auth.ts
+var schoolMembershipCache = /* @__PURE__ */ new Map();
+async function resolveVerifiedSchoolId(uid, headerSchoolId, isAdminUser, lookupSchoolId) {
+  if (isAdminUser && headerSchoolId) {
+    return headerSchoolId;
+  }
+  const now = Date.now();
+  if (!lookupSchoolId) {
+    const cached = schoolMembershipCache.get(uid);
+    if (cached && cached.expiresAt > now) {
+      if (headerSchoolId && headerSchoolId !== cached.schoolId && !isAdminUser) {
+        throw new Error("School membership mismatch: User does not belong to the requested school.");
+      }
+      return cached.schoolId;
+    }
+  }
+  try {
+    let resolvedId = uid;
+    if (lookupSchoolId) {
+      const customId = await lookupSchoolId(uid);
+      if (customId) resolvedId = customId;
+    } else {
+      const fs2 = getAdminFirestore();
+      const userDoc = await fs2.collection("users").doc(uid).get();
+      if (userDoc.exists) {
+        const data = userDoc.data();
+        if (data?.schoolId) {
+          resolvedId = data.schoolId;
+        }
+      }
+      schoolMembershipCache.set(uid, {
+        schoolId: resolvedId,
+        expiresAt: now + 5 * 60 * 1e3
+      });
+    }
+    if (headerSchoolId && headerSchoolId !== resolvedId && !isAdminUser) {
+      throw new Error("School membership mismatch: User does not belong to the requested school.");
+    }
+    return resolvedId;
+  } catch (err) {
+    if (err?.message?.includes("membership mismatch")) {
+      throw err;
+    }
+    return uid;
+  }
+}
+var requireAuth = async (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return res.status(401).json({ error: "Unauthorized: Missing or invalid authorization token." });
+  }
+  const token = authHeader.split("Bearer ")[1].trim();
+  try {
+    const decodedToken = await adminAuth.verifyIdToken(token);
+    req.user = decodedToken;
+    const normalizedEmail = (decodedToken.email || "").trim().toLowerCase();
+    const isVerifiedOwner = Boolean(normalizedEmail === "lab.education.dz@gmail.com" && decodedToken.email_verified === true);
+    req.isOwner = isVerifiedOwner;
+    req.isAdmin = Boolean(decodedToken.admin === true || isVerifiedOwner);
+    const headerSchoolId = req.headers["x-school-id"] ? String(req.headers["x-school-id"]) : void 0;
+    try {
+      req.schoolId = await resolveVerifiedSchoolId(decodedToken.uid, headerSchoolId, req.isAdmin);
+    } catch (mismatchErr) {
+      return res.status(403).json({ error: mismatchErr.message || "Forbidden: Access to this school is denied." });
+    }
+    next();
+  } catch (error) {
+    console.error("Error verifying Firebase ID token in requireAuth:", error);
+    return res.status(401).json({ error: "Unauthorized: Invalid or expired token." });
+  }
+};
 
 // src/utils/aiEndpointUtils.ts
 function isCorsOriginAllowed(origin, configuredOrigins = []) {
@@ -133567,7 +132414,6 @@ function isCorsOriginAllowed(origin, configuredOrigins = []) {
 }
 
 // server.ts
-var import_ioredis = __toESM(require("ioredis"), 1);
 var MemoryStore = class {
   constructor() {
     this.hits = /* @__PURE__ */ new Map();
@@ -133584,33 +132430,7 @@ var MemoryStore = class {
     return entry;
   }
 };
-var RedisStore = class {
-  constructor(redisClient) {
-    this.redis = redisClient;
-  }
-  async increment(key, windowMs) {
-    const now = Date.now();
-    const redisKey = `rate-limit:${key}`;
-    const windowSeconds = Math.ceil(windowMs / 1e3);
-    const pipeline = this.redis.pipeline();
-    pipeline.incr(redisKey);
-    pipeline.pttl(redisKey);
-    const results = await pipeline.exec();
-    if (!results) {
-      return { count: 1, resetAt: now + windowMs };
-    }
-    const count = results[0][1] || 1;
-    let ttl = results[1][1];
-    if (ttl === -1 || count === 1) {
-      await this.redis.expire(redisKey, windowSeconds);
-      ttl = windowMs;
-    } else if (ttl < 0) {
-      ttl = windowMs;
-    }
-    return { count, resetAt: now + ttl };
-  }
-};
-var activeRateLimitStore = process.env.REDIS_URL ? new RedisStore(new import_ioredis.default(process.env.REDIS_URL)) : new MemoryStore();
+var activeRateLimitStore = new MemoryStore();
 function createRateLimiter(windowMs, maxRequests, store = activeRateLimitStore) {
   return async (req, res, next) => {
     try {
@@ -133623,13 +132443,12 @@ function createRateLimiter(windowMs, maxRequests, store = activeRateLimitStore) 
         });
       }
       next();
-    } catch (error) {
+    } catch {
       next();
     }
   };
 }
 var geminiLimiter = createRateLimiter(6e4, 30);
-var adminLimiter = createRateLimiter(6e4, 5);
 var userGeminiLimiter = async (req, res, next) => {
   try {
     const key = req.user?.uid || req.ip || "unknown";
@@ -133641,27 +132460,15 @@ var userGeminiLimiter = async (req, res, next) => {
       });
     }
     next();
-  } catch (error) {
+  } catch {
     next();
   }
 };
-function requireLocalhost(req, res, next) {
-  const socketIp = req.socket.remoteAddress ?? "";
-  const isSocketLocal = socketIp === "127.0.0.1" || socketIp === "::1" || socketIp === "::ffff:127.0.0.1";
-  const ip = req.ip ?? "";
-  const isIpLocal = ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
-  if (!isSocketLocal || !isIpLocal) {
-    return res.status(403).json({
-      error: "\u0647\u0630\u0627 \u0627\u0644\u0645\u0633\u0627\u0631 \u0645\u062A\u0627\u062D \u0645\u0646 \u0627\u0644\u062E\u0627\u062F\u0645 \u0627\u0644\u0645\u062D\u0644\u064A \u0641\u0642\u0637."
-    });
-  }
-  next();
-}
 async function startServer() {
-  const app = (0, import_express2.default)();
+  const app = (0, import_express.default)();
   const PORT = 3e3;
   app.set("trust proxy", 1);
-  app.use(import_express2.default.json({ limit: "10mb" }));
+  app.use(import_express.default.json({ limit: "10mb" }));
   const configuredCorsOrigins = [
     process.env.APP_URL,
     process.env.CORS_ORIGIN
@@ -133702,7 +132509,7 @@ async function startServer() {
       if (!model || !ALLOWED_MODELS.includes(model)) {
         model = "gemini-4-hydrogen";
       }
-      const safeConfig = config && typeof config === "object" && !Array.isArray(config) ? ["systemInstruction", "temperature", "topP", "topK", "maxOutputTokens", "responseMimeType", "responseSchema"].reduce(
+      const safeConfig = config && typeof config === "object" && !Array.isArray(config) ? ["systemInstruction", "maxOutputTokens", "responseMimeType", "responseSchema", "thinkingConfig"].reduce(
         (acc, key) => {
           if (config[key] !== void 0) acc[key] = config[key];
           return acc;
@@ -133862,7 +132669,6 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
             model: currentModel,
             contents: [{ role: "user", parts }],
             config: {
-              temperature: 0.2,
               responseMimeType: "application/json",
               responseSchema: {
                 type: import_genai.Type.OBJECT,
@@ -134026,126 +132832,6 @@ ${serialized}`,
       });
     }
   });
-  app.post("/api/setup-admin", requireLocalhost, adminLimiter, async (req, res) => {
-    try {
-      const { email, serviceAccountJson, idToken } = req.body;
-      if (!email || !serviceAccountJson || !idToken) {
-        return res.status(400).json({ error: "Missing email, serviceAccountJson, or idToken" });
-      }
-      let parsedConfig;
-      if (typeof serviceAccountJson === "string") {
-        parsedConfig = JSON.parse(serviceAccountJson);
-      } else {
-        parsedConfig = serviceAccountJson;
-      }
-      const appName = `adminApp-${Date.now()}`;
-      const adminApp = import_firebase_admin2.default.initializeApp({
-        credential: import_firebase_admin2.default.credential.cert(parsedConfig)
-      }, appName);
-      let decodedToken;
-      try {
-        decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      } catch (err) {
-        await adminApp.delete();
-        return res.status(401).json({ error: "Invalid ID token" });
-      }
-      if (!decodedToken.admin) {
-        await adminApp.delete();
-        return res.status(403).json({ error: "Caller is not an admin" });
-      }
-      const user = await adminApp.auth().getUserByEmail(email);
-      await adminApp.auth().setCustomUserClaims(user.uid, { admin: true });
-      const appletConfigPath = import_path2.default.join(process.cwd(), "firebase-applet-config.json");
-      let dbId;
-      if (import_fs2.default.existsSync(appletConfigPath)) {
-        const config = JSON.parse(import_fs2.default.readFileSync(appletConfigPath, "utf8"));
-        dbId = config.firestoreDatabaseId;
-      }
-      const { getFirestore: getFirestore2 } = await import("firebase-admin/firestore");
-      const db2 = getFirestore2(adminApp, dbId);
-      await db2.collection("audit_logs").add({
-        action: "setup-admin",
-        callerUid: decodedToken.uid,
-        callerEmail: decodedToken.email,
-        targetEmail: email,
-        timestamp: import_firebase_admin2.default.firestore.FieldValue.serverTimestamp()
-      });
-      await adminApp.delete();
-      res.status(200).json({ success: true, message: `Successfully assigned admin claim to ${email}` });
-    } catch (error) {
-      if (process.env.NODE_ENV !== "production") console.error("setup-admin error:", error);
-      res.status(500).json({ error: error.message || "Failed to assign admin claim" });
-    }
-  });
-  app.post("/api/migrate-schools", requireLocalhost, adminLimiter, async (req, res) => {
-    try {
-      const { serviceAccountJson, idToken } = req.body;
-      if (!serviceAccountJson || !idToken) {
-        return res.status(400).json({ error: "Missing serviceAccountJson or idToken" });
-      }
-      let parsedConfig;
-      if (typeof serviceAccountJson === "string") {
-        parsedConfig = JSON.parse(serviceAccountJson);
-      } else {
-        parsedConfig = serviceAccountJson;
-      }
-      const appName = `migrateApp-${Date.now()}`;
-      const adminApp = import_firebase_admin2.default.initializeApp({
-        credential: import_firebase_admin2.default.credential.cert(parsedConfig)
-      }, appName);
-      let decodedToken;
-      try {
-        decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      } catch (err) {
-        await adminApp.delete();
-        return res.status(401).json({ error: "Invalid ID token" });
-      }
-      if (!decodedToken.admin) {
-        await adminApp.delete();
-        return res.status(403).json({ error: "Caller is not an admin" });
-      }
-      const appletConfigPath = import_path2.default.join(process.cwd(), "firebase-applet-config.json");
-      let dbId;
-      if (import_fs2.default.existsSync(appletConfigPath)) {
-        const config = JSON.parse(import_fs2.default.readFileSync(appletConfigPath, "utf8"));
-        dbId = config.firestoreDatabaseId;
-      }
-      const { getFirestore: getFirestore2 } = await import("firebase-admin/firestore");
-      const db2 = getFirestore2(adminApp, dbId);
-      await db2.collection("audit_logs").add({
-        action: "migrate-schools",
-        callerUid: decodedToken.uid,
-        callerEmail: decodedToken.email,
-        timestamp: import_firebase_admin2.default.firestore.FieldValue.serverTimestamp()
-      });
-      const { SCHOOL_DB: SCHOOL_DB2 } = await Promise.resolve().then(() => (init_schools(), schools_exports));
-      const directoratesList = [];
-      const batchList = [];
-      let currentBatch = db2.batch();
-      let operationCount = 0;
-      for (const [dirId, dirData] of Object.entries(SCHOOL_DB2)) {
-        const anyDir = dirData;
-        directoratesList.push({ id: dirId, name: anyDir.name });
-        const docRef = db2.collection("schools").doc(dirId);
-        currentBatch.set(docRef, anyDir);
-        operationCount++;
-        if (operationCount >= 400) {
-          batchList.push(currentBatch.commit());
-          currentBatch = db2.batch();
-          operationCount = 0;
-        }
-      }
-      const metaRef = db2.collection("school_metadata").doc("directorates");
-      currentBatch.set(metaRef, { list: directoratesList });
-      batchList.push(currentBatch.commit());
-      await Promise.all(batchList);
-      await adminApp.delete();
-      res.status(200).json({ success: true, message: "Successfully migrated schools database." });
-    } catch (error) {
-      if (process.env.NODE_ENV !== "production") console.error("migrate-schools error:", error);
-      res.status(500).json({ error: error.message || "Failed to migrate schools db" });
-    }
-  });
   app.get("/api/schools/wilayas", async (_req, res) => {
     try {
       const { SCHOOL_DB: SCHOOL_DB2 } = await Promise.resolve().then(() => (init_schools(), schools_exports));
@@ -134220,8 +132906,6 @@ ${serialized}`,
       res.status(500).json({ error: error.message || "Failed to search schools" });
     }
   });
-  const dbRoutesModule = await Promise.resolve().then(() => (init_dbRoutes(), dbRoutes_exports));
-  app.use("/api/db", dbRoutesModule.default);
   if (process.env.NODE_ENV !== "production") {
     const vite = await (0, import_vite.createServer)({
       server: { middlewareMode: true },
@@ -134230,7 +132914,7 @@ ${serialized}`,
     app.use(vite.middlewares);
   } else {
     const distPath = import_path2.default.join(process.cwd(), "dist");
-    app.use(import_express2.default.static(distPath));
+    app.use(import_express.default.static(distPath));
     app.get("*", (_req, res) => {
       res.sendFile(import_path2.default.join(distPath, "index.html"));
     });
