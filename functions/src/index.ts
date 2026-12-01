@@ -36,7 +36,7 @@ export const generateContent = onCall({ cors: true }, async (request) => {
 
     const safeConfig: Record<string, any> | undefined =
       config && typeof config === 'object' && !Array.isArray(config)
-        ? (['systemInstruction', 'temperature', 'topP', 'topK', 'maxOutputTokens', 'responseMimeType', 'responseSchema'] as const).reduce(
+        ? (['systemInstruction', 'maxOutputTokens', 'responseMimeType', 'responseSchema', 'thinkingConfig'] as const).reduce(
             (acc, key) => {
               if (config[key] !== undefined) acc[key] = config[key];
               return acc;

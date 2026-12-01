@@ -7,6 +7,7 @@ import {
   formatEquipmentPriceDzd,
   getPriceNumeric,
 } from '../utils/equipmentSort';
+import { BASE_RTL_PRINT_CSS, escapePrintHtml } from './printCore';
 
 export type EquipmentWithOptionalFr = Equipment & {
   designationFr?: string;
@@ -1238,7 +1239,7 @@ export function buildEquipmentRegistryCustomHtml({
           <th>رقم التسجيل<span class="eq-reg-th-sub">N° INV.</span></th>
           <th>التكفل والعشرية<span class="eq-reg-th-sub">PRISE EN CHARGE</span></th>
           <th>تعيين الشيء<span class="eq-reg-th-sub">DÉSIGNATION (AR)</span></th>
-          <th>تعيين الشيء<span class="eq-reg-th-sub eq-reg-th-sub-upper">DÉSIGNATION (FR)</span></th>
+          <th>تعيين الشيء بالفرنسية<span class="eq-reg-th-sub eq-reg-th-sub-upper">DÉSIGNATION EN LETTRES CAPITALES D'IMPRIMERIE</span></th>
           <th>الكميات<span class="eq-reg-th-sub">QTÉ / DISP.</span></th>
           <th>المصدر / الممون<span class="eq-reg-th-sub">ORIGINE</span></th>
           <th>القيمة (د.ج)<span class="eq-reg-th-sub">VALEUR (DA)</span></th>

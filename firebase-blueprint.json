@@ -257,6 +257,126 @@
         "updatedAt": { "type": "object" }
       },
       "required": ["id", "nameAr", "designationFr", "type", "category"]
+    },
+    "teacher_claim": {
+      "title": "Teacher Claim Index Entity",
+      "description": "Verification index mapping normalized functional code to school, teacher metadata, and claimed Firebase Auth UID (without exposing PII email/phone).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 64 },
+        "functionalCode": { "type": "string", "maxLength": 64 },
+        "schoolId": { "type": "string", "maxLength": 128 },
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 150 },
+        "subject": { "type": "string" },
+        "rank": { "type": "string" },
+        "levels": { "type": "array", "items": { "type": "string" } },
+        "institution": { "type": "string" },
+        "claimed": { "type": "boolean" },
+        "claimedUid": { "type": "string", "maxLength": 128 },
+        "claimedEmailHint": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["code", "schoolId", "teacherId"]
+    },
+    "stored_blob": {
+      "title": "Stored File Blob Entity",
+      "description": "Metadata for chunked file storage owned by a user or school.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "size": { "type": "number" },
+        "totalChunks": { "type": "number" },
+        "ownerId": { "type": "string" },
+        "schoolId": { "type": "string" },
+        "createdAt": { "type": "object" }
+      },
+      "required": ["name", "totalChunks", "ownerId"]
+    },
+    "stored_blob_chunk": {
+      "title": "Stored File Chunk Entity",
+      "description": "Chunk slice of a stored file blob with inherited ownerId and schoolId.",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "data": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "schoolId": { "type": "string" }
+      },
+      "required": ["index", "data", "ownerId"]
+    },
+    "user_admin_document": {
+      "title": "User Administrative Document Entity",
+      "description": "Saved administrative correspondence, minutes, or certificates scoped by userId and schoolId.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "formatType": { "type": "string" },
+        "reference": { "type": "string" },
+        "date": { "type": "string" },
+        "subject": { "type": "string" },
+        "content": { "type": "string" },
+        "userId": { "type": "string" },
+        "schoolId": { "type": "string" },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["title", "userId"]
+    },
+    "registered_school": {
+      "title": "Registered School Entity",
+      "description": "Registered Algerian educational institution profile and director reference.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "normalizedName": { "type": "string" },
+        "educationLevel": { "type": "string", "enum": ["CEM", "Lycée", "Autre"] },
+        "directorate": { "type": "string" },
+        "wilaya": { "type": "string" },
+        "commune": { "type": "string" },
+        "directorUid": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "inactive", "pending"] },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["name", "wilaya", "directorate", "status"]
+    },
+    "support_ticket": {
+      "title": "Support Ticket Entity",
+      "description": "Support requests and suggestions submitted by authenticated staff.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subject": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "object" }
+      },
+      "required": ["userId", "message"]
+    },
+    "purchase_request": {
+      "title": "Purchase Request Entity",
+      "description": "Laboratory supply purchase requests scoped by userId.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "items": { "type": "array" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "object" }
+      },
+      "required": ["userId"]
+    },
+    "generic_school_record": {
+      "title": "School Operational Record Entity",
+      "description": "School-scoped operational records for reports, maintenance, schedules, classes, and usage logs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "updatedAt": { "type": "object" }
+      }
     }
   },
   "firestore": {
@@ -300,6 +420,38 @@
       "schema": "glassware_model",
       "description": "School-isolated custom, AI-added, and auto-detected glassware catalog models."
     },
+    "schools/{userId}/glassware_inventory": {
+      "schema": "generic_school_record",
+      "description": "School-isolated glassware stock records."
+    },
+    "schools/{userId}/daily_reports": {
+      "schema": "generic_school_record",
+      "description": "School-isolated daily laboratory activity reports."
+    },
+    "schools/{userId}/reports": {
+      "schema": "generic_school_record",
+      "description": "School-isolated periodic statistical reports."
+    },
+    "schools/{userId}/maintenance": {
+      "schema": "generic_school_record",
+      "description": "School-isolated equipment maintenance and calibration logs."
+    },
+    "schools/{userId}/equipment_scrapping": {
+      "schema": "generic_school_record",
+      "description": "School-isolated scrapped equipment records."
+    },
+    "schools/{userId}/lab_schedule": {
+      "schema": "generic_school_record",
+      "description": "School-isolated laboratory session schedule reservations."
+    },
+    "schools/{userId}/student_classes": {
+      "schema": "generic_school_record",
+      "description": "School-isolated pedagogical student groups and classes."
+    },
+    "schools/{userId}/lab_usage_logs": {
+      "schema": "generic_school_record",
+      "description": "School-isolated laboratory usage and inventory consumption logs."
+    },
     "settings/{userId}": {
       "schema": "settings",
       "description": "User-isolated settings profile."
@@ -311,6 +463,34 @@
     "login_aliases/{aliasId}": {
       "schema": "login_alias",
       "description": "Unique username and normalized phone index for login resolution without enumeration."
+    },
+    "teacher_claims/{code}": {
+      "schema": "teacher_claim",
+      "description": "Functional code verification index for Firebase-Auth-backed teacher sign-in and account claiming."
+    },
+    "registered_schools/{schoolId}": {
+      "schema": "registered_school",
+      "description": "Registered school directory."
+    },
+    "stored_blobs/{fileId}": {
+      "schema": "stored_blob",
+      "description": "Owner/school-isolated stored file metadata."
+    },
+    "stored_blobs/{fileId}/chunks/{chunkId}": {
+      "schema": "stored_blob_chunk",
+      "description": "Owner/school-isolated stored file data chunks."
+    },
+    "user_admin_documents/{docId}": {
+      "schema": "user_admin_document",
+      "description": "User-scoped and school-accessible saved administrative documents."
+    },
+    "support_tickets/{ticketId}": {
+      "schema": "support_ticket",
+      "description": "User-scoped support tickets."
+    },
+    "purchase_requests/{requestId}": {
+      "schema": "purchase_request",
+      "description": "User-scoped purchase requests."
     },
     "admins/{adminId}": {
       "schema": "delegated_admin",

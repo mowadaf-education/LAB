@@ -18,7 +18,7 @@
   font-display: swap;
 }
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: "Cairo", ui-sans-serif, system-ui, sans-serif;
@@ -376,6 +376,34 @@
   border-color: var(--color-primary);
   color: var(--color-primary);
   background: rgba(var(--color-primary), 0.05);
+}
+
+.dark .v7s-section,
+.dark .v7map-card {
+  background: var(--color-surface-container);
+  border-color: var(--color-outline-variant);
+}
+
+.dark .v7map-toolbar {
+  background: var(--color-surface-container-low);
+  border-bottom-color: var(--color-outline-variant);
+}
+
+.dark .v7map-sel {
+  background: var(--color-surface);
+  border-color: var(--color-outline-variant);
+  color: var(--color-on-surface);
+}
+
+.dark .mc-sub,
+.dark .mc-add {
+  color: var(--color-on-surface-variant);
+}
+
+.dark .mc-g {
+  background: var(--color-surface);
+  border-color: var(--color-outline-variant);
+  color: var(--color-on-surface);
 }
 
 @theme inline {

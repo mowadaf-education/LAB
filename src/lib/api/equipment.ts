@@ -3,7 +3,6 @@ import { createHybridCollectionClient } from './hybridCollection';
 
 const client = createHybridCollectionClient<Equipment>({
   collectionKey: 'equipment',
-  endpoint: '/api/db/equipment',
   buildDefaultPayload: (data) => ({
     name: data.name || 'صنف بدون اسم',
     type: data.type || 'other',

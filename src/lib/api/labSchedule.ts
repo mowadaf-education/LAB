@@ -15,7 +15,6 @@ export interface LabReservation {
 
 const client = createHybridCollectionClient<LabReservation>({
   collectionKey: 'lab_schedule',
-  endpoint: '/api/db/lab-schedule',
   buildDefaultPayload: (data) => ({
     labName: data.labName || 'مخبر العلوم 1',
     day: data.day || 'الأحد',

@@ -1,4 +1,12 @@
-import { Type } from "@google/genai";
+const Type = {
+  STRING: 'STRING',
+  NUMBER: 'NUMBER',
+  INTEGER: 'INTEGER',
+  BOOLEAN: 'BOOLEAN',
+  ARRAY: 'ARRAY',
+  OBJECT: 'OBJECT',
+} as const;
+
 import { httpsCallable as firebaseHttpsCallable } from 'firebase/functions';
 import { logger } from './loggingService';
 import { auth, functions as firebaseFunctions } from '../firebase';
@@ -1136,7 +1144,6 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
     model: GEMINI_MODEL_VISION,
     contents: [{ role: 'user', parts }],
     config: {
-      temperature: 0.2,
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,

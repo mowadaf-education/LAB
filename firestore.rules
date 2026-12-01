@@ -2,6 +2,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // --- Default Global Deny ---
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
     // --- Global Helpers ---
     function isSignedIn() {
       return request.auth != null;
@@ -44,6 +49,40 @@ service cloud.firestore {
       );
     }
 
+    function isValidAliasId(aliasId) {
+      return aliasId is string &&
+        aliasId.size() >= 4 &&
+        aliasId.size() <= 64 &&
+        aliasId.matches('^[up]_[a-z0-9._\\-]+$');
+    }
+
+    function isValidLoginAlias(data) {
+      return data.keys().hasAll(['uid', 'email', 'kind', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'kind', 'updatedAt']) &&
+        data.uid is string &&
+        data.uid == request.auth.uid &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 254 &&
+        data.kind in ['username', 'phone'] &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidTeacherCode(code) {
+      return code is string &&
+        code.size() >= 2 &&
+        code.size() <= 64 &&
+        code.matches('^[A-Z0-9._\\-]+$');
+    }
+
+    function isValidRegisteredSchool(data) {
+      return data.keys().hasAll(['name', 'wilaya', 'directorate', 'status']) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+        data.wilaya is string && data.wilaya.size() > 0 && data.wilaya.size() <= 100 &&
+        data.directorate is string && data.directorate.size() > 0 && data.directorate.size() <= 200 &&
+        data.status in ['active', 'inactive', 'pending'];
+    }
+
     // --- Trusted Admin Directory (Managed exclusively by Project Owner) ---
     match /admins/{adminId} {
       allow get: if isOwner(adminId) || isProjectOwner();
@@ -72,25 +111,6 @@ service cloud.firestore {
     }
 
     // --- Unique Login Aliases (Username u_* and Normalized Phone p_* Index) ---
-    function isValidAliasId(aliasId) {
-      return aliasId is string &&
-        aliasId.size() >= 4 &&
-        aliasId.size() <= 64 &&
-        aliasId.matches('^[up]_[a-z0-9._\\-]+$');
-    }
-
-    function isValidLoginAlias(data) {
-      return data.keys().hasAll(['uid', 'email', 'kind', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'email', 'kind', 'updatedAt']) &&
-        data.uid is string &&
-        data.uid == request.auth.uid &&
-        data.email is string &&
-        data.email.size() >= 3 &&
-        data.email.size() <= 254 &&
-        data.kind in ['username', 'phone'] &&
-        data.updatedAt == request.time;
-    }
-
     match /login_aliases/{aliasId} {
       allow get: if isValidAliasId(aliasId);
       allow list: if false;
@@ -105,14 +125,47 @@ service cloud.firestore {
         (resource.data.uid == request.auth.uid || isProjectOwner());
     }
 
+    // --- Teacher Functional Code Claim Index (Non-PII lookup & Firebase Auth linking) ---
+    match /teacher_claims/{code} {
+      allow get: if isValidTeacherCode(code);
+      allow list: if isProjectOwner();
+      allow create: if isProjectOwner() || (
+        isSignedIn() &&
+        isValidTeacherCode(code) &&
+        request.resource.data.schoolId is string &&
+        request.resource.data.teacherId is string &&
+        isSchoolMember(request.resource.data.schoolId)
+      );
+      allow update: if isProjectOwner() || (
+        isSignedIn() &&
+        isValidTeacherCode(code) &&
+        (
+          isSchoolMember(resource.data.schoolId) ||
+          (
+            (!('claimedUid' in resource.data) || resource.data.claimedUid == null) &&
+            request.resource.data.claimedUid == request.auth.uid &&
+            request.resource.data.schoolId == resource.data.schoolId &&
+            request.resource.data.teacherId == resource.data.teacherId &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedUid', 'claimed', 'claimedEmailHint', 'updatedAt'])
+          )
+        )
+      );
+      allow delete: if isProjectOwner() || (isSignedIn() && isSchoolMember(resource.data.schoolId));
+    }
+
     // --- Registered Schools Directory ---
     match /registered_schools/{schoolId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn();
-      allow update, delete: if isSchoolMember(schoolId) || isProjectOwner();
-    }
-    match /registered_schools {
+      allow get: if isSignedIn();
       allow list: if isSignedIn();
+      allow create: if isProjectOwner() || (
+        isSignedIn() &&
+        isValidRegisteredSchool(request.resource.data) &&
+        (!('directorUid' in request.resource.data) || request.resource.data.directorUid == request.auth.uid)
+      );
+      allow update: if isProjectOwner() || (
+        isSchoolMember(schoolId) && isValidRegisteredSchool(request.resource.data)
+      );
+      allow delete: if isProjectOwner();
     }
 
     // --- Owner-Only CollectionGroup Access for System Oversight ---
@@ -192,64 +245,107 @@ service cloud.firestore {
       allow list: if isProjectOwner();
     }
 
-    // --- Teachers Directory ---
+    // --- Teachers Directory (Strictly School-Scoped or Self) ---
     match /teachers/{id} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() && (isProjectOwner() || (resource != null && 'schoolId' in resource.data ? isSchoolMember(resource.data.schoolId) : true));
-    }
-    match /teachers {
-      allow list: if isSignedIn();
+      allow get: if isProjectOwner() || isOwner(id) || (
+        isSignedIn() && (
+          (('email' in resource.data) && 'email' in request.auth.token && resource.data.email == request.auth.token.email) ||
+          (('schoolId' in resource.data) && resource.data.schoolId is string && isSchoolMember(resource.data.schoolId))
+        )
+      );
+      allow list: if isProjectOwner() || (
+        isSignedIn() && (
+          (('email' in resource.data) && 'email' in request.auth.token && resource.data.email == request.auth.token.email) ||
+          (('schoolId' in resource.data) && resource.data.schoolId is string && isSchoolMember(resource.data.schoolId))
+        )
+      );
+      allow create: if isProjectOwner() || (
+        isSignedIn() &&
+        request.resource.data.schoolId is string &&
+        (isOwner(id) || isSchoolMember(request.resource.data.schoolId))
+      );
+      allow update, delete: if isProjectOwner() || (
+        isSignedIn() && (
+          isOwner(id) ||
+          (('schoolId' in resource.data) && resource.data.schoolId is string && isSchoolMember(resource.data.schoolId))
+        )
+      );
     }
 
     // --- Public National Legislation (Read by authenticated school staff, write by Admin/Owner) ---
     match /public_legislation/{id} {
-      allow read: if isSignedIn();
+      allow get, list: if isSignedIn();
       allow write: if isAdmin();
-    }
-    match /public_legislation {
-      allow list: if isSignedIn();
     }
 
     // --- Platform Announcements (Managed exclusively by Project Owner) ---
     match /system_announcements/{id} {
-      allow read: if isSignedIn();
+      allow get, list: if isSignedIn();
       allow write: if isProjectOwner();
     }
 
-    // --- Resilient PDF File Storage Chunks ---
+    // --- Resilient PDF File Storage Blobs & Chunks (Owner or School Member only) ---
     match /stored_blobs/{id} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn();
+      allow get, list: if isProjectOwner() || (
+        isSignedIn() && (
+          resource.data.ownerId == request.auth.uid ||
+          (('schoolId' in resource.data) && resource.data.schoolId is string && isSchoolMember(resource.data.schoolId))
+        )
+      );
+      allow create: if isProjectOwner() || (
+        isSignedIn() &&
+        request.resource.data.ownerId == request.auth.uid &&
+        (!('schoolId' in request.resource.data) || request.resource.data.schoolId == null || isSchoolMember(request.resource.data.schoolId))
+      );
+      allow update, delete: if isProjectOwner() || (
+        isSignedIn() && (
+          resource.data.ownerId == request.auth.uid ||
+          (('schoolId' in resource.data) && resource.data.schoolId is string && isSchoolMember(resource.data.schoolId))
+        )
+      );
+    }
+
+    match /stored_blobs/{id}/chunks/{chunkId} {
+      allow get, list: if isProjectOwner() || (
+        isSignedIn() && (
+          resource.data.ownerId == request.auth.uid ||
+          (('schoolId' in resource.data) && resource.data.schoolId is string && isSchoolMember(resource.data.schoolId))
+        )
+      );
+      allow create: if isProjectOwner() || (
+        isSignedIn() &&
+        request.resource.data.ownerId == request.auth.uid &&
+        (!('schoolId' in request.resource.data) || request.resource.data.schoolId == null || isSchoolMember(request.resource.data.schoolId))
+      );
+      allow update, delete: if isProjectOwner() || (
+        isSignedIn() && (
+          resource.data.ownerId == request.auth.uid ||
+          (('schoolId' in resource.data) && resource.data.schoolId is string && isSchoolMember(resource.data.schoolId))
+        )
+      );
     }
 
     // --- User Administrative Documents & Correspondence ---
     match /user_admin_documents/{id} {
       allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow read, update, delete: if isSignedIn() && (
-        resource.data.userId == request.auth.uid ||
-        (('schoolId' in resource.data) && isSchoolMember(resource.data.schoolId)) ||
-        isProjectOwner()
+      allow get, update, delete: if isProjectOwner() || (
+        isSignedIn() && (
+          resource.data.userId == request.auth.uid ||
+          (('schoolId' in resource.data) && resource.data.schoolId is string && isSchoolMember(resource.data.schoolId))
+        )
       );
-    }
-    match /user_admin_documents {
-      allow list: if isSignedIn();
+      allow list: if isProjectOwner() || (isSignedIn() && resource.data.userId == request.auth.uid);
     }
 
     // --- Support Tickets & Purchase Requests ---
     match /support_tickets/{id} {
       allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow read, update, delete: if isProjectOwner() || (isSignedIn() && resource.data.userId == request.auth.uid);
-    }
-    match /support_tickets {
-      allow list: if isProjectOwner() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get, list, update, delete: if isProjectOwner() || (isSignedIn() && resource.data.userId == request.auth.uid);
     }
 
     match /purchase_requests/{id} {
       allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
-      allow read, update, delete: if isProjectOwner() || (isSignedIn() && resource.data.userId == request.auth.uid);
-    }
-    match /purchase_requests {
-      allow list: if isProjectOwner() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow get, list, update, delete: if isProjectOwner() || (isSignedIn() && resource.data.userId == request.auth.uid);
     }
 
     // --- Connection Test & Diagnostics ---

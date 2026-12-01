@@ -2,11 +2,11 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { 
   createUserWithEmailAndPassword, 
-  signInAnonymously,
   updateProfile 
 } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, ensureFraudDefenseInitialized } from '../firebase';
+import { normalizeTeacherCode } from '../lib/api/teachers';
 import { getFraudDefenseAuthErrorMessage, isFraudDefenseAuthError } from '../utils/fraudDefense';
 import { validatePhoneNumber } from '../utils/authIdentifier';
 import { checkIdentifierAvailability, syncUserLoginAliases } from '../services/authIdentifierService';
@@ -346,13 +346,10 @@ export default function Signup() {
           setLoading(false);
           return;
         }
-        console.warn('Firebase createUser failed, falling back to instant activation session:', authErr);
-        try {
-          if (!auth.currentUser) {
-            const anonCred = await signInAnonymously(auth);
-            uid = anonCred.user.uid;
-          }
-        } catch {}
+        console.warn('Firebase createUser failed:', authErr);
+        setError('تعذر إنشاء الحساب في خدمة المصادقة. يرجى التحقق من البيانات أو المحاولة عبر Google.');
+        setLoading(false);
+        return;
       }
 
       // Institutional School Linking with Cascading Hierarchy
@@ -488,6 +485,30 @@ export default function Signup() {
             institution: finalSchoolName,
             createdAt: serverTimestamp()
           }, { merge: true });
+
+          const normalizedCode = normalizeTeacherCode(nationalId.trim() || uid);
+          if (normalizedCode && normalizedCode.length >= 2) {
+            const trimmedEmail = email.trim();
+            const [localPart, domainPart] = trimmedEmail.split('@');
+            const emailHint = localPart && domainPart
+              ? `${localPart.slice(0, 2)}***@${domainPart}`
+              : '';
+            await setDoc(doc(db, 'teacher_claims', normalizedCode), {
+              code: normalizedCode,
+              functionalCode: nationalId.trim() || normalizedCode,
+              schoolId: assignedSchoolId,
+              teacherId: uid,
+              name: fullName.trim(),
+              subject: teacherSubject || 'العلوم الفيزيائية والتكنولوجيا',
+              rank: finalGradeName,
+              levels: teacherLevels || [],
+              institution: finalSchoolName,
+              claimed: true,
+              claimedUid: uid,
+              claimedEmailHint: emailHint,
+              updatedAt: serverTimestamp()
+            }, { merge: true });
+          }
         } catch (tErr) {
           console.warn('Notice saving teacher record:', tErr);
         }

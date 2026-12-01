@@ -12,38 +12,50 @@ export interface AuthRequest extends Request {
 // In-memory cache for user school membership (5-minute TTL to reduce Firestore reads)
 const schoolMembershipCache = new Map<string, { schoolId: string; expiresAt: number }>();
 
-export async function resolveVerifiedSchoolId(uid: string, headerSchoolId?: string, isAdminUser?: boolean): Promise<string> {
+export async function resolveVerifiedSchoolId(
+  uid: string,
+  headerSchoolId?: string,
+  isAdminUser?: boolean,
+  lookupSchoolId?: (targetUid: string) => Promise<string | undefined>
+): Promise<string> {
   // If user is verified admin and requested a specific school via header, honor it
   if (isAdminUser && headerSchoolId) {
     return headerSchoolId;
   }
 
-  // Check cache
-  const cached = schoolMembershipCache.get(uid);
+  // Check cache (skip cache when custom lookup is injected for deterministic unit tests)
   const now = Date.now();
-  if (cached && cached.expiresAt > now) {
-    if (headerSchoolId && headerSchoolId !== cached.schoolId && !isAdminUser) {
-      throw new Error('School membership mismatch: User does not belong to the requested school.');
+  if (!lookupSchoolId) {
+    const cached = schoolMembershipCache.get(uid);
+    if (cached && cached.expiresAt > now) {
+      if (headerSchoolId && headerSchoolId !== cached.schoolId && !isAdminUser) {
+        throw new Error('School membership mismatch: User does not belong to the requested school.');
+      }
+      return cached.schoolId;
     }
-    return cached.schoolId;
   }
 
   try {
-    const fs = getAdminFirestore();
-    const userDoc = await fs.collection('users').doc(uid).get();
     let resolvedId = uid;
-    if (userDoc.exists) {
-      const data = userDoc.data();
-      if (data?.schoolId) {
-        resolvedId = data.schoolId;
+    if (lookupSchoolId) {
+      const customId = await lookupSchoolId(uid);
+      if (customId) resolvedId = customId;
+    } else {
+      const fs = getAdminFirestore();
+      const userDoc = await fs.collection('users').doc(uid).get();
+      if (userDoc.exists) {
+        const data = userDoc.data();
+        if (data?.schoolId) {
+          resolvedId = data.schoolId;
+        }
       }
-    }
 
-    // Cache the resolved school ID for 5 minutes
-    schoolMembershipCache.set(uid, {
-      schoolId: resolvedId,
-      expiresAt: now + 5 * 60 * 1000
-    });
+      // Cache the resolved school ID for 5 minutes
+      schoolMembershipCache.set(uid, {
+        schoolId: resolvedId,
+        expiresAt: now + 5 * 60 * 1000
+      });
+    }
 
     if (headerSchoolId && headerSchoolId !== resolvedId && !isAdminUser) {
       throw new Error('School membership mismatch: User does not belong to the requested school.');
@@ -54,8 +66,8 @@ export async function resolveVerifiedSchoolId(uid: string, headerSchoolId?: stri
     if (err?.message?.includes('membership mismatch')) {
       throw err;
     }
-    // Fallback to uid if Firestore is momentarily unreachable
-    return headerSchoolId || uid;
+    // Fail-closed: never trust arbitrary client x-school-id header if Firestore lookup fails
+    return uid;
   }
 }
 

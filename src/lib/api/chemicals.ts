@@ -1,4 +1,3 @@
-import { fetchWithAuth } from './client';
 import { Chemical } from '../../types/chemicals';
 import { queryClient } from '../queryClient';
 import { db, auth, getUserCollection } from '../../firebase';
@@ -24,10 +23,6 @@ function getActiveSchoolId(): string | null {
   return auth.currentUser?.uid || null;
 }
 
-/**
- * Returns all Firestore school scopes that useSqlCollection may read from
- * (active school ID + authenticated user UID) so deletions remove copies across both.
- */
 function getTargetSchoolIds(): string[] {
   const ids = new Set<string>();
   const active = getActiveSchoolId();
@@ -91,14 +86,8 @@ function syncQueryCache(items: Chemical[]) {
 }
 
 export const getChemicals = async (): Promise<Chemical[]> => {
-  try {
-    const result = await fetchWithAuth('/api/db/chemicals');
-    if (Array.isArray(result) && result.length > 0) {
-      syncQueryCache(result);
-      return result;
-    }
-  } catch (err) {
-    console.warn('API /api/db/chemicals failed, checking Firestore & cache:', err);
+  if (!auth.currentUser) {
+    return getOfflineCache();
   }
 
   try {
@@ -106,7 +95,7 @@ export const getChemicals = async (): Promise<Chemical[]> => {
       const colRef = getUserCollection(schoolId, 'chemicals');
       const snap = await getDocs(colRef);
       if (!snap.empty) {
-        const items = snap.docs.map(d => ({ id: d.id, ...d.data() })) as Chemical[];
+        const items = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Chemical[];
         syncQueryCache(items);
         return items;
       }
@@ -114,71 +103,64 @@ export const getChemicals = async (): Promise<Chemical[]> => {
     syncQueryCache([]);
     return [];
   } catch (fsErr) {
-    console.warn('Firestore fallback error in getChemicals:', fsErr);
+    console.warn('Firestore error in getChemicals:', fsErr);
   }
 
   return getOfflineCache();
 };
 
 export const createChemical = async (data: Partial<Chemical>): Promise<Chemical> => {
-  const payload = {
+  const created = {
     ...data,
-    id: data.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 11))
+    id:
+      data.id ||
+      (typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : Math.random().toString(36).substring(2, 11)),
   } as Chemical;
 
-  let created: Chemical = payload;
-  try {
-    const result = await fetchWithAuth('/api/db/chemicals', {
-      method: 'POST',
-      body: JSON.stringify(payload)
-    });
-    if (result?.id) created = { ...payload, ...result };
-  } catch (apiErr) {
-    console.warn('API /api/db/chemicals unavailable, falling back to Firestore & localStorage:', apiErr);
-  }
-
-  try {
-    const schoolId = getActiveSchoolId();
-    if (schoolId) {
-      const docRef = doc(getUserCollection(schoolId, 'chemicals'), created.id);
-      await setDoc(docRef, { ...stripUndefined(created), createdAt: serverTimestamp(), updatedAt: serverTimestamp() }, { merge: true });
+  const schoolId = getActiveSchoolId();
+  if (schoolId && auth.currentUser) {
+    const docRef = doc(getUserCollection(schoolId, 'chemicals'), created.id);
+    const writePromise = setDoc(
+      docRef,
+      { ...stripUndefined(created), createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      await writePromise;
+    } else {
+      void writePromise.catch((e) => console.warn('Offline queue error in createChemical:', e));
     }
-  } catch (fsErr) {
-    console.warn('Firestore mirror error in createChemical:', fsErr);
   }
 
   const existing = getExistingCachedItems();
-  const updated = [created, ...existing.filter(e => e.id !== created.id)];
+  const updated = [created, ...existing.filter((e) => e.id !== created.id)];
   syncQueryCache(updated);
   return created;
 };
 
 export const updateChemical = async (id: string, data: Partial<Chemical>): Promise<Chemical> => {
   const cleanedData = stripUndefined(data);
-  let updatedItem: Chemical = { id, ...cleanedData } as Chemical;
-  try {
-    const result = await fetchWithAuth(`/api/db/chemicals/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(cleanedData)
-    });
-    if (result?.id) updatedItem = { ...cleanedData, ...result, id };
-  } catch (apiErr) {
-    console.warn(`API /api/db/chemicals/${id} unavailable, falling back to Firestore & localStorage:`, apiErr);
-  }
+  const updatedItem: Chemical = { id, ...cleanedData } as Chemical;
 
-  try {
-    for (const schoolId of getTargetSchoolIds()) {
+  const targets = getTargetSchoolIds();
+  if (targets.length > 0 && auth.currentUser) {
+    const writePromises = targets.map((schoolId) => {
       const docRef = doc(getUserCollection(schoolId, 'chemicals'), id);
-      await setDoc(docRef, { ...cleanedData, updatedAt: serverTimestamp() }, { merge: true });
+      return setDoc(docRef, { ...cleanedData, updatedAt: serverTimestamp() }, { merge: true });
+    });
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      await Promise.all(writePromises);
+    } else {
+      void Promise.allSettled(writePromises);
     }
-  } catch (fsErr) {
-    console.warn('Firestore mirror update error in updateChemical:', fsErr);
   }
 
   const existing = getExistingCachedItems();
-  const updated = existing.map(e => (e.id === id ? { ...e, ...updatedItem } : e));
+  const updated = existing.map((e) => (e.id === id ? { ...e, ...updatedItem } : e));
   syncQueryCache(updated);
-  return updated.find(e => e.id === id) || updatedItem;
+  return updated.find((e) => e.id === id) || updatedItem;
 };
 
 export const updateChemicalsBulk = async (
@@ -186,53 +168,33 @@ export const updateChemicalsBulk = async (
 ): Promise<void> => {
   if (!updates || updates.length === 0) return;
 
-  const cleanedUpdates = updates.map(u => ({
+  const cleanedUpdates = updates.map((u) => ({
     id: u.id,
     data: stripUndefined(u.data),
   }));
 
-  // 1. Update SQL database via PUT /api/db/chemicals/:id in controlled parallel batches
-  try {
-    const CHUNK_API = 10;
-    for (let i = 0; i < cleanedUpdates.length; i += CHUNK_API) {
-      const slice = cleanedUpdates.slice(i, i + CHUNK_API);
-      await Promise.allSettled(
-        slice.map(u =>
-          fetchWithAuth(`/api/db/chemicals/${u.id}`, {
-            method: 'PUT',
-            body: JSON.stringify(u.data),
-          })
-        )
-      );
-    }
-  } catch (apiErr) {
-    console.warn('API bulk PUT error in updateChemicalsBulk, relying on Firestore & cache:', apiErr);
-  }
-
-  // 2. Batch update Firestore across all target school scopes
-  try {
-    const targetSchoolIds = getTargetSchoolIds();
-    if (targetSchoolIds.length > 0) {
-      for (const schoolId of targetSchoolIds) {
-        for (let i = 0; i < cleanedUpdates.length; i += 400) {
-          const chunk = cleanedUpdates.slice(i, i + 400);
-          const batch = writeBatch(db);
-          chunk.forEach(u => {
-            const docRef = doc(getUserCollection(schoolId, 'chemicals'), u.id);
-            batch.set(docRef, { ...u.data, updatedAt: serverTimestamp() }, { merge: true });
-          });
+  const targetSchoolIds = getTargetSchoolIds();
+  if (targetSchoolIds.length > 0 && auth.currentUser) {
+    for (const schoolId of targetSchoolIds) {
+      for (let i = 0; i < cleanedUpdates.length; i += 400) {
+        const chunk = cleanedUpdates.slice(i, i + 400);
+        const batch = writeBatch(db);
+        chunk.forEach((u) => {
+          const docRef = doc(getUserCollection(schoolId, 'chemicals'), u.id);
+          batch.set(docRef, { ...u.data, updatedAt: serverTimestamp() }, { merge: true });
+        });
+        if (typeof navigator === 'undefined' || navigator.onLine) {
           await batch.commit();
+        } else {
+          void batch.commit().catch((e) => console.warn('Offline queue error in updateChemicalsBulk:', e));
         }
       }
     }
-  } catch (fsErr) {
-    console.warn('Firestore batch update error in updateChemicalsBulk:', fsErr);
   }
 
-  // 3. Sync React Query & localStorage cache once per bulk batch
-  const updateMap = new Map(cleanedUpdates.map(u => [u.id, u.data]));
+  const updateMap = new Map(cleanedUpdates.map((u) => [u.id, u.data]));
   const existing = getExistingCachedItems();
-  const next = existing.map(item => {
+  const next = existing.map((item) => {
     const patch = updateMap.get(item.id);
     return patch ? { ...item, ...patch } : item;
   });
@@ -240,161 +202,91 @@ export const updateChemicalsBulk = async (
 };
 
 export const deleteChemical = async (id: string): Promise<void> => {
-  let apiSucceeded = false;
-  let fsSucceeded = false;
-
-  try {
-    await fetchWithAuth(`/api/db/chemicals/${id}`, {
-      method: 'DELETE'
+  const targetSchoolIds = getTargetSchoolIds();
+  if (targetSchoolIds.length > 0 && auth.currentUser) {
+    const deletePromises = targetSchoolIds.map((schoolId) => {
+      const docRef = doc(getUserCollection(schoolId, 'chemicals'), id);
+      return deleteDoc(docRef);
     });
-    apiSucceeded = true;
-  } catch (apiErr) {
-    console.warn(`API /api/db/chemicals/${id} DELETE unavailable, falling back to Firestore & localStorage:`, apiErr);
-  }
-
-  try {
-    const targetSchoolIds = getTargetSchoolIds();
-    if (targetSchoolIds.length > 0) {
-      const deletePromises = targetSchoolIds.map(schoolId => {
-        const docRef = doc(getUserCollection(schoolId, 'chemicals'), id);
-        return deleteDoc(docRef);
-      });
-      if (typeof navigator === 'undefined' || navigator.onLine) {
-        await Promise.all(deletePromises);
-      } else {
-        void Promise.allSettled(deletePromises);
-      }
-      fsSucceeded = true;
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      await Promise.all(deletePromises);
+    } else {
+      void Promise.allSettled(deletePromises);
     }
-  } catch (fsErr) {
-    console.warn('Firestore delete error in deleteChemical:', fsErr);
   }
 
   const existing = getExistingCachedItems();
-  syncQueryCache(existing.filter(e => e.id !== id));
-
-  if ((typeof navigator === 'undefined' || navigator.onLine) && !apiSucceeded && !fsSucceeded) {
-    throw new Error('Failed to delete chemical from server and Firestore.');
-  }
+  syncQueryCache(existing.filter((e) => e.id !== id));
 };
 
 export const deleteChemicalsBulk = async (ids: string[]): Promise<void> => {
   const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
   if (uniqueIds.length === 0) return;
 
-  let apiSucceeded = false;
-  let fsSucceeded = false;
-
-  // 1. Delete from SQL via atomic bulk-delete endpoint (with fallback to chunked DELETEs)
-  try {
-    const CHUNK_BULK = 200;
-    for (let i = 0; i < uniqueIds.length; i += CHUNK_BULK) {
-      const slice = uniqueIds.slice(i, i + CHUNK_BULK);
-      await fetchWithAuth('/api/db/chemicals/bulk-delete', {
-        method: 'POST',
-        body: JSON.stringify({ ids: slice }),
-      });
-    }
-    apiSucceeded = true;
-  } catch (bulkApiErr) {
-    console.warn('API /api/db/chemicals/bulk-delete unavailable, trying individual DELETEs:', bulkApiErr);
-    const CHUNK_API = 20;
-    let allSettledOk = true;
-    for (let i = 0; i < uniqueIds.length; i += CHUNK_API) {
-      const slice = uniqueIds.slice(i, i + CHUNK_API);
-      const results = await Promise.allSettled(
-        slice.map(id =>
-          fetchWithAuth(`/api/db/chemicals/${id}`, {
-            method: 'DELETE',
-          })
-        )
-      );
-      if (results.some(r => r.status === 'rejected')) {
-        allSettledOk = false;
+  const targetSchoolIds = getTargetSchoolIds();
+  if (targetSchoolIds.length > 0 && auth.currentUser) {
+    const commitPromises: Promise<void>[] = [];
+    for (const schoolId of targetSchoolIds) {
+      for (let i = 0; i < uniqueIds.length; i += 400) {
+        const chunk = uniqueIds.slice(i, i + 400);
+        const batch = writeBatch(db);
+        chunk.forEach((id) => {
+          const docRef = doc(getUserCollection(schoolId, 'chemicals'), id);
+          batch.delete(docRef);
+        });
+        commitPromises.push(batch.commit());
       }
     }
-    apiSucceeded = allSettledOk;
-  }
-
-  // 2. Delete from Firestore across ALL matching school scopes (activeSchoolId + user UID)
-  try {
-    const targetSchoolIds = getTargetSchoolIds();
-    if (targetSchoolIds.length > 0) {
-      const commitPromises: Promise<void>[] = [];
-      for (const schoolId of targetSchoolIds) {
-        for (let i = 0; i < uniqueIds.length; i += 400) {
-          const chunk = uniqueIds.slice(i, i + 400);
-          const batch = writeBatch(db);
-          chunk.forEach(id => {
-            const docRef = doc(getUserCollection(schoolId, 'chemicals'), id);
-            batch.delete(docRef);
-          });
-          commitPromises.push(batch.commit());
-        }
-      }
-      if (typeof navigator === 'undefined' || navigator.onLine) {
-        await Promise.all(commitPromises);
-      } else {
-        void Promise.allSettled(commitPromises);
-      }
-      fsSucceeded = true;
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      await Promise.all(commitPromises);
+    } else {
+      void Promise.allSettled(commitPromises);
     }
-  } catch (fsErr) {
-    console.warn('Firestore bulk delete error in deleteChemicalsBulk:', fsErr);
   }
 
   const idSet = new Set(uniqueIds);
   const existing = getExistingCachedItems();
-  syncQueryCache(existing.filter(item => !idSet.has(item.id)));
-
-  if ((typeof navigator === 'undefined' || navigator.onLine) && !apiSucceeded && !fsSucceeded) {
-    throw new Error('Failed to delete selected chemicals from server and Firestore.');
-  }
+  syncQueryCache(existing.filter((item) => !idSet.has(item.id)));
 };
 
 export const createChemicalsBulk = async (items: Partial<Chemical>[]): Promise<Chemical[]> => {
-  const formatted = items.map(item => ({
+  const formatted = items.map((item) => ({
     ...item,
-    id: item.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 11))
+    id:
+      item.id ||
+      (typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : Math.random().toString(36).substring(2, 11)),
   })) as Chemical[];
 
-  try {
-    const CHUNK = 200;
-    for (let i = 0; i < formatted.length; i += CHUNK) {
-      const chunk = formatted.slice(i, i + CHUNK);
-      await fetchWithAuth('/api/db/chemicals/bulk', {
-        method: 'POST',
-        body: JSON.stringify(chunk)
-      });
-    }
-  } catch (apiErr) {
-    console.warn('API /api/db/chemicals/bulk unavailable, falling back to Firestore & localStorage:', apiErr);
-  }
-
-  try {
-    const schoolId = getActiveSchoolId();
-    if (schoolId) {
-      for (let i = 0; i < formatted.length; i += 400) {
-        const chunk = formatted.slice(i, i + 400);
-        const batch = writeBatch(db);
-        chunk.forEach(item => {
-          const docRef = doc(getUserCollection(schoolId, 'chemicals'), item.id);
-          batch.set(docRef, {
+  const schoolId = getActiveSchoolId();
+  if (schoolId && auth.currentUser) {
+    for (let i = 0; i < formatted.length; i += 400) {
+      const chunk = formatted.slice(i, i + 400);
+      const batch = writeBatch(db);
+      chunk.forEach((item) => {
+        const docRef = doc(getUserCollection(schoolId, 'chemicals'), item.id);
+        batch.set(
+          docRef,
+          {
             ...stripUndefined(item),
             updatedAt: serverTimestamp(),
-            createdAt: serverTimestamp()
-          }, { merge: true });
-        });
+            createdAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      });
+      if (typeof navigator === 'undefined' || navigator.onLine) {
         await batch.commit();
+      } else {
+        void batch.commit().catch((e) => console.warn('Offline queue error in createChemicalsBulk:', e));
       }
     }
-  } catch (fsErr) {
-    console.warn('Firestore fallback write error in createChemicalsBulk:', fsErr);
   }
 
   const existing = getExistingCachedItems();
-  const existingMap = new Map(existing.map(e => [e.id, e]));
-  formatted.forEach(f => existingMap.set(f.id, f));
+  const existingMap = new Map(existing.map((e) => [e.id, e]));
+  formatted.forEach((f) => existingMap.set(f.id, f));
   const merged = Array.from(existingMap.values());
   syncQueryCache(merged);
 

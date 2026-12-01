@@ -395,6 +395,33 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
           }),
           { merge: true }
         );
+
+        const { normalizeTeacherCode } = await import('../lib/api/teachers');
+        const normalizedCode = normalizeTeacherCode(input.nationalId || uid);
+        if (normalizedCode && normalizedCode.length >= 2) {
+          const emailVal = (currentUser.email || '').trim();
+          const [localPart, domainPart] = emailVal.split('@');
+          const emailHint = localPart && domainPart ? `${localPart.slice(0, 2)}***@${domainPart}` : '';
+          await setDoc(
+            doc(db, 'teacher_claims', normalizedCode),
+            stripUndefinedFields({
+              code: normalizedCode,
+              functionalCode: input.nationalId || normalizedCode,
+              schoolId: assignedSchoolId,
+              teacherId: uid,
+              name: input.fullName,
+              subject: input.subject || 'العلوم الفيزيائية والتكنولوجيا',
+              rank: officialGrade?.name || input.gradeName || '',
+              levels: input.levels || [],
+              institution: input.institution,
+              claimed: true,
+              claimedUid: uid,
+              claimedEmailHint: emailHint,
+              updatedAt: serverTimestamp()
+            }),
+            { merge: true }
+          );
+        }
       } catch (err) {
         console.warn('Teacher write warning:', err);
       }
@@ -603,6 +630,17 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
     const unsub = onAuthStateChanged(auth, async (user) => {
       if (user) {
         await syncUserRoleFromAuth(user.uid, user.email);
+      } else {
+        setTeacherProfile(null);
+        setUserProfile(null);
+        setCurrentRole('lab_manager');
+        setNeedsStatutorySetup(false);
+        setIsStatutoryModalOpen(false);
+        try {
+          localStorage.removeItem('current_app_role');
+          localStorage.removeItem('current_teacher_profile');
+          localStorage.removeItem('current_user_profile');
+        } catch {}
       }
     });
     return () => unsub();

@@ -35,7 +35,6 @@ export interface EquipmentScrappingRecord {
 
 const client = createHybridCollectionClient<EquipmentScrappingRecord>({
   collectionKey: 'equipment_scrapping',
-  endpoint: '/api/db/equipment-scrapping',
   buildDefaultPayload: (data) => ({
     pvNumber: data.pvNumber || `PV-${Date.now()}`,
     date: data.date || new Date().toISOString().split('T')[0],

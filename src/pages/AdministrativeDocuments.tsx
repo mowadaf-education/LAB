@@ -48,8 +48,8 @@ import { PrintService } from '../services/printService';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { PDFService } from '../services/pdfService';
-import { db, getUserCollection } from '../firebase';
-import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, query, orderBy } from 'firebase/firestore';
+import { db, auth, getUserCollection } from '../firebase';
+import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, query, orderBy, where } from 'firebase/firestore';
 import SmartDocumentGeneratorModal from '../components/SmartDocumentGeneratorModal';
 import { confirmGlobal } from '../context/FeedbackContext';
 
@@ -639,7 +639,7 @@ function getAdministrativeTemplates(activeLabRank: string): AdminTemplateItem[] 
 
 export default function AdministrativeDocuments() {
   const navigate = useNavigate();
-  const { schoolName, directorate, commune, academicYear, jobTitle } = useSchool();
+  const { schoolId, schoolName, directorate, commune, academicYear, jobTitle } = useSchool();
   const { userProfile } = useUserRole();
   const activeLabRank = resolveActiveLabRank(jobTitle, userProfile?.grade);
   const templates = useMemo(() => getAdministrativeTemplates(activeLabRank), [activeLabRank]);
@@ -782,18 +782,24 @@ export default function AdministrativeDocuments() {
       const local = localStorage.getItem('local_admin_documents');
       let combined: SavedAdminDoc[] = local ? JSON.parse(local) : [];
 
-      // 2. Try Firestore
-      try {
-        const q = query(collection(db, 'user_admin_documents'), orderBy('createdAt', 'desc'));
-        const snap = await getDocs(q);
-        const remote = snap.docs.map(d => ({ id: d.id, ...d.data() } as SavedAdminDoc));
-        // Merge without duplicates
-        const ids = new Set(combined.map(d => d.id));
-        remote.forEach(r => {
-          if (!ids.has(r.id)) combined.push(r);
-        });
-      } catch (err) {
-        // Firestore may be offline or rules-limited
+      // 2. Try Firestore (strictly scoped to current userId)
+      const currentUid = auth.currentUser?.uid;
+      if (currentUid) {
+        try {
+          const q = query(
+            collection(db, 'user_admin_documents'),
+            where('userId', '==', currentUid),
+            orderBy('createdAt', 'desc')
+          );
+          const snap = await getDocs(q);
+          const remote = snap.docs.map(d => ({ id: d.id, ...d.data() } as SavedAdminDoc));
+          const ids = new Set(combined.map(d => d.id));
+          remote.forEach(r => {
+            if (!ids.has(r.id)) combined.push(r);
+          });
+        } catch (err) {
+          // Firestore may be offline or composite index pending
+        }
       }
 
       setSavedDocs(combined.map(normalizeSavedDoc));
@@ -1100,13 +1106,18 @@ export default function AdministrativeDocuments() {
       setSavedDocs(updated);
       localStorage.setItem('local_admin_documents', JSON.stringify(updated));
 
-      // 2. Try Firestore
-      try {
-        await addDoc(collection(db, 'user_admin_documents'), {
-          ...newDoc,
-          createdAt: serverTimestamp()
-        });
-      } catch {}
+      // 2. Try Firestore with explicit userId and schoolId ownership
+      const currentUid = auth.currentUser?.uid;
+      if (currentUid) {
+        try {
+          await addDoc(collection(db, 'user_admin_documents'), {
+            ...newDoc,
+            userId: currentUid,
+            schoolId: schoolId || currentUid,
+            createdAt: serverTimestamp()
+          });
+        } catch {}
+      }
 
       showNotification('تم حفظ الوثيقة بجميع خصائص الورقة بنجاح في أرشيفك الشخصي!', 'success');
     } catch (err) {
@@ -4137,12 +4148,17 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
           const updated = [newDoc, ...savedDocs];
           setSavedDocs(updated);
           localStorage.setItem('local_admin_documents', JSON.stringify(updated));
-          try {
-            addDoc(collection(db, 'user_admin_documents'), {
-              ...newDoc,
-              createdAt: serverTimestamp()
-            });
-          } catch {}
+          const currentUid = auth.currentUser?.uid;
+          if (currentUid) {
+            try {
+              addDoc(collection(db, 'user_admin_documents'), {
+                ...newDoc,
+                userId: currentUid,
+                schoolId: schoolId || currentUid,
+                createdAt: serverTimestamp()
+              });
+            } catch {}
+          }
           showNotification('تمت إضافة الوثيقة الذكية إلى أرشيفك الشخصي بنجاح!', 'success');
         }}
       />

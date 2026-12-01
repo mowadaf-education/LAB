@@ -4,6 +4,7 @@ import { PrintService } from './printService';
 import { PrintPreviewData, DEFAULT_PRINT_SETTINGS } from '../types/printSettings';
 import { formatSchoolWithCommune, getCurrentAcademicYear, normalizeLabSignersList, replaceDefaultAndLegacyLabRanks, resolveActiveLabRank } from '../lib/utils';
 import { buildActivityRequestPrintHtml, getActivityPaperDimensions } from '../utils/activityRequestPrintUtils';
+import { buildMinistryHeaderHtml, escapePrintHtml, normalizeRankText } from './printCore';
 import logo from '/ministry-logo.png';
 
 export interface SchoolInfo {
@@ -649,28 +650,17 @@ export class PDFService {
       <body lang="AR-DZ" dir="rtl">
         <div class="Section1">
           <!-- Official Header -->
-          <p style="text-align: center; font-weight: bold; font-size: 11.5pt; color: #1e2d19; margin: 0 0 2pt 0;">
-            الجمهورية الجزائرية الديمقراطية الشعبية
-          </p>
-          <p style="text-align: center; font-weight: bold; font-size: 10pt; color: #415437; margin: 0 0 8pt 0;">
-            وزارة التربية الوطنية
-          </p>
-
-          <!-- Institution Metadata -->
-          <table dir="rtl" style="width: 100%; border-collapse: collapse; margin-bottom: 6pt; border: none;">
-            <tr>
-              <td style="text-align: right; width: 55%; font-size: 9pt; vertical-align: top; border: none;">
-                <div>${directorate}</div>
-                <div>${formattedSchool}</div>
-                <div><strong>المصلحة / المخبر:</strong> ${dept}</div>
-              </td>
-              <td style="text-align: left; width: 45%; font-size: 9pt; vertical-align: top; border: none;" dir="rtl">
-                <div><strong>السنة الدراسية:</strong> ${academicYear}</div>
-                <div><strong>تاريخ اليوم:</strong> ${activeDate}</div>
-                <div><strong>رقم التقرير:</strong> ${reportNum}</div>
-              </td>
-            </tr>
-          </table>
+          ${buildMinistryHeaderHtml({
+            directorate,
+            schoolName: school.school || 'المؤسسة التربوية',
+            commune: school.commune || '',
+            departmentValue: dept,
+            academicYear,
+            extraLeftLines: [
+              `<div><strong>تاريخ اليوم:</strong> ${activeDate}</div>`,
+              `<div><strong>رقم التقرير:</strong> ${reportNum}</div>`,
+            ],
+          })}
 
           <hr style="border: none; border-top: 1.5pt solid #2b3d22; margin: 4pt 0 8pt 0;" />
 
@@ -1574,29 +1564,20 @@ export class PDFService {
       </head>
       <body lang="AR-DZ" dir="rtl">
         <div class="Section1">
-          <!-- Official Republic & Ministry -->
-          <p style="text-align: center; font-weight: bold; font-size: 12pt; color: #2b3d22; margin: 0 0 2pt 0;">
-            ${school.country || 'الجمهورية الجزائرية الديمقراطية الشعبية'}
-          </p>
-          <p style="text-align: center; font-weight: bold; font-size: 10.5pt; color: #415437; margin: 0 0 8pt 0;">
-            ${school.ministry || 'وزارة التربية الوطنية'}
-          </p>
-
-          <!-- Institution Details Table -->
-          <table dir="rtl" style="width: 100%; border-collapse: collapse; margin-bottom: 8pt; border: none;">
-            <tr>
-              <td style="text-align: right; width: 55%; font-size: 9.5pt; vertical-align: top; border: none;">
-                <div>${directorate}</div>
-                <div>${formattedSchool}</div>
-                ${options.department ? `<div><strong>المصلحة / المخبر:</strong> ${options.department}</div>` : ''}
-              </td>
-              <td style="text-align: left; width: 45%; font-size: 9.5pt; vertical-align: top; border: none;" dir="rtl">
-                <div><strong>السنة الدراسية:</strong> ${academicYear}</div>
-                ${(!hasBottomRelease || options.showTopHeaderDate) ? `<div><strong>التاريخ:</strong> ${dateStr}</div>` : ''}
-                ${(options.reference && options.showReference !== false) ? `<div><strong>الرقم:</strong> ${options.reference}</div>` : ''}
-              </td>
-            </tr>
-          </table>
+          <!-- Official Republic & Ministry + Institution Details -->
+          ${buildMinistryHeaderHtml({
+            country: school.country,
+            ministry: school.ministry,
+            directorate,
+            schoolName: school.school || 'المؤسسة التربوية',
+            commune: school.commune || '',
+            departmentValue: options.department || '',
+            academicYear,
+            extraLeftLines: [
+              ...((!hasBottomRelease || options.showTopHeaderDate) ? [`<div><strong>التاريخ:</strong> ${dateStr}</div>`] : []),
+              ...((options.reference && options.showReference !== false) ? [`<div><strong>الرقم:</strong> ${options.reference}</div>`] : []),
+            ],
+          })}
 
           <hr style="border: none; border-top: 1.5pt solid #2b3d22; margin: 6pt 0 10pt 0;" />
 

@@ -11,10 +11,6 @@ export interface BackupCollectionMeta {
   description: string;
   coreModule?: boolean;
   annualResetTarget?: boolean;
-  apiEndpoint?: string;
-  supportsBulkPost?: boolean;
-  supportsBulkDelete?: boolean;
-  supportsPut?: boolean;
 }
 
 export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
@@ -26,10 +22,6 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'سجل الوسائل التعليمية والأجهزة والزجاجيات والكميات والمواقع',
     coreModule: true,
     annualResetTarget: false,
-    apiEndpoint: '/api/db/equipment',
-    supportsBulkPost: true,
-    supportsBulkDelete: false,
-    supportsPut: true,
   },
   {
     id: 'glassware_inventory',
@@ -39,10 +31,6 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'بطاقات الزجاجيات المخبرية والمقاسات والحالة والمواقع',
     coreModule: true,
     annualResetTarget: false,
-    apiEndpoint: '/api/db/glassware',
-    supportsBulkPost: true,
-    supportsBulkDelete: true,
-    supportsPut: true,
   },
   {
     id: 'chemicals',
@@ -52,10 +40,6 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'بطاقات المواد الكيميائية والتراكيز والصلاحية والأخطار',
     coreModule: true,
     annualResetTarget: false,
-    apiEndpoint: '/api/db/chemicals',
-    supportsBulkPost: true,
-    supportsBulkDelete: true,
-    supportsPut: true,
   },
   {
     id: 'teachers',
@@ -65,10 +49,6 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'قائمة أساتذة المادة والأقسام المسندة والرتب',
     coreModule: true,
     annualResetTarget: false,
-    apiEndpoint: '/api/db/teachers',
-    supportsBulkPost: true,
-    supportsBulkDelete: true,
-    supportsPut: true,
   },
   {
     id: 'maintenance',
@@ -78,10 +58,6 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'سجلات الأعطاب وعمليات صيانة الأجهزة والمعدات',
     coreModule: false,
     annualResetTarget: true,
-    apiEndpoint: '/api/db/maintenance',
-    supportsBulkPost: false,
-    supportsBulkDelete: false,
-    supportsPut: true,
   },
   {
     id: 'daily_reports',
@@ -109,10 +85,6 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'بطاقات متابعة الحصص المخبرية والتجارب المجدولة',
     coreModule: false,
     annualResetTarget: true,
-    apiEndpoint: '/api/db/lab-sessions',
-    supportsBulkPost: false,
-    supportsBulkDelete: false,
-    supportsPut: true,
   },
   {
     id: 'lab_usage_logs',
@@ -122,10 +94,6 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'دفتر الاستهلاك الوزاري للمواد والأدوات خلال الحصص',
     coreModule: false,
     annualResetTarget: true,
-    apiEndpoint: '/api/db/lab-usage-logs',
-    supportsBulkPost: false,
-    supportsBulkDelete: false,
-    supportsPut: false,
   },
   {
     id: 'activity_requests',
@@ -216,10 +184,6 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'قوائم العتاد المقترح للإسقاط من الجرد',
     coreModule: false,
     annualResetTarget: false,
-    apiEndpoint: '/api/db/equipment-scrapping',
-    supportsBulkPost: false,
-    supportsBulkDelete: false,
-    supportsPut: true,
   },
   {
     id: 'student_classes',
@@ -229,10 +193,6 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'الأقسام التربوية المسندة وتعداد التلاميذ',
     coreModule: false,
     annualResetTarget: true,
-    apiEndpoint: '/api/db/student-classes',
-    supportsBulkPost: false,
-    supportsBulkDelete: false,
-    supportsPut: true,
   },
   {
     id: 'student_groups',
@@ -251,10 +211,6 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'برمجة القاعات والتجارب الأسبوعية',
     coreModule: false,
     annualResetTarget: true,
-    apiEndpoint: '/api/db/lab-schedule',
-    supportsBulkPost: false,
-    supportsBulkDelete: false,
-    supportsPut: true,
   },
   {
     id: 'timetable',

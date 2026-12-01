@@ -1,8 +1,6 @@
 import express, { Request, Response, NextFunction } from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
-import admin from 'firebase-admin';
-import fs from 'fs';
 
 import { GoogleGenAI, Type } from '@google/genai';
 import { requireAuth, AuthRequest } from './src/middleware/auth.ts';
@@ -38,50 +36,7 @@ class MemoryStore implements RateLimitStore {
   }
 }
 
-/**
- * مخزن Redis للتحكم في عدد الطلبات لسيرفرات Scale-out.
- */
-import Redis from 'ioredis';
-
-class RedisStore implements RateLimitStore {
-  private redis: Redis;
-
-  constructor(redisClient: Redis) {
-    this.redis = redisClient;
-  }
-
-  async increment(key: string, windowMs: number) {
-    const now = Date.now();
-    const redisKey = `rate-limit:${key}`;
-    const windowSeconds = Math.ceil(windowMs / 1000);
-
-    const pipeline = this.redis.pipeline();
-    pipeline.incr(redisKey);
-    pipeline.pttl(redisKey);
-    const results = await pipeline.exec();
-
-    if (!results) {
-      return { count: 1, resetAt: now + windowMs };
-    }
-
-    const count = (results[0][1] as number) || 1;
-    let ttl = results[1][1] as number;
-
-    // Set TTL if it's a new key (-1 means no TTL, -2 means doesn't exist but incr created it without ttl)
-    if (ttl === -1 || count === 1) {
-      await this.redis.expire(redisKey, windowSeconds);
-      ttl = windowMs;
-    } else if (ttl < 0) {
-       ttl = windowMs; // Fallback
-    }
-
-    return { count, resetAt: now + ttl };
-  }
-}
-
-const activeRateLimitStore = process.env.REDIS_URL 
-  ? new RedisStore(new Redis(process.env.REDIS_URL)) 
-  : new MemoryStore();
+const activeRateLimitStore: RateLimitStore = new MemoryStore();
 
 function createRateLimiter(windowMs: number, maxRequests: number, store: RateLimitStore = activeRateLimitStore) {
   return async (req: Request, res: Response, next: NextFunction) => {
@@ -90,53 +45,35 @@ function createRateLimiter(windowMs: number, maxRequests: number, store: RateLim
       const result = await store.increment(key, windowMs);
 
       if (result.count > maxRequests) {
-        return res.status(429).json({ 
+        return res.status(429).json({
           error: 'طلبات كثيرة جداً. يرجى الانتظار قليلاً.',
           retryAfter: Math.ceil((result.resetAt - Date.now()) / 1000)
         });
       }
       next();
-    } catch (error) {
-      // في حال فشل Rate Limiter، نمرر الطلب لضمان استمرارية الخدمة
+    } catch {
       next();
     }
   };
 }
 
-const geminiLimiter   = createRateLimiter(60_000, 30);   // 30 طلب / دقيقة
-const adminLimiter    = createRateLimiter(60_000, 5);     // 5  طلبات / دقيقة
+const geminiLimiter = createRateLimiter(60_000, 30);
 
 const userGeminiLimiter = async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const key = req.user?.uid || req.ip || 'unknown';
     const result = await activeRateLimitStore.increment(`gemini:${key}`, 60_000);
     if (result.count > 30) {
-      return res.status(429).json({ 
+      return res.status(429).json({
         error: 'تم تجاوز الحد المسموح من طلبات الذكاء الاصطناعي (30 طلب/دقيقة). يرجى الانتظار دقيقة واحدة.',
         retryAfter: Math.ceil((result.resetAt - Date.now()) / 1000)
       });
     }
     next();
-  } catch (error) {
+  } catch {
     next();
   }
 };
-// ──────────────────────────────────────────────────────────────────────────
-
-// ─── حماية نقاط الإدارة: localhost فقط ────────────────────────────────────
-function requireLocalhost(req: Request, res: Response, next: NextFunction) {
-  const socketIp = req.socket.remoteAddress ?? '';
-  const isSocketLocal = socketIp === '127.0.0.1' || socketIp === '::1' || socketIp === '::ffff:127.0.0.1';
-  const ip = req.ip ?? '';
-  const isIpLocal = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
-
-  if (!isSocketLocal || !isIpLocal) {
-    return res.status(403).json({
-      error: 'هذا المسار متاح من الخادم المحلي فقط.'
-    });
-  }
-  next();
-}
 // ──────────────────────────────────────────────────────────────────────────
 
 async function startServer() {
@@ -200,7 +137,7 @@ async function startServer() {
 
       const safeConfig: Record<string, any> | undefined =
         config && typeof config === 'object' && !Array.isArray(config)
-          ? (['systemInstruction', 'temperature', 'topP', 'topK', 'maxOutputTokens', 'responseMimeType', 'responseSchema'] as const).reduce(
+          ? (['systemInstruction', 'maxOutputTokens', 'responseMimeType', 'responseSchema', 'thinkingConfig'] as const).reduce(
               (acc, key) => {
                 if (config[key] !== undefined) acc[key] = config[key];
                 return acc;
@@ -390,7 +327,6 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
             model: currentModel,
             contents: [{ role: 'user', parts }],
             config: {
-              temperature: 0.2,
               responseMimeType: 'application/json',
               responseSchema: {
                 type: Type.OBJECT,
@@ -572,158 +508,7 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
   });
 
 
-  // 3. /api/setup-admin — localhost فقط + Rate Limiting
-  app.post('/api/setup-admin', requireLocalhost, adminLimiter, async (req, res) => {
-    try {
-      const { email, serviceAccountJson, idToken } = req.body;
-      if (!email || !serviceAccountJson || !idToken) {
-        return res.status(400).json({ error: 'Missing email, serviceAccountJson, or idToken' });
-      }
-
-      let parsedConfig;
-      if (typeof serviceAccountJson === 'string') {
-        parsedConfig = JSON.parse(serviceAccountJson);
-      } else {
-        parsedConfig = serviceAccountJson;
-      }
-
-      const appName = `adminApp-${Date.now()}`;
-      const adminApp = admin.initializeApp({
-        credential: admin.credential.cert(parsedConfig)
-      }, appName);
-
-      // Verify token and admin claim
-      let decodedToken;
-      try {
-        decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      } catch (err) {
-        await adminApp.delete();
-        return res.status(401).json({ error: 'Invalid ID token' });
-      }
-
-      if (!decodedToken.admin) {
-        await adminApp.delete();
-        return res.status(403).json({ error: 'Caller is not an admin' });
-      }
-
-      // Perform operation
-      const user = await adminApp.auth().getUserByEmail(email);
-      await adminApp.auth().setCustomUserClaims(user.uid, { admin: true });
-      
-      // Audit log
-      const appletConfigPath = path.join(process.cwd(), 'firebase-applet-config.json');
-      let dbId: string | undefined;
-      if (fs.existsSync(appletConfigPath)) {
-        const config = JSON.parse(fs.readFileSync(appletConfigPath, 'utf8'));
-        dbId = config.firestoreDatabaseId;
-      }
-      const { getFirestore } = await import('firebase-admin/firestore');
-      const db = getFirestore(adminApp, dbId);
-      await db.collection('audit_logs').add({
-        action: 'setup-admin',
-        callerUid: decodedToken.uid,
-        callerEmail: decodedToken.email,
-        targetEmail: email,
-        timestamp: admin.firestore.FieldValue.serverTimestamp()
-      });
-
-      await adminApp.delete();
-
-      res.status(200).json({ success: true, message: `Successfully assigned admin claim to ${email}` });
-    } catch (error: any) {
-      if (process.env.NODE_ENV !== 'production') console.error('setup-admin error:', error);
-      res.status(500).json({ error: error.message || 'Failed to assign admin claim' });
-    }
-  });
-
-  // 4. /api/migrate-schools — localhost فقط + Rate Limiting
-  app.post('/api/migrate-schools', requireLocalhost, adminLimiter, async (req, res) => {
-    try {
-      const { serviceAccountJson, idToken } = req.body;
-      if (!serviceAccountJson || !idToken) {
-        return res.status(400).json({ error: 'Missing serviceAccountJson or idToken' });
-      }
-
-      let parsedConfig;
-      if (typeof serviceAccountJson === 'string') {
-        parsedConfig = JSON.parse(serviceAccountJson);
-      } else {
-        parsedConfig = serviceAccountJson;
-      }
-
-      const appName = `migrateApp-${Date.now()}`;
-      const adminApp = admin.initializeApp({
-        credential: admin.credential.cert(parsedConfig)
-      }, appName);
-
-      // Verify token and admin claim
-      let decodedToken;
-      try {
-        decodedToken = await adminApp.auth().verifyIdToken(idToken);
-      } catch (err) {
-        await adminApp.delete();
-        return res.status(401).json({ error: 'Invalid ID token' });
-      }
-
-      if (!decodedToken.admin) {
-        await adminApp.delete();
-        return res.status(403).json({ error: 'Caller is not an admin' });
-      }
-
-      const appletConfigPath = path.join(process.cwd(), 'firebase-applet-config.json');
-      let dbId: string | undefined;
-      if (fs.existsSync(appletConfigPath)) {
-        const config = JSON.parse(fs.readFileSync(appletConfigPath, 'utf8'));
-        dbId = config.firestoreDatabaseId;
-      }
-
-      const { getFirestore } = await import('firebase-admin/firestore');
-      const db = getFirestore(adminApp, dbId);
-
-      // Audit log
-      await db.collection('audit_logs').add({
-        action: 'migrate-schools',
-        callerUid: decodedToken.uid,
-        callerEmail: decodedToken.email,
-        timestamp: admin.firestore.FieldValue.serverTimestamp()
-      });
-
-      const { SCHOOL_DB } = await import('./src/data/schools');
-
-      const directoratesList: any[] = [];
-      const batchList: any[] = [];
-      let currentBatch = db.batch();
-      let operationCount = 0;
-
-      for (const [dirId, dirData] of Object.entries(SCHOOL_DB)) {
-        const anyDir = dirData as any;
-        directoratesList.push({ id: dirId, name: anyDir.name });
-
-        const docRef = db.collection('schools').doc(dirId);
-        currentBatch.set(docRef, anyDir);
-        operationCount++;
-
-        if (operationCount >= 400) {
-          batchList.push(currentBatch.commit());
-          currentBatch = db.batch();
-          operationCount = 0;
-        }
-      }
-
-      const metaRef = db.collection('school_metadata').doc('directorates');
-      currentBatch.set(metaRef, { list: directoratesList });
-      batchList.push(currentBatch.commit());
-
-      await Promise.all(batchList);
-      await adminApp.delete();
-      res.status(200).json({ success: true, message: 'Successfully migrated schools database.' });
-    } catch (error: any) {
-      if (process.env.NODE_ENV !== 'production') console.error('migrate-schools error:', error);
-      res.status(500).json({ error: error.message || 'Failed to migrate schools db' });
-    }
-  });
-
-  // 5. School Directory Endpoints (Lightweight subset delivery)
+  // 3. School Directory Endpoints (Lightweight subset delivery)
   app.get('/api/schools/wilayas', async (_req, res) => {
     try {
       const { SCHOOL_DB } = await import('./src/data/schools');
@@ -812,11 +597,7 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
     }
   });
 
-  // Mount dbRoutes (Drizzle / PostgreSQL)
-  const dbRoutesModule = await import('./src/routes/dbRoutes.ts');
-  app.use('/api/db', dbRoutesModule.default);
-
-  // 6. Vite dev middleware أو static في الإنتاج
+  // 4. Vite dev middleware أو static في الإنتاج
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },

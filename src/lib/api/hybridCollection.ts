@@ -1,4 +1,3 @@
-import { fetchWithAuth } from './client';
 import { queryClient } from '../queryClient';
 import { db, auth, getUserCollection } from '../../firebase';
 import { writeBatch, doc, getDocs, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
@@ -40,13 +39,12 @@ export function createHybridId(): string {
 
 export interface HybridCollectionConfig<T extends { id: string }> {
   collectionKey: string;
-  endpoint: string;
+  endpoint?: string;
   buildDefaultPayload?: (data: Partial<T>) => Partial<T>;
 }
 
 export function createHybridCollectionClient<T extends { id: string }>({
   collectionKey,
-  endpoint,
   buildDefaultPayload,
 }: HybridCollectionConfig<T>) {
   function getAllCacheKeys(): string[] {
@@ -106,28 +104,28 @@ export function createHybridCollectionClient<T extends { id: string }>({
   }
 
   async function list(): Promise<T[]> {
-    try {
-      const result = await fetchWithAuth(endpoint);
-      if (Array.isArray(result) && result.length > 0) {
-        syncQueryCache(result);
-        return result;
-      }
-    } catch (err) {
-      console.warn(`API ${endpoint} unavailable, checking Firestore & cache:`, err);
+    if (!auth.currentUser) {
+      return getOfflineCache();
     }
 
     try {
+      let anyResponded = false;
       for (const schoolId of getTargetSchoolIds()) {
         const colRef = getUserCollection(schoolId, collectionKey);
         const snap = await getDocs(colRef);
+        anyResponded = true;
         if (!snap.empty) {
           const items = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as T[];
           syncQueryCache(items);
           return items;
         }
       }
+      if (anyResponded) {
+        syncQueryCache([]);
+        return [];
+      }
     } catch (fsErr) {
-      console.warn(`Firestore fallback error in ${collectionKey}.list:`, fsErr);
+      console.warn(`Firestore error in ${collectionKey}.list:`, fsErr);
     }
 
     return getOfflineCache();
@@ -135,45 +133,27 @@ export function createHybridCollectionClient<T extends { id: string }>({
 
   async function create(data: Partial<T>): Promise<T> {
     const defaults = buildDefaultPayload ? buildDefaultPayload(data) : {};
-    const payload = {
+    const created = {
       ...defaults,
       ...data,
       id: data.id || createHybridId(),
     } as T;
 
-    let created = payload;
-    let apiSucceeded = false;
-    try {
-      const result = await fetchWithAuth(endpoint, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      if (result?.id) created = { ...payload, ...result };
-      apiSucceeded = true;
-    } catch (apiErr) {
-      console.warn(`API POST ${endpoint} unavailable, falling back to Firestore & cache:`, apiErr);
-    }
-
-    try {
-      const schoolId = getActiveSchoolId();
-      if (schoolId) {
-        const docRef = doc(getUserCollection(schoolId, collectionKey), created.id);
-        const fsPromise = setDoc(
-          docRef,
-          { ...stripUndefined(created), createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
-          { merge: true }
-        ).catch((fsErr) => {
-          console.warn(`Firestore mirror error in ${collectionKey}.create:`, fsErr);
+    const schoolId = getActiveSchoolId();
+    if (schoolId && auth.currentUser) {
+      const docRef = doc(getUserCollection(schoolId, collectionKey), created.id);
+      const writePromise = setDoc(
+        docRef,
+        { ...stripUndefined(created), createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        await writePromise;
+      } else {
+        void writePromise.catch((fsErr) => {
+          console.warn(`Offline Firestore queue error in ${collectionKey}.create:`, fsErr);
         });
-        if (!apiSucceeded) {
-          await Promise.race([
-            fsPromise,
-            new Promise((resolve) => setTimeout(resolve, 1500)),
-          ]);
-        }
       }
-    } catch (fsErr) {
-      console.warn(`Firestore mirror error in ${collectionKey}.create:`, fsErr);
     }
 
     const existing = getExistingCachedItems();
@@ -183,40 +163,19 @@ export function createHybridCollectionClient<T extends { id: string }>({
 
   async function update(id: string, data: Partial<T>): Promise<T> {
     const cleaned = stripUndefined(data);
-    let updatedItem = { id, ...cleaned } as T;
-    let apiSucceeded = false;
+    const updatedItem = { id, ...cleaned } as T;
 
-    try {
-      const result = await fetchWithAuth(`${endpoint}/${id}`, {
-        method: 'PUT',
-        body: JSON.stringify(cleaned),
+    const targets = getTargetSchoolIds();
+    if (targets.length > 0 && auth.currentUser) {
+      const writePromises = targets.map((schoolId) => {
+        const docRef = doc(getUserCollection(schoolId, collectionKey), id);
+        return setDoc(docRef, { ...cleaned, updatedAt: serverTimestamp() }, { merge: true });
       });
-      if (result?.id) updatedItem = { ...cleaned, ...result, id } as T;
-      apiSucceeded = true;
-    } catch (apiErr) {
-      console.warn(`API PUT ${endpoint}/${id} unavailable, falling back to Firestore & cache:`, apiErr);
-    }
-
-    try {
-      const targets = getTargetSchoolIds();
-      if (targets.length > 0) {
-        const fsPromise = Promise.allSettled(
-          targets.map((schoolId) => {
-            const docRef = doc(getUserCollection(schoolId, collectionKey), id);
-            return setDoc(docRef, { ...cleaned, updatedAt: serverTimestamp() }, { merge: true });
-          })
-        ).catch((fsErr) => {
-          console.warn(`Firestore mirror error in ${collectionKey}.update:`, fsErr);
-        });
-        if (!apiSucceeded) {
-          await Promise.race([
-            fsPromise,
-            new Promise((resolve) => setTimeout(resolve, 1500)),
-          ]);
-        }
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        await Promise.all(writePromises);
+      } else {
+        void Promise.allSettled(writePromises);
       }
-    } catch (fsErr) {
-      console.warn(`Firestore mirror error in ${collectionKey}.update:`, fsErr);
     }
 
     const existing = getExistingCachedItems();
@@ -226,39 +185,20 @@ export function createHybridCollectionClient<T extends { id: string }>({
   }
 
   async function remove(id: string): Promise<void> {
-    let apiSucceeded = false;
-    let fsSucceeded = false;
-
-    try {
-      await fetchWithAuth(`${endpoint}/${id}`, { method: 'DELETE' });
-      apiSucceeded = true;
-    } catch (apiErr) {
-      console.warn(`API DELETE ${endpoint}/${id} unavailable, falling back to Firestore:`, apiErr);
-    }
-
-    try {
-      const targets = getTargetSchoolIds();
-      if (targets.length > 0) {
-        const promises = targets.map((schoolId) =>
-          deleteDoc(doc(getUserCollection(schoolId, collectionKey), id))
-        );
-        if (typeof navigator === 'undefined' || navigator.onLine) {
-          await Promise.all(promises);
-        } else {
-          void Promise.allSettled(promises);
-        }
-        fsSucceeded = true;
+    const targets = getTargetSchoolIds();
+    if (targets.length > 0 && auth.currentUser) {
+      const promises = targets.map((schoolId) =>
+        deleteDoc(doc(getUserCollection(schoolId, collectionKey), id))
+      );
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        await Promise.all(promises);
+      } else {
+        void Promise.allSettled(promises);
       }
-    } catch (fsErr) {
-      console.warn(`Firestore delete error in ${collectionKey}.remove:`, fsErr);
     }
 
     const existing = getExistingCachedItems();
     syncQueryCache(existing.filter((item) => item.id !== id));
-
-    if ((typeof navigator === 'undefined' || navigator.onLine) && !apiSucceeded && !fsSucceeded) {
-      throw new Error(`Failed to delete item from ${collectionKey}`);
-    }
   }
 
   async function createBulk(items: Partial<T>[]): Promise<T[]> {
@@ -268,36 +208,24 @@ export function createHybridCollectionClient<T extends { id: string }>({
       id: item.id || createHybridId(),
     })) as T[];
 
-    try {
-      const CHUNK = 200;
-      for (let i = 0; i < formatted.length; i += CHUNK) {
-        await fetchWithAuth(`${endpoint}/bulk`, {
-          method: 'POST',
-          body: JSON.stringify(formatted.slice(i, i + CHUNK)),
+    const schoolId = getActiveSchoolId();
+    if (schoolId && auth.currentUser) {
+      for (let i = 0; i < formatted.length; i += 400) {
+        const batch = writeBatch(db);
+        formatted.slice(i, i + 400).forEach((item) => {
+          const docRef = doc(getUserCollection(schoolId, collectionKey), item.id);
+          batch.set(
+            docRef,
+            { ...stripUndefined(item), createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+            { merge: true }
+          );
         });
-      }
-    } catch (apiErr) {
-      console.warn(`API POST ${endpoint}/bulk unavailable, using Firestore fallback:`, apiErr);
-    }
-
-    try {
-      const schoolId = getActiveSchoolId();
-      if (schoolId) {
-        for (let i = 0; i < formatted.length; i += 400) {
-          const batch = writeBatch(db);
-          formatted.slice(i, i + 400).forEach((item) => {
-            const docRef = doc(getUserCollection(schoolId, collectionKey), item.id);
-            batch.set(
-              docRef,
-              { ...stripUndefined(item), createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
-              { merge: true }
-            );
-          });
+        if (typeof navigator === 'undefined' || navigator.onLine) {
           await batch.commit();
+        } else {
+          void batch.commit().catch((e) => console.warn(`Offline bulk queue error in ${collectionKey}:`, e));
         }
       }
-    } catch (fsErr) {
-      console.warn(`Firestore bulk write error in ${collectionKey}.createBulk:`, fsErr);
     }
 
     const existing = getExistingCachedItems();
@@ -312,62 +240,28 @@ export function createHybridCollectionClient<T extends { id: string }>({
     const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
     if (uniqueIds.length === 0) return;
 
-    let apiSucceeded = false;
-    let fsSucceeded = false;
-
-    try {
-      const CHUNK = 200;
-      for (let i = 0; i < uniqueIds.length; i += CHUNK) {
-        await fetchWithAuth(`${endpoint}/bulk-delete`, {
-          method: 'POST',
-          body: JSON.stringify({ ids: uniqueIds.slice(i, i + CHUNK) }),
-        });
-      }
-      apiSucceeded = true;
-    } catch (bulkErr) {
-      console.warn(`API POST ${endpoint}/bulk-delete unavailable, falling back:`, bulkErr);
-      const CHUNK_API = 20;
-      let allOk = true;
-      for (let i = 0; i < uniqueIds.length; i += CHUNK_API) {
-        const res = await Promise.allSettled(
-          uniqueIds.slice(i, i + CHUNK_API).map((id) => fetchWithAuth(`${endpoint}/${id}`, { method: 'DELETE' }))
-        );
-        if (res.some((r) => r.status === 'rejected')) allOk = false;
-      }
-      apiSucceeded = allOk;
-    }
-
-    try {
-      const targets = getTargetSchoolIds();
-      if (targets.length > 0) {
-        const promises: Promise<void>[] = [];
-        for (const schoolId of targets) {
-          for (let i = 0; i < uniqueIds.length; i += 400) {
-            const batch = writeBatch(db);
-            uniqueIds.slice(i, i + 400).forEach((id) => {
-              batch.delete(doc(getUserCollection(schoolId, collectionKey), id));
-            });
-            promises.push(batch.commit());
-          }
+    const targets = getTargetSchoolIds();
+    if (targets.length > 0 && auth.currentUser) {
+      const promises: Promise<void>[] = [];
+      for (const schoolId of targets) {
+        for (let i = 0; i < uniqueIds.length; i += 400) {
+          const batch = writeBatch(db);
+          uniqueIds.slice(i, i + 400).forEach((id) => {
+            batch.delete(doc(getUserCollection(schoolId, collectionKey), id));
+          });
+          promises.push(batch.commit());
         }
-        if (typeof navigator === 'undefined' || navigator.onLine) {
-          await Promise.all(promises);
-        } else {
-          void Promise.allSettled(promises);
-        }
-        fsSucceeded = true;
       }
-    } catch (fsErr) {
-      console.warn(`Firestore bulk delete error in ${collectionKey}.removeBulk:`, fsErr);
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        await Promise.all(promises);
+      } else {
+        void Promise.allSettled(promises);
+      }
     }
 
     const idSet = new Set(uniqueIds);
     const existing = getExistingCachedItems();
     syncQueryCache(existing.filter((item) => !idSet.has(item.id)));
-
-    if ((typeof navigator === 'undefined' || navigator.onLine) && !apiSucceeded && !fsSucceeded) {
-      throw new Error(`Failed to bulk delete items from ${collectionKey}`);
-    }
   }
 
   return {

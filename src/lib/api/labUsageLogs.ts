@@ -29,7 +29,6 @@ export interface LabUsageLog {
 
 const client = createHybridCollectionClient<LabUsageLog>({
   collectionKey: 'lab_usage_logs',
-  endpoint: '/api/db/lab-usage-logs',
   buildDefaultPayload: (data) => ({
     date: data.date || new Date().toISOString().split('T')[0],
     teacherName: data.teacherName || '',

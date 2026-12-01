@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { fetchWithAuth } from '../lib/api/client';
 import { queryClient } from '../lib/queryClient';
 import { auth, getUserCollection } from '../firebase';
 import { getDocs } from 'firebase/firestore';
@@ -21,8 +20,8 @@ export function clearOfflineCache(userId?: string) {
         }
       }
     }
-    keysToRemove.forEach(k => localStorage.removeItem(k));
-  } catch (e) {
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {
     // Ignore storage errors
   }
 }
@@ -54,8 +53,13 @@ function getActiveSchoolId(): string | null {
 
 const EMPTY_ARRAY: any[] = [];
 
-export function useSqlCollection<T>(key: string, endpoint: string) {
-  const [isOffline, setIsOffline] = useState<boolean>(!navigator.onLine);
+/**
+ * Firestore-only collection hook (retaining signature compatibility while removing legacy SQL/REST calls).
+ */
+export function useSqlCollection<T>(key: string, _endpoint?: string) {
+  const [isOffline, setIsOffline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
 
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
@@ -72,55 +76,35 @@ export function useSqlCollection<T>(key: string, endpoint: string) {
     queryKey: [key, auth.currentUser?.uid],
     queryFn: async () => {
       const cacheKey = getCacheKey(key);
-      let sqlResponded = false;
-      try {
-        const result = await fetchWithAuth(endpoint);
-        if (Array.isArray(result)) {
-          sqlResponded = true;
-          if (result.length > 0) {
-            if (cacheKey) {
-              try {
-                localStorage.setItem(cacheKey, JSON.stringify(result));
-              } catch (e) {
-                // LocalStorage quota or unavailable, ignore
-              }
-            }
-            return result;
-          }
-        }
-      } catch (err) {
-        // Ignore API failure and check Firestore / cache
-      }
-
-      // Check Firestore (when SQL failed OR returned an empty array)
       let firestoreResponded = false;
+
       try {
         if (auth.currentUser) {
           const activeSchoolId = getActiveSchoolId() || auth.currentUser.uid;
           const colRef = getUserCollection(activeSchoolId, key);
           const snap = await getDocs(colRef);
           firestoreResponded = true;
+
           if (!snap.empty) {
-            const firestoreItems = snap.docs.map(d => ({ id: d.id, ...d.data() })) as T[];
+            const firestoreItems = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as T[];
             if (cacheKey) {
               try {
                 localStorage.setItem(cacheKey, JSON.stringify(firestoreItems));
-              } catch (e) {
+              } catch {
                 // Ignore quota
               }
             }
             return firestoreItems;
           }
 
-          // Also check UID-scoped collection if activeSchoolId differs from auth.currentUser.uid
           if (activeSchoolId !== auth.currentUser.uid) {
             const uidSnap = await getDocs(getUserCollection(auth.currentUser.uid, key));
             if (!uidSnap.empty) {
-              const uidItems = uidSnap.docs.map(d => ({ id: d.id, ...d.data() })) as T[];
+              const uidItems = uidSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as T[];
               if (cacheKey) {
                 try {
                   localStorage.setItem(cacheKey, JSON.stringify(uidItems));
-                } catch (e) {
+                } catch {
                   // Ignore quota
                 }
               }
@@ -129,23 +113,20 @@ export function useSqlCollection<T>(key: string, endpoint: string) {
           }
         }
       } catch (fsErr) {
-        // Ignore Firestore error and fall through to localStorage
+        console.warn(`Firestore query error in useSqlCollection(${key}):`, fsErr);
       }
 
-      // If an authoritative source (Firestore or SQL) confirmed 0 items exist,
-      // sync offline cache to empty instead of resurrecting deleted items.
-      if (firestoreResponded || sqlResponded) {
+      if (firestoreResponded) {
         if (cacheKey) {
           try {
             localStorage.setItem(cacheKey, JSON.stringify([]));
-          } catch (e) {
+          } catch {
             // Ignore quota
           }
         }
         return [];
       }
 
-      // Attempt offline cache retrieval only when both API and Firestore could not respond
       if (cacheKey) {
         const cached = localStorage.getItem(cacheKey);
         if (cached) {
@@ -154,15 +135,15 @@ export function useSqlCollection<T>(key: string, endpoint: string) {
             if (Array.isArray(parsed) && parsed.length > 0) {
               return parsed;
             }
-          } catch (parseErr) {
+          } catch {
             // Ignore parse error
           }
         }
       }
+
       return [];
     },
     placeholderData: () => {
-      // Do not show stale data before confirming active authenticated account
       const cacheKey = getCacheKey(key);
       if (!cacheKey) return undefined;
       try {
@@ -172,26 +153,24 @@ export function useSqlCollection<T>(key: string, endpoint: string) {
         return undefined;
       }
     },
-    // Keep cached data for 5 minutes
     staleTime: 1000 * 60 * 5,
-    retry: (failureCount, error) => {
-      if (!navigator.onLine) return false;
-      const msg = error instanceof Error ? error.message : '';
-      if (msg.includes('404') || msg.includes('401') || msg.includes('User not authenticated')) return false;
+    retry: (failureCount, err) => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('permission') || msg.includes('User not authenticated')) return false;
       return failureCount < 2;
-    }
+    },
   });
 
   const finalData = data;
-
   const invalidate = () => queryClient.invalidateQueries({ queryKey: [key] });
 
-  return { 
-    data: (finalData ?? EMPTY_ARRAY) as T[], 
-    loading: isLoading && !finalData, 
-    error, 
-    refetch, 
+  return {
+    data: (finalData ?? EMPTY_ARRAY) as T[],
+    loading: isLoading && !finalData,
+    error,
+    refetch,
     invalidate,
-    isOffline 
+    isOffline,
   };
 }

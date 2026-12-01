@@ -167,14 +167,18 @@ export async function saveFileChunksToFirestore(fileId: string, file: File): Pro
     const totalChunks = Math.ceil(dataUrl.length / CHUNK_SIZE);
 
     const parentRef = doc(collection(db, 'stored_blobs'), fileId);
+    const ownerUid = auth.currentUser?.uid || null;
     const activeSchoolId = typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_school_id') : null;
+    const effectiveSchoolId =
+      activeSchoolId && activeSchoolId !== 'school_001' ? activeSchoolId : ownerUid;
+
     await setDoc(parentRef, {
       name: file.name,
       type: file.type || 'application/pdf',
       size: file.size,
       totalChunks,
-      ownerId: auth.currentUser?.uid || null,
-      schoolId: activeSchoolId && activeSchoolId !== 'school_001' ? activeSchoolId : (auth.currentUser?.uid || null),
+      ownerId: ownerUid,
+      schoolId: effectiveSchoolId,
       createdAt: serverTimestamp()
     });
 
@@ -183,7 +187,9 @@ export async function saveFileChunksToFirestore(fileId: string, file: File): Pro
       const chunkRef = doc(collection(db, `stored_blobs/${fileId}/chunks`), `c_${i}`);
       await setDoc(chunkRef, {
         index: i,
-        data: chunkData
+        data: chunkData,
+        ownerId: ownerUid,
+        schoolId: effectiveSchoolId
       });
     }
 

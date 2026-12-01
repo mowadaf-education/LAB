@@ -3,6 +3,7 @@ import { formatSchoolWithCommune, getCurrentAcademicYear, resolveActiveLabRank, 
 import { sanitizeCustomCss } from '../utils/printCssUtils';
 import logo from '/ministry-logo.png';
 import DOMPurify from 'dompurify';
+import { buildMinistryHeaderHtml, BASE_RTL_PRINT_CSS } from './printCore';
 
 export function sanitizeHtml(rawHtml: string): string {
   if (!rawHtml) return '';
@@ -1755,22 +1756,16 @@ export class PrintService {
       <body lang="AR-DZ" dir="rtl">
         <div class="Section1">
           ${!hasBuiltInHeader ? `
-          <p class="republic-title">${inst.country || 'الجمهورية الجزائرية الديمقراطية الشعبية'}</p>
-          <p class="ministry-title">${inst.ministry || 'وزارة التربية الوطنية'}</p>
-
-          <table class="header-table" dir="rtl">
-            <tr>
-              <td style="text-align: right; width: 50%;">
-                <div>${directorate}</div>
-                <div>${formattedSchool}</div>
-                <div><strong>المصلحة / المخبر:</strong> ${labName}</div>
-              </td>
-              <td style="text-align: left; width: 50%;" dir="rtl">
-                <div><strong>السنة الدراسية:</strong> ${academicYear}</div>
-                <div><strong>تاريخ الإصدار:</strong> ${dateStr}</div>
-              </td>
-            </tr>
-          </table>
+          ${buildMinistryHeaderHtml({
+            country: inst.country,
+            ministry: inst.ministry,
+            directorate,
+            schoolName: inst.school,
+            commune: inst.commune,
+            departmentValue: labName,
+            academicYear,
+            extraLeftLines: [`<div><strong>تاريخ الإصدار:</strong> ${dateStr}</div>`],
+          })}
 
           <table class="banner-table" dir="rtl">
             <tr>

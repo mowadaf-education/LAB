@@ -1525,9 +1525,9 @@ export default function SettingsPage() {
               <div className="relative mb-4">
                 <div className="w-32 h-32 rounded-full overflow-hidden ring-4 ring-white shadow-lg relative">
                   <img 
-                    className={cn("w-full h-full object-cover antialiased", isUploading && "opacity-50")} 
+                    className={cn("w-full h-full object-cover antialiased bg-primary/10", isUploading && "opacity-50")} 
                     alt="Profile headshot of lab technician" 
-                    src={userPhotoUrl || (auth.currentUser?.photoURL || "https://lh3.googleusercontent.com/aida-public/AB6AXuB_8_hmo1Qe7WCzKBvJ5CtDQ_pkrInSdwMobEaVisCKQWlr21wbCMzr35-Ya7iavFxKwYViL93OwUcxmq0dtrP1y7mXj42TcimaO9egBxmYkiqYAYG3tL6IOFjUmlyJi230Ox75wLXmG65fCOwX-Up1ZmfY_WYNzHdNm0FdV_Fsn_AXIkpS7CCinUWyvQsMWdRkFo7zlIofDSRKAZVeME1gPXgAEggyqnjPgnkM8KvZbSxY53LmEgbI4LVFgk8vfsps8RPz7-ZmVpc").replace(/=s\d+(-c)?/g, '=s400-c')}
+                    src={(userPhotoUrl || auth.currentUser?.photoURL || "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'><rect width='128' height='128' fill='%232b3d22'/><circle cx='64' cy='48' r='22' fill='%23d3e9c3'/><path d='M24 114c0-22 18-36 40-36s40 14 40 36' fill='%23d3e9c3'/></svg>").replace(/=s\d+(-c)?/g, '=s400-c')} 
                     style={{ imageRendering: 'auto' }}
                     referrerPolicy="no-referrer"
                   />

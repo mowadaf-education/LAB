@@ -27,7 +27,6 @@ export interface LabSession {
 
 const classClient = createHybridCollectionClient<StudentClass>({
   collectionKey: 'student_classes',
-  endpoint: '/api/db/student-classes',
   buildDefaultPayload: (data) => ({
     name: data.name || 'قسم',
     level: data.level || '1',
@@ -37,7 +36,6 @@ const classClient = createHybridCollectionClient<StudentClass>({
 
 const sessionClient = createHybridCollectionClient<LabSession>({
   collectionKey: 'lab_sessions',
-  endpoint: '/api/db/lab-sessions',
   buildDefaultPayload: (data) => ({
     className: data.className || 'قسم',
     groupName: data.groupName || 'الفوج 1',

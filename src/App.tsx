@@ -121,9 +121,7 @@ function AppRoutes({
   connectionError,
   setConnectionError,
 }: AppRoutesProps) {
-  const { currentRole, teacherProfile } = useUserRole();
-  const isTeacherSession = currentRole === 'teacher' && Boolean(teacherProfile);
-  const isAuthenticated = Boolean(user) || isTeacherSession;
+  const isAuthenticated = Boolean(user);
 
   return (
     <Router>

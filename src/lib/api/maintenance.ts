@@ -18,7 +18,6 @@ export interface MaintenanceLog {
 
 const client = createHybridCollectionClient<MaintenanceLog>({
   collectionKey: 'maintenance',
-  endpoint: '/api/db/maintenance',
   buildDefaultPayload: (data) => ({
     equipmentName: data.equipmentName || 'غير معروف',
     issue: data.issue || '',
