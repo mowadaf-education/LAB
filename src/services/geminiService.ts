@@ -73,6 +73,15 @@ function getRuntimeHostname(): string {
   return typeof window !== 'undefined' && window.location ? window.location.hostname : '';
 }
 
+function parseGeminiJsonPayload(rawText: string): any {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  return JSON.parse(cleaned);
+}
+
 async function callFirebaseGenerateContentFallback(reqBody: {
   model?: string;
   contents: any;
@@ -84,6 +93,21 @@ async function callFirebaseGenerateContentFallback(reqBody: {
   const callable = firebaseHttpsCallable<any, { text?: string }>(firebaseFunctions, 'generateContent');
   const result = await callable(reqBody);
   return { text: String(result?.data?.text || '') };
+}
+
+function mapFirebaseFallbackError(err: unknown, isStaticHost: boolean): Error {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as any).code || '') : '';
+  if (msg === 'UNAUTHENTICATED_FOR_CLOUD_FUNCTIONS' || code.includes('unauthenticated')) {
+    return new Error(formatGeminiHttpError(401, '', isStaticHost));
+  }
+  if (code.includes('resource-exhausted')) {
+    return new Error(formatGeminiHttpError(429, '', isStaticHost));
+  }
+  if (code.includes('permission-denied')) {
+    return new Error(formatGeminiHttpError(403, '', isStaticHost));
+  }
+  return new Error(formatGeminiHttpError(405, '', isStaticHost));
 }
 
 export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
@@ -159,8 +183,8 @@ export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
     if (fbRes.text) {
       return { data: { text: fbRes.text } };
     }
-  } catch {
-    // Fall through to clear static-host diagnostic message
+  } catch (fbErr) {
+    throw mapFirebaseFallbackError(fbErr, isStaticHost);
   }
   throw new Error(formatGeminiHttpError(405, '', isStaticHost));
 }
@@ -1226,7 +1250,7 @@ export async function identifyGlasswareWithAI(params: {
     console.warn('Could not retrieve Firebase token for glassware AI:', tErr);
   }
 
-  const tryFirebaseFallback = async (): Promise<any | null> => {
+  const tryFirebaseFallback = async (): Promise<{ result: any | null; error: unknown | null }> => {
     try {
       const callablePayload = buildGlasswareIdentificationCallablePayload({
         query: sanitizedQuery,
@@ -1236,12 +1260,12 @@ export async function identifyGlasswareWithAI(params: {
       });
       const fbRes = await callFirebaseGenerateContentFallback(callablePayload);
       if (fbRes.text) {
-        return JSON.parse(fbRes.text.trim());
+        return { result: parseGeminiJsonPayload(fbRes.text), error: null };
       }
-    } catch {
-      return null;
+      return { result: null, error: null };
+    } catch (fbErr) {
+      return { result: null, error: fbErr };
     }
-    return null;
   };
 
   if (tryExpress) {
@@ -1272,9 +1296,12 @@ export async function identifyGlasswareWithAI(params: {
     }
 
     if (res.status === 405 || res.status === 404 || !isJsonResponse) {
-      const fallbackResult = await tryFirebaseFallback();
-      if (fallbackResult && fallbackResult.nameAr) {
-        return fallbackResult;
+      const fallback = await tryFirebaseFallback();
+      if (fallback.result && fallback.result.nameAr) {
+        return fallback.result;
+      }
+      if (fallback.error) {
+        throw mapFirebaseFallbackError(fallback.error, isStaticHost);
       }
       throw new Error(formatGeminiHttpError(res.status, payload?.error, isStaticHost));
     }
@@ -1283,9 +1310,12 @@ export async function identifyGlasswareWithAI(params: {
   }
 
   // Static host (e.g. github.io): try Firebase Cloud Functions first
-  const fallbackResult = await tryFirebaseFallback();
-  if (fallbackResult && fallbackResult.nameAr) {
-    return fallbackResult;
+  const fallback = await tryFirebaseFallback();
+  if (fallback.result && fallback.result.nameAr) {
+    return fallback.result;
+  }
+  if (fallback.error) {
+    throw mapFirebaseFallbackError(fallback.error, true);
   }
 
   throw new Error(formatGeminiHttpError(405, '', true));
