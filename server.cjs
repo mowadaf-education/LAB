@@ -132257,7 +132257,7 @@ var init_schools = __esm({
 var import_express = __toESM(require("express"), 1);
 var import_vite = require("vite");
 var import_path2 = __toESM(require("path"), 1);
-var import_genai = require("@google/genai");
+var import_genai2 = require("@google/genai");
 
 // src/lib/firebase-admin.ts
 var import_app = require("firebase-admin/app");
@@ -132413,6 +132413,468 @@ function isCorsOriginAllowed(origin, configuredOrigins = []) {
   }
 }
 
+// src/lib/aiKeyCrypto.ts
+var import_node_crypto = __toESM(require("node:crypto"), 1);
+var VAULT_KEY_DOMAIN = "education-dz-lab:ai-vault:v1:";
+var CURRENT_KEY_VERSION = 1;
+function validateGeminiApiKeyFormat(rawKey) {
+  const cleaned = typeof rawKey === "string" ? rawKey.trim() : "";
+  if (!cleaned) {
+    return {
+      valid: false,
+      cleaned: "",
+      error: "\u064A\u0631\u062C\u0649 \u0625\u062F\u062E\u0627\u0644 \u0645\u0641\u062A\u0627\u062D Gemini API \u0623\u0648\u0644\u0627\u064B."
+    };
+  }
+  if (/\s/.test(cleaned)) {
+    return {
+      valid: false,
+      cleaned,
+      error: "\u0635\u064A\u063A\u0629 \u0645\u0641\u062A\u0627\u062D Gemini \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629: \u064A\u062C\u0628 \u0623\u0644\u0627 \u064A\u062D\u062A\u0648\u064A \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0639\u0644\u0649 \u0645\u0633\u0627\u0641\u0627\u062A \u0623\u0648 \u0623\u0633\u0637\u0631 \u062C\u062F\u064A\u062F\u0629."
+    };
+  }
+  if (!/^AIza[A-Za-z0-9_\-]{20,196}$/.test(cleaned)) {
+    return {
+      valid: false,
+      cleaned,
+      error: "\u0635\u064A\u063A\u0629 \u0645\u0641\u062A\u0627\u062D Gemini \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629 (\u064A\u062C\u0628 \u0623\u0646 \u064A\u0628\u062F\u0623 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0628\u0640 AIza \u0648\u064A\u062A\u0643\u0648\u0646 \u0645\u0646 \u0623\u062D\u0631\u0641 \u0648\u0623\u0631\u0642\u0627\u0645 \u0635\u0627\u0644\u062D\u0629)."
+    };
+  }
+  return { valid: true, cleaned };
+}
+function maskApiKeyLast4(rawKey) {
+  const cleaned = typeof rawKey === "string" ? rawKey.trim() : "";
+  if (!cleaned) return "";
+  return cleaned.slice(-4);
+}
+function deriveAes256Key(secret) {
+  const normalized = typeof secret === "string" ? secret.trim() : "";
+  if (normalized.length < 16) {
+    throw new Error("AI_KEY_ENCRYPTION_SECRET is missing or shorter than 16 characters.");
+  }
+  return import_node_crypto.default.createHash("sha256").update(`${VAULT_KEY_DOMAIN}${normalized}`, "utf8").digest();
+}
+function encryptApiKey(plainKey, secret) {
+  const validation = validateGeminiApiKeyFormat(plainKey);
+  if (!validation.valid) {
+    throw new Error(validation.error || "Invalid Gemini API key format.");
+  }
+  const key = deriveAes256Key(secret);
+  const iv = import_node_crypto.default.randomBytes(12);
+  const cipher = import_node_crypto.default.createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(validation.cleaned, "utf8"), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return {
+    encryptedKey: encrypted.toString("base64"),
+    iv: iv.toString("base64"),
+    authTag: authTag.toString("base64"),
+    keyLast4: maskApiKeyLast4(validation.cleaned),
+    keyVersion: CURRENT_KEY_VERSION
+  };
+}
+function decryptApiKey(envelope, secret) {
+  if (!envelope || typeof envelope !== "object") {
+    throw new Error("Invalid encrypted API key record.");
+  }
+  if (envelope.keyVersion !== CURRENT_KEY_VERSION) {
+    throw new Error(`Unsupported encryption keyVersion: ${String(envelope.keyVersion)}`);
+  }
+  const key = deriveAes256Key(secret);
+  const iv = Buffer.from(envelope.iv, "base64");
+  const authTag = Buffer.from(envelope.authTag, "base64");
+  const ciphertext = Buffer.from(envelope.encryptedKey, "base64");
+  const decipher = import_node_crypto.default.createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAuthTag(authTag);
+  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8").trim();
+  if (!decrypted) {
+    throw new Error("Decrypted API key payload was empty.");
+  }
+  return decrypted;
+}
+function classifyGeminiApiError(err, keySource = "personal") {
+  const anyErr = err;
+  const rawStatus = Number(anyErr?.status || anyErr?.code || 0);
+  const msg = (anyErr?.message || String(err || "")).toLowerCase();
+  const isInvalidKey = msg.includes("api_key_invalid") || msg.includes("api key not valid") || msg.includes("api key expired") || msg.includes("invalid api key") || msg.includes("permission_denied") || msg.includes("unauthenticated") || rawStatus === 401 || rawStatus === 403;
+  if (isInvalidKey) {
+    if (keySource === "personal") {
+      return {
+        code: "USER_KEY_INVALID",
+        statusCode: 400,
+        messageAr: "\u0645\u0641\u062A\u0627\u062D Gemini \u0627\u0644\u0634\u062E\u0635\u064A \u063A\u064A\u0631 \u0635\u0627\u0644\u062D \u0623\u0648 \u0645\u0646\u062A\u0647\u064A \u0627\u0644\u0635\u0644\u0627\u062D\u064A\u0629 \u0623\u0648 \u0645\u0642\u064A\u062F \u0627\u0644\u0635\u0644\u0627\u062D\u064A\u0627\u062A. \u064A\u0631\u062C\u0649 \u062A\u062D\u062F\u064A\u062B \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0623\u0648 \u0625\u0632\u0627\u0644\u062A\u0647 \u0644\u0644\u0639\u0648\u062F\u0629 \u0625\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645 \u0627\u0644\u0645\u0634\u062A\u0631\u0643."
+      };
+    }
+    return {
+      code: "SHARED_KEY_INVALID",
+      statusCode: 500,
+      messageAr: "\u0645\u0641\u062A\u0627\u062D Gemini \u0627\u0644\u0645\u0634\u062A\u0631\u0643 \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D \u0623\u0648 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623. \u064A\u0645\u0643\u0646\u0643 \u0631\u0628\u0637 \u0645\u0641\u062A\u0627\u062D\u0643 \u0627\u0644\u0634\u062E\u0635\u064A \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0623\u0648 \u062F\u0627\u062E\u0644 \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629 \u0644\u0644\u0645\u062A\u0627\u0628\u0639\u0629 \u0641\u0648\u0631\u0627\u064B."
+    };
+  }
+  const isQuota = rawStatus === 429 || msg.includes("429") || msg.includes("resource_exhausted") || msg.includes("quota") || msg.includes("rate limit");
+  if (isQuota) {
+    return {
+      code: "KEY_QUOTA_EXCEEDED",
+      statusCode: 429,
+      messageAr: keySource === "personal" ? "\u062A\u0645 \u0627\u0633\u062A\u0646\u0641\u0627\u062F \u062D\u0635\u0629 \u0627\u0644\u0627\u0633\u062A\u062E\u062F\u0627\u0645 (Quota) \u0644\u0645\u0641\u062A\u0627\u062D Gemini \u0627\u0644\u0634\u062E\u0635\u064A \u062D\u0627\u0644\u064A\u0627\u064B. \u064A\u0631\u062C\u0649 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0628\u0639\u062F \u0642\u0644\u064A\u0644 \u0623\u0648 \u0645\u0631\u0627\u062C\u0639\u0629 \u062D\u0635\u062A\u0643 \u0641\u064A Google AI Studio." : "\u0628\u0644\u063A \u0627\u0644\u062E\u0627\u062F\u0645 \u0627\u0644\u0645\u0634\u062A\u0631\u0643 \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0645\u0646 \u0627\u0644\u0637\u0644\u0628\u0627\u062A \u0645\u0624\u0642\u062A\u0627\u064B (429). \u064A\u0645\u0643\u0646\u0643 \u0631\u0628\u0637 \u0645\u0641\u062A\u0627\u062D Gemini \u0627\u0644\u0634\u062E\u0635\u064A \u0627\u0644\u062E\u0627\u0635 \u0628\u0643 \u0644\u0644\u0645\u062A\u0627\u0628\u0639\u0629 \u0641\u0648\u0631\u0627\u064B \u062F\u0648\u0646 \u0627\u0646\u062A\u0638\u0627\u0631."
+    };
+  }
+  const isBusy = rawStatus === 503 || msg.includes("503") || msg.includes("unavailable") || msg.includes("high demand");
+  if (isBusy) {
+    return {
+      code: "AI_SERVICE_BUSY",
+      statusCode: 503,
+      messageAr: "\u062E\u062F\u0645\u0629 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u062A\u0634\u0647\u062F \u0636\u063A\u0637\u0627\u064B \u0645\u0624\u0642\u062A\u0627\u064B (503). \u064A\u0631\u062C\u0649 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0628\u0639\u062F \u0644\u062D\u0638\u0627\u062A."
+    };
+  }
+  return {
+    code: "AI_REQUEST_FAILED",
+    statusCode: 500,
+    messageAr: "\u062A\u0639\u0630\u0631 \u0625\u062A\u0645\u0627\u0645 \u0637\u0644\u0628 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u062D\u0627\u0644\u064A\u0627\u064B. \u064A\u0631\u062C\u0649 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u062C\u062F\u062F\u0627\u064B."
+  };
+}
+
+// src/lib/userAiKeyVault.ts
+var import_firestore2 = require("firebase-admin/firestore");
+var import_genai = require("@google/genai");
+var USER_AI_SECRETS_COLLECTION = "user_ai_secrets";
+var VaultHttpError = class extends Error {
+  constructor(statusCode, code, message, keySource) {
+    super(message);
+    this.statusCode = statusCode;
+    this.code = code;
+    this.keySource = keySource;
+  }
+};
+function getSharedGeminiKey() {
+  return (process.env.API_KEY || process.env.GEMINI_API_KEY || "").trim();
+}
+function getEncryptionSecret() {
+  return (process.env.AI_KEY_ENCRYPTION_SECRET || "").trim();
+}
+function formatFirestoreTimestamp(value) {
+  if (!value) return null;
+  if (value instanceof import_firestore2.Timestamp) {
+    return value.toDate().toISOString();
+  }
+  if (typeof value.toDate === "function") {
+    try {
+      return value.toDate().toISOString();
+    } catch {
+      return null;
+    }
+  }
+  if (typeof value === "string") return value;
+  return null;
+}
+function isVaultInfraUnavailableError(err) {
+  const msg = (err instanceof Error ? err.message : String(err || "")).toLowerCase();
+  const code = String(err?.code ?? "").toLowerCase();
+  return code === "7" || code === "permission-denied" || code === "unauthenticated" || msg.includes("could not load the default credentials") || msg.includes("unable to detect a project id") || msg.includes("permission_denied") || msg.includes("missing or insufficient permissions") || msg.includes("metadata server") || msg.includes("ai_key_encryption_secret is missing");
+}
+function buildStatusFromDoc(data) {
+  const sharedFallbackAvailable = Boolean(getSharedGeminiKey());
+  if (!data || !data.encryptedKey) {
+    return {
+      hasPersonalKey: false,
+      keyLast4: null,
+      verifiedAt: null,
+      updatedAt: null,
+      sharedFallbackAvailable,
+      keySource: sharedFallbackAvailable ? "shared" : "none"
+    };
+  }
+  return {
+    hasPersonalKey: true,
+    keyLast4: typeof data.keyLast4 === "string" ? data.keyLast4 : null,
+    verifiedAt: formatFirestoreTimestamp(data.verifiedAt),
+    updatedAt: formatFirestoreTimestamp(data.updatedAt),
+    sharedFallbackAvailable,
+    keySource: "personal"
+  };
+}
+async function getUserAiKeyStatus(uid) {
+  try {
+    const db = getAdminFirestore();
+    const snap = await db.collection(USER_AI_SECRETS_COLLECTION).doc(uid).get();
+    return buildStatusFromDoc(snap.exists ? snap.data() : void 0);
+  } catch (err) {
+    if (isVaultInfraUnavailableError(err)) {
+      throw new VaultHttpError(
+        503,
+        "VAULT_DELEGATE_TO_FUNCTIONS",
+        "\u0627\u0644\u062E\u0627\u062F\u0645 \u0627\u0644\u062D\u0627\u0644\u064A \u0644\u0627 \u064A\u0645\u062A\u0644\u0643 \u0635\u0644\u0627\u062D\u064A\u0629 \u0627\u0644\u0648\u0635\u0648\u0644 \u0627\u0644\u0645\u0628\u0627\u0634\u0631 \u0625\u0644\u0649 \u062E\u0632\u0646\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D\u061B \u064A\u062A\u0645 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 \u0639\u0628\u0631 Firebase Functions."
+      );
+    }
+    throw err;
+  }
+}
+async function saveUserAiKey(uid, rawApiKey) {
+  const validation = validateGeminiApiKeyFormat(rawApiKey);
+  if (!validation.valid) {
+    throw new VaultHttpError(400, "INVALID_KEY_FORMAT", validation.error || "\u0635\u064A\u063A\u0629 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629.");
+  }
+  const secret = getEncryptionSecret();
+  if (secret.length < 16) {
+    throw new VaultHttpError(
+      503,
+      "VAULT_DELEGATE_TO_FUNCTIONS",
+      "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062A\u0634\u0641\u064A\u0631 AI_KEY_ENCRYPTION_SECRET \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645 \u0627\u0644\u0645\u062D\u0644\u064A."
+    );
+  }
+  const envelope = encryptApiKey(validation.cleaned, secret);
+  try {
+    const db = getAdminFirestore();
+    await db.collection(USER_AI_SECRETS_COLLECTION).doc(uid).set(
+      {
+        uid,
+        encryptedKey: envelope.encryptedKey,
+        iv: envelope.iv,
+        authTag: envelope.authTag,
+        keyLast4: envelope.keyLast4,
+        keyVersion: envelope.keyVersion,
+        verifiedAt: null,
+        updatedAt: import_firestore2.FieldValue.serverTimestamp()
+      },
+      { merge: true }
+    );
+    return {
+      hasPersonalKey: true,
+      keyLast4: envelope.keyLast4,
+      verifiedAt: null,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      sharedFallbackAvailable: Boolean(getSharedGeminiKey()),
+      keySource: "personal"
+    };
+  } catch (err) {
+    if (isVaultInfraUnavailableError(err)) {
+      throw new VaultHttpError(
+        503,
+        "VAULT_DELEGATE_TO_FUNCTIONS",
+        "\u062A\u0639\u0630\u0631 \u062D\u0641\u0638 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0645\u0634\u0641\u0631 \u0645\u0628\u0627\u0634\u0631\u0629 \u0645\u0646 \u062E\u0627\u062F\u0645 \u0627\u0644\u0645\u0639\u0627\u064A\u0646\u0629\u061B \u064A\u062A\u0645 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 \u0639\u0628\u0631 Firebase Functions."
+      );
+    }
+    throw err;
+  }
+}
+async function deleteUserAiKey(uid) {
+  try {
+    const db = getAdminFirestore();
+    await db.collection(USER_AI_SECRETS_COLLECTION).doc(uid).delete();
+    const sharedFallbackAvailable = Boolean(getSharedGeminiKey());
+    return {
+      hasPersonalKey: false,
+      keyLast4: null,
+      verifiedAt: null,
+      updatedAt: null,
+      sharedFallbackAvailable,
+      keySource: sharedFallbackAvailable ? "shared" : "none"
+    };
+  } catch (err) {
+    if (isVaultInfraUnavailableError(err)) {
+      throw new VaultHttpError(
+        503,
+        "VAULT_DELEGATE_TO_FUNCTIONS",
+        "\u062A\u0639\u0630\u0631 \u062D\u0630\u0641 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0645\u0628\u0627\u0634\u0631\u0629 \u0645\u0646 \u062E\u0627\u062F\u0645 \u0627\u0644\u0645\u0639\u0627\u064A\u0646\u0629\u061B \u064A\u062A\u0645 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 \u0639\u0628\u0631 Firebase Functions."
+      );
+    }
+    throw err;
+  }
+}
+async function runGeminiConnectivityProbe(apiKey) {
+  const ai = new import_genai.GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build"
+      }
+    }
+  });
+  const probeModels = ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
+  const startedAt = Date.now();
+  let lastError = null;
+  for (const currentModel of probeModels) {
+    try {
+      await ai.models.generateContent({
+        model: currentModel,
+        contents: "Reply with OK",
+        config: {
+          maxOutputTokens: 8
+        }
+      });
+      return {
+        modelUsed: currentModel,
+        latencyMs: Math.max(1, Date.now() - startedAt)
+      };
+    } catch (err) {
+      lastError = err;
+      const classified = classifyGeminiApiError(err, "personal");
+      if (classified.code === "AI_SERVICE_BUSY") {
+        continue;
+      }
+      break;
+    }
+  }
+  throw lastError;
+}
+async function testUserAiKey(uid, candidateApiKey) {
+  const trimmedCandidate = typeof candidateApiKey === "string" ? candidateApiKey.trim() : "";
+  if (trimmedCandidate) {
+    const validation = validateGeminiApiKeyFormat(trimmedCandidate);
+    if (!validation.valid) {
+      throw new VaultHttpError(400, "INVALID_KEY_FORMAT", validation.error || "\u0635\u064A\u063A\u0629 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629.", "personal");
+    }
+    try {
+      const probe = await runGeminiConnectivityProbe(validation.cleaned);
+      return {
+        ok: true,
+        keySource: "personal",
+        keyLast4: validation.cleaned.slice(-4),
+        modelUsed: probe.modelUsed,
+        latencyMs: probe.latencyMs,
+        verifiedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    } catch (err) {
+      const classified = classifyGeminiApiError(err, "personal");
+      throw new VaultHttpError(classified.statusCode, classified.code, classified.messageAr, "personal");
+    }
+  }
+  let docData;
+  try {
+    const db = getAdminFirestore();
+    const snap = await db.collection(USER_AI_SECRETS_COLLECTION).doc(uid).get();
+    docData = snap.exists ? snap.data() : void 0;
+  } catch (err) {
+    if (isVaultInfraUnavailableError(err)) {
+      throw new VaultHttpError(
+        503,
+        "VAULT_DELEGATE_TO_FUNCTIONS",
+        "\u062A\u0639\u0630\u0631 \u0642\u0631\u0627\u0621\u0629 \u062E\u0632\u0646\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D \u0645\u0628\u0627\u0634\u0631\u0629 \u0645\u0646 \u062E\u0627\u062F\u0645 \u0627\u0644\u0645\u0639\u0627\u064A\u0646\u0629\u061B \u064A\u062A\u0645 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 \u0639\u0628\u0631 Firebase Functions."
+      );
+    }
+    throw err;
+  }
+  if (docData && docData.encryptedKey) {
+    const secret = getEncryptionSecret();
+    if (secret.length < 16) {
+      throw new VaultHttpError(
+        503,
+        "VAULT_DELEGATE_TO_FUNCTIONS",
+        "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062A\u0634\u0641\u064A\u0631 AI_KEY_ENCRYPTION_SECRET \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645 \u0627\u0644\u0645\u062D\u0644\u064A."
+      );
+    }
+    let decrypted;
+    try {
+      decrypted = decryptApiKey(docData, secret);
+    } catch {
+      throw new VaultHttpError(
+        500,
+        "VAULT_DECRYPT_FAILED",
+        "\u062A\u0639\u0630\u0631 \u0641\u0643 \u062A\u0634\u0641\u064A\u0631 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0645\u062D\u0641\u0648\u0638. \u064A\u0631\u062C\u0649 \u0625\u0639\u0627\u062F\u0629 \u062D\u0641\u0638 \u0645\u0641\u062A\u0627\u062D\u0643 \u0627\u0644\u0634\u062E\u0635\u064A.",
+        "personal"
+      );
+    }
+    try {
+      const probe = await runGeminiConnectivityProbe(decrypted);
+      await getAdminFirestore().collection(USER_AI_SECRETS_COLLECTION).doc(uid).set({ verifiedAt: import_firestore2.FieldValue.serverTimestamp() }, { merge: true });
+      return {
+        ok: true,
+        keySource: "personal",
+        keyLast4: typeof docData.keyLast4 === "string" ? docData.keyLast4 : decrypted.slice(-4),
+        modelUsed: probe.modelUsed,
+        latencyMs: probe.latencyMs,
+        verifiedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    } catch (err) {
+      const classified = classifyGeminiApiError(err, "personal");
+      throw new VaultHttpError(classified.statusCode, classified.code, classified.messageAr, "personal");
+    }
+  }
+  const sharedKey = getSharedGeminiKey();
+  if (!sharedKey) {
+    throw new VaultHttpError(
+      400,
+      "NO_KEY_CONFIGURED",
+      "\u0644\u0627 \u064A\u0648\u062C\u062F \u0645\u0641\u062A\u0627\u062D \u0634\u062E\u0635\u064A \u0645\u062D\u0641\u0648\u0638 \u0648\u0644\u0627 \u0645\u0641\u062A\u0627\u062D \u0645\u0634\u062A\u0631\u0643 \u0645\u062A\u0627\u062D \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645 \u062D\u0627\u0644\u064A\u0627\u064B.",
+      "none"
+    );
+  }
+  try {
+    const probe = await runGeminiConnectivityProbe(sharedKey);
+    return {
+      ok: true,
+      keySource: "shared",
+      keyLast4: null,
+      modelUsed: probe.modelUsed,
+      latencyMs: probe.latencyMs,
+      verifiedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+  } catch (err) {
+    const classified = classifyGeminiApiError(err, "shared");
+    throw new VaultHttpError(classified.statusCode, classified.code, classified.messageAr, "shared");
+  }
+}
+async function resolveGeminiKeyForUser(uid, options) {
+  const sharedKey = getSharedGeminiKey();
+  if (uid) {
+    try {
+      const db = getAdminFirestore();
+      const snap = await db.collection(USER_AI_SECRETS_COLLECTION).doc(uid).get();
+      if (snap.exists) {
+        const data = snap.data();
+        if (data?.encryptedKey) {
+          const secret = getEncryptionSecret();
+          if (secret.length < 16) {
+            throw new VaultHttpError(
+              503,
+              "VAULT_DELEGATE_TO_FUNCTIONS",
+              "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u062A\u0634\u0641\u064A\u0631 \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645 \u0627\u0644\u0645\u062D\u0644\u064A\u061B \u064A\u062A\u0645 \u0627\u0633\u062A\u062E\u062F\u0627\u0645 Cloud Functions."
+            );
+          }
+          const decrypted = decryptApiKey(data, secret);
+          return {
+            apiKey: decrypted,
+            keySource: "personal",
+            keyLast4: data.keyLast4 || decrypted.slice(-4)
+          };
+        }
+      }
+    } catch (err) {
+      if (err instanceof VaultHttpError) {
+        throw err;
+      }
+      if (isVaultInfraUnavailableError(err)) {
+        if (options?.preferPersonalKey || !sharedKey) {
+          throw new VaultHttpError(
+            503,
+            "VAULT_DELEGATE_TO_FUNCTIONS",
+            "\u062E\u0627\u062F\u0645 \u0627\u0644\u0645\u0639\u0627\u064A\u0646\u0629 \u0644\u0627 \u064A\u0635\u0644 \u0625\u0644\u0649 \u062E\u0632\u0646\u0629 \u0627\u0644\u0645\u0641\u0627\u062A\u064A\u062D\u061B \u064A\u062A\u0645 \u0627\u0644\u062A\u062D\u0648\u064A\u0644 \u0639\u0628\u0631 Firebase Functions."
+          );
+        }
+      } else {
+        throw new VaultHttpError(
+          500,
+          "VAULT_DECRYPT_FAILED",
+          "\u062A\u0639\u0630\u0631 \u0641\u0643 \u062A\u0634\u0641\u064A\u0631 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0634\u062E\u0635\u064A \u0627\u0644\u0645\u062D\u0641\u0648\u0638. \u064A\u0631\u062C\u0649 \u0625\u0639\u0627\u062F\u0629 \u062D\u0641\u0638\u0647 \u0623\u0648 \u0625\u0632\u0627\u0644\u062A\u0647 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A.",
+          "personal"
+        );
+      }
+    }
+  }
+  if (!sharedKey) {
+    throw new VaultHttpError(
+      500,
+      "SHARED_KEY_MISSING",
+      "\u0644\u0627 \u064A\u062A\u0648\u0641\u0631 \u0645\u0641\u062A\u0627\u062D Gemini \u0645\u0634\u062A\u0631\u0643 \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645 \u062D\u0627\u0644\u064A\u0627\u064B. \u064A\u0645\u0643\u0646\u0643 \u0631\u0628\u0637 \u0645\u0641\u062A\u0627\u062D Gemini \u0627\u0644\u0634\u062E\u0635\u064A \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0623\u0648 \u062F\u0627\u062E\u0644 \u0647\u0630\u0647 \u0627\u0644\u0646\u0627\u0641\u0630\u0629.",
+      "none"
+    );
+  }
+  return {
+    apiKey: sharedKey,
+    keySource: "shared",
+    keyLast4: null
+  };
+}
+
 // server.ts
 var MemoryStore = class {
   constructor() {
@@ -132491,19 +132953,69 @@ async function startServer() {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     return res.status(200).send("fbvthxxtta2cr1lkxsr1x7syknal90");
   });
-  app.post("/api/gemini", requireAuth, userGeminiLimiter, async (req, res) => {
+  const sendVaultError = (res, error) => {
+    if (error instanceof VaultHttpError) {
+      return res.status(error.statusCode).json({
+        error: error.message,
+        code: error.code,
+        ...error.keySource ? { keySource: error.keySource } : {}
+      });
+    }
+    const isDev = process.env.NODE_ENV !== "production";
+    if (isDev) console.error("Vault error:", error);
+    return res.status(500).json({
+      error: isDev && error instanceof Error ? error.message : "\u062A\u0639\u0630\u0631 \u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A."
+    });
+  };
+  app.get("/api/user/ai-key", requireAuth, async (req, res) => {
     try {
-      const apiKey = process.env.API_KEY || process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        return res.status(500).json({ error: "Server is missing Gemini API key configuration." });
-      }
+      const status = await getUserAiKeyStatus(req.user.uid);
+      return res.status(200).json(status);
+    } catch (error) {
+      return sendVaultError(res, error);
+    }
+  });
+  app.put("/api/user/ai-key", requireAuth, userGeminiLimiter, async (req, res) => {
+    try {
+      const apiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey : "";
+      const status = await saveUserAiKey(req.user.uid, apiKey);
+      return res.status(200).json(status);
+    } catch (error) {
+      return sendVaultError(res, error);
+    }
+  });
+  app.post("/api/user/ai-key/test", requireAuth, userGeminiLimiter, async (req, res) => {
+    try {
+      const candidateApiKey = typeof req.body?.apiKey === "string" ? req.body.apiKey : void 0;
+      const result = await testUserAiKey(req.user.uid, candidateApiKey);
+      return res.status(200).json(result);
+    } catch (error) {
+      return sendVaultError(res, error);
+    }
+  });
+  app.delete("/api/user/ai-key", requireAuth, userGeminiLimiter, async (req, res) => {
+    try {
+      const status = await deleteUserAiKey(req.user.uid);
+      return res.status(200).json(status);
+    } catch (error) {
+      return sendVaultError(res, error);
+    }
+  });
+  app.post("/api/gemini", requireAuth, userGeminiLimiter, async (req, res) => {
+    let resolvedKeySource = "shared";
+    try {
+      const preferPersonalKey = Boolean(req.body?.preferPersonalKey);
+      const resolvedKey = await resolveGeminiKeyForUser(req.user?.uid, { preferPersonalKey });
+      resolvedKeySource = resolvedKey.keySource;
+      const apiKey = resolvedKey.apiKey;
       let { model, contents, config } = req.body;
       if (!contents) {
         return res.status(400).json({ error: "Missing contents field." });
       }
       const contentStr = typeof contents === "string" ? contents : JSON.stringify(contents);
-      if (contentStr.length > 25e3) {
-        return res.status(400).json({ error: "\u062D\u062C\u0645 \u0627\u0644\u0637\u0644\u0628 \u064A\u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u062D\u062F \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647 (25000 \u062D\u0631\u0641)." });
+      const maxLen = contentStr.includes("inlineData") ? 4e6 : 25e3;
+      if (contentStr.length > maxLen) {
+        return res.status(400).json({ error: "\u062D\u062C\u0645 \u0627\u0644\u0637\u0644\u0628 \u064A\u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u062D\u062F \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647." });
       }
       const ALLOWED_MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"];
       if (!model || !ALLOWED_MODELS.includes(model)) {
@@ -132516,7 +133028,7 @@ async function startServer() {
         },
         {}
       ) : void 0;
-      const ai = new import_genai.GoogleGenAI({
+      const ai = new import_genai2.GoogleGenAI({
         apiKey,
         httpOptions: {
           headers: {
@@ -132534,14 +133046,17 @@ async function startServer() {
       for (const currentModel of modelsToTry) {
         try {
           const response = await ai.models.generateContent({ model: currentModel, contents, config: safeConfig });
-          return res.status(200).json({ text: response.text });
+          res.setHeader("X-AI-Key-Source", resolvedKeySource);
+          return res.status(200).json({ text: response.text, keySource: resolvedKeySource });
         } catch (err) {
           lastError = err;
-          const status = err?.status || err?.code;
-          const msg = err?.message || String(err);
-          const isDemandError = status === 503 || status === 429 || msg.includes("503") || msg.includes("429") || msg.includes("high demand") || msg.includes("UNAVAILABLE") || msg.includes("RESOURCE_EXHAUSTED");
+          const classified = classifyGeminiApiError(err, resolvedKeySource);
+          if (classified.code === "USER_KEY_INVALID" || classified.code === "SHARED_KEY_INVALID") {
+            break;
+          }
+          const isDemandError = classified.code === "AI_SERVICE_BUSY" || classified.code === "KEY_QUOTA_EXCEEDED";
           if (isDemandError) {
-            console.warn(`Model ${currentModel} returned 503/high demand, trying fallback model...`);
+            console.warn(`Model ${currentModel} returned 503/429, trying fallback model...`);
             await new Promise((resolve) => setTimeout(resolve, 600));
             continue;
           }
@@ -132550,17 +133065,26 @@ async function startServer() {
       }
       throw lastError;
     } catch (error) {
+      if (error instanceof VaultHttpError) {
+        return sendVaultError(res, error);
+      }
       const isDev = process.env.NODE_ENV !== "production";
       if (isDev) console.error("Gemini error:", error);
-      res.status(500).json({ error: isDev ? error.message || "Failed" : "\u062E\u0637\u0623 \u0641\u064A \u062E\u0627\u062F\u0645 \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A." });
+      const classified = classifyGeminiApiError(error, resolvedKeySource);
+      return res.status(classified.statusCode).json({
+        error: classified.code === "AI_REQUEST_FAILED" && isDev && error?.message ? error.message : classified.messageAr,
+        code: classified.code,
+        keySource: resolvedKeySource
+      });
     }
   });
   app.post("/api/gemini/glassware-identify", requireAuth, userGeminiLimiter, async (req, res) => {
+    let resolvedKeySource = "shared";
     try {
-      const apiKey = process.env.API_KEY || process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        return res.status(500).json({ error: "\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u063A\u064A\u0631 \u0645\u0647\u064A\u0623 \u0639\u0644\u0649 \u0627\u0644\u062E\u0627\u062F\u0645." });
-      }
+      const preferPersonalKey = Boolean(req.body?.preferPersonalKey);
+      const resolvedKey = await resolveGeminiKeyForUser(req.user?.uid, { preferPersonalKey });
+      resolvedKeySource = resolvedKey.keySource;
+      const apiKey = resolvedKey.apiKey;
       const rawQuery = typeof req.body?.query === "string" ? req.body.query.trim().slice(0, 1e3) : "";
       const rawImageBase64 = typeof req.body?.imageBase64 === "string" ? req.body.imageBase64.trim() : "";
       const rawMimeType = typeof req.body?.mimeType === "string" ? req.body.mimeType.trim() : "image/jpeg";
@@ -132653,7 +133177,7 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
           }
         });
       }
-      const ai = new import_genai.GoogleGenAI({
+      const ai = new import_genai2.GoogleGenAI({
         apiKey,
         httpOptions: {
           headers: {
@@ -132671,13 +133195,13 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
             config: {
               responseMimeType: "application/json",
               responseSchema: {
-                type: import_genai.Type.OBJECT,
+                type: import_genai2.Type.OBJECT,
                 properties: {
-                  nameAr: { type: import_genai.Type.STRING },
-                  designationFr: { type: import_genai.Type.STRING },
-                  type: { type: import_genai.Type.STRING },
+                  nameAr: { type: import_genai2.Type.STRING },
+                  designationFr: { type: import_genai2.Type.STRING },
+                  type: { type: import_genai2.Type.STRING },
                   category: {
-                    type: import_genai.Type.STRING,
+                    type: import_genai2.Type.STRING,
                     enum: [
                       "heating_mixing",
                       "volumetric_measuring",
@@ -132688,21 +133212,21 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
                       "storage_general"
                     ]
                   },
-                  categoryAr: { type: import_genai.Type.STRING },
-                  material: { type: import_genai.Type.STRING },
-                  capacities: { type: import_genai.Type.ARRAY, items: { type: import_genai.Type.STRING } },
-                  defaultCapacity: { type: import_genai.Type.STRING },
-                  precisionClass: { type: import_genai.Type.STRING },
-                  thermalResistance: { type: import_genai.Type.STRING },
-                  primaryUses: { type: import_genai.Type.STRING },
-                  careAndSafety: { type: import_genai.Type.STRING },
-                  defaultUnit: { type: import_genai.Type.STRING },
-                  defaultLocation: { type: import_genai.Type.STRING },
-                  suggestedQuantity: { type: import_genai.Type.NUMBER },
-                  keywords: { type: import_genai.Type.ARRAY, items: { type: import_genai.Type.STRING } },
-                  matchedCatalogId: { type: import_genai.Type.STRING },
-                  imageKey: { type: import_genai.Type.STRING, enum: GLASSWARE_IMAGE_KEYS },
-                  confidenceNote: { type: import_genai.Type.STRING }
+                  categoryAr: { type: import_genai2.Type.STRING },
+                  material: { type: import_genai2.Type.STRING },
+                  capacities: { type: import_genai2.Type.ARRAY, items: { type: import_genai2.Type.STRING } },
+                  defaultCapacity: { type: import_genai2.Type.STRING },
+                  precisionClass: { type: import_genai2.Type.STRING },
+                  thermalResistance: { type: import_genai2.Type.STRING },
+                  primaryUses: { type: import_genai2.Type.STRING },
+                  careAndSafety: { type: import_genai2.Type.STRING },
+                  defaultUnit: { type: import_genai2.Type.STRING },
+                  defaultLocation: { type: import_genai2.Type.STRING },
+                  suggestedQuantity: { type: import_genai2.Type.NUMBER },
+                  keywords: { type: import_genai2.Type.ARRAY, items: { type: import_genai2.Type.STRING } },
+                  matchedCatalogId: { type: import_genai2.Type.STRING },
+                  imageKey: { type: import_genai2.Type.STRING, enum: GLASSWARE_IMAGE_KEYS },
+                  confidenceNote: { type: import_genai2.Type.STRING }
                 },
                 required: [
                   "nameAr",
@@ -132729,13 +133253,15 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
           });
           const rawText = (response.text ?? "{}").trim();
           const parsed = JSON.parse(rawText);
+          res.setHeader("X-AI-Key-Source", resolvedKeySource);
           return res.status(200).json(parsed);
         } catch (err) {
           lastError = err;
-          const status = err?.status || err?.code;
-          const msg = err?.message || String(err);
-          const isDemandError = status === 503 || status === 429 || msg.includes("503") || msg.includes("429") || msg.includes("high demand") || msg.includes("UNAVAILABLE") || msg.includes("RESOURCE_EXHAUSTED");
-          if (isDemandError) {
+          const classified = classifyGeminiApiError(err, resolvedKeySource);
+          if (classified.code === "USER_KEY_INVALID" || classified.code === "SHARED_KEY_INVALID") {
+            break;
+          }
+          if (classified.code === "AI_SERVICE_BUSY" || classified.code === "KEY_QUOTA_EXCEEDED") {
             await new Promise((resolve) => setTimeout(resolve, 600));
             continue;
           }
@@ -132744,10 +133270,16 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
       }
       throw lastError;
     } catch (error) {
+      if (error instanceof VaultHttpError) {
+        return sendVaultError(res, error);
+      }
       const isDev = process.env.NODE_ENV !== "production";
       if (isDev) console.error("Glassware identify error:", error);
-      return res.status(500).json({
-        error: isDev ? error?.message || "\u0641\u0634\u0644 \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0632\u062C\u0627\u062C\u064A\u0629 \u0628\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A." : "\u062A\u0639\u0630\u0631 \u062A\u062D\u0644\u064A\u0644 \u0627\u0644\u0632\u062C\u0627\u062C\u064A\u0629 \u0628\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064A \u062D\u0627\u0644\u064A\u0627\u064B. \u064A\u0631\u062C\u0649 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u062C\u062F\u062F\u0627\u064B."
+      const classified = classifyGeminiApiError(error, resolvedKeySource);
+      return res.status(classified.statusCode).json({
+        error: classified.code === "AI_REQUEST_FAILED" && isDev && error?.message ? error.message : classified.messageAr,
+        code: classified.code,
+        keySource: resolvedKeySource
       });
     }
   });
@@ -132764,7 +133296,7 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
       }
       const payload = req.body || {};
       const serialized = JSON.stringify(payload).slice(0, 22e3);
-      const ai = new import_genai.GoogleGenAI({
+      const ai = new import_genai2.GoogleGenAI({
         apiKey,
         httpOptions: {
           headers: {
@@ -132782,38 +133314,38 @@ ${serialized}`,
           systemInstruction: "You are a senior systems & laboratory governance analyst assisting the platform owner. Respond strictly in structured JSON. Never fabricate metrics not present in the snapshot. Keep Arabic crisp, direct, and executive.",
           responseMimeType: "application/json",
           responseSchema: {
-            type: import_genai.Type.OBJECT,
+            type: import_genai2.Type.OBJECT,
             properties: {
               executiveSummary: {
-                type: import_genai.Type.STRING,
+                type: import_genai2.Type.STRING,
                 description: "2-4 sentence executive briefing in Arabic summarizing platform health, activity, and key risks."
               },
               riskLevel: {
-                type: import_genai.Type.STRING,
+                type: import_genai2.Type.STRING,
                 enum: ["nominal", "elevated", "critical"]
               },
               anomalies: {
-                type: import_genai.Type.ARRAY,
+                type: import_genai2.Type.ARRAY,
                 items: {
-                  type: import_genai.Type.OBJECT,
+                  type: import_genai2.Type.OBJECT,
                   properties: {
-                    title: { type: import_genai.Type.STRING },
-                    severity: { type: import_genai.Type.STRING, enum: ["info", "warning", "critical"] },
-                    category: { type: import_genai.Type.STRING },
-                    evidence: { type: import_genai.Type.STRING },
-                    affectedTarget: { type: import_genai.Type.STRING },
-                    recommendation: { type: import_genai.Type.STRING }
+                    title: { type: import_genai2.Type.STRING },
+                    severity: { type: import_genai2.Type.STRING, enum: ["info", "warning", "critical"] },
+                    category: { type: import_genai2.Type.STRING },
+                    evidence: { type: import_genai2.Type.STRING },
+                    affectedTarget: { type: import_genai2.Type.STRING },
+                    recommendation: { type: import_genai2.Type.STRING }
                   }
                 }
               },
               actionItems: {
-                type: import_genai.Type.ARRAY,
+                type: import_genai2.Type.ARRAY,
                 items: {
-                  type: import_genai.Type.OBJECT,
+                  type: import_genai2.Type.OBJECT,
                   properties: {
-                    priority: { type: import_genai.Type.STRING, enum: ["high", "medium", "low"] },
-                    action: { type: import_genai.Type.STRING },
-                    targetWorkspace: { type: import_genai.Type.STRING }
+                    priority: { type: import_genai2.Type.STRING, enum: ["high", "medium", "low"] },
+                    action: { type: import_genai2.Type.STRING },
+                    targetWorkspace: { type: import_genai2.Type.STRING }
                   }
                 }
               }
