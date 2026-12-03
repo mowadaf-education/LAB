@@ -376,9 +376,55 @@ service cloud.firestore {
       allow read, write: if isSchoolMember(id) || isProjectOwner();
     }
 
-    // --- Server-Only Encrypted Per-User Gemini API Keys (Admin SDK / Cloud Functions Only) ---
+    function isValidUserSecretId(userId) {
+      return userId is string &&
+        userId.size() >= 1 &&
+        userId.size() <= 128 &&
+        userId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUserAiSecret(data, userId) {
+      return data.keys().hasAll(['uid', 'encryptedKey', 'iv', 'authTag', 'keyLast4', 'keyVersion', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'encryptedKey', 'iv', 'authTag', 'keyLast4', 'keyVersion', 'verifiedAt', 'updatedAt']) &&
+        data.uid is string &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        data.encryptedKey is string &&
+        data.encryptedKey.size() >= 16 &&
+        data.encryptedKey.size() <= 2048 &&
+        data.iv is string &&
+        data.iv.size() >= 12 &&
+        data.iv.size() <= 64 &&
+        data.authTag is string &&
+        data.authTag.size() >= 16 &&
+        data.authTag.size() <= 64 &&
+        data.keyLast4 is string &&
+        data.keyLast4.size() == 4 &&
+        data.keyVersion is int &&
+        data.keyVersion >= 1 &&
+        data.keyVersion <= 10 &&
+        (!('verifiedAt' in data) || data.verifiedAt == null || data.verifiedAt == request.time) &&
+        data.updatedAt == request.time;
+    }
+
+    // --- Owner-Strict Encrypted Per-User Gemini API Keys (AES-256-GCM Ciphertext Only) ---
     match /user_ai_secrets/{userId} {
-      allow read, write: if false;
+      allow list: if false;
+      allow get: if isSignedIn() && isValidUserSecretId(userId) && isOwner(userId);
+      allow create: if isSignedIn() &&
+        isValidUserSecretId(userId) &&
+        isOwner(userId) &&
+        isValidUserAiSecret(request.resource.data, userId);
+      allow update: if isSignedIn() &&
+        isValidUserSecretId(userId) &&
+        isOwner(userId) &&
+        isValidUserAiSecret(request.resource.data, userId) &&
+        request.resource.data.uid == resource.data.uid &&
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['encryptedKey', 'iv', 'authTag', 'keyLast4', 'keyVersion', 'verifiedAt', 'updatedAt']) ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['verifiedAt', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isValidUserSecretId(userId) && isOwner(userId);
     }
   }
 }

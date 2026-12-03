@@ -304,6 +304,12 @@ export default function UserAiKeySection({ onToast }: UserAiKeySectionProps) {
         )}
       </div>
 
+      {status?.hasPersonalKey && status?.persistentEncryption === false && (
+        <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300 leading-relaxed">
+          ملاحظة: خادم المعاينة يستخدم مفتاح تشفير مؤقت للجلسة الحالية لأن متغير <span dir="ltr" className="font-mono">AI_KEY_ENCRYPTION_SECRET</span> غير مضبوط بعد؛ لضمان بقاء التشفير عبر إعادة تشغيل الخادم ومشاركته مع Firebase Functions، أضف هذا المتغير في إعدادات البيئة.
+        </p>
+      )}
+
       {/* Feedback Banner */}
       {feedback && (
         <div

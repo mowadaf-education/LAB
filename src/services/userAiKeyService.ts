@@ -5,11 +5,23 @@ import {
   signInWithRedirect,
   User,
 } from 'firebase/auth';
+import {
+  deleteDoc,
+  doc,
+  getDoc,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+} from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import {
   auth,
+  db,
   ensureFraudDefenseInitialized,
   functions as firebaseFunctions,
+  handleFirestoreError,
+  OperationType,
 } from '../firebase';
 import {
   AiServiceError,
@@ -20,6 +32,16 @@ import {
 import { getFraudDefenseAuthErrorMessage } from '../utils/fraudDefense';
 
 export type AiKeySource = 'personal' | 'shared' | 'none';
+export type AiVaultStorageMode = 'server' | 'client_firestore';
+
+export interface ClientEncryptedAiEnvelope {
+  uid: string;
+  encryptedKey: string;
+  iv: string;
+  authTag: string;
+  keyLast4: string;
+  keyVersion: number;
+}
 
 export interface UserAiKeyStatus {
   hasPersonalKey: boolean;
@@ -28,6 +50,9 @@ export interface UserAiKeyStatus {
   updatedAt: string | null;
   sharedFallbackAvailable: boolean;
   keySource: AiKeySource;
+  storageMode?: AiVaultStorageMode;
+  persistentEncryption?: boolean;
+  encryptedEnvelope?: ClientEncryptedAiEnvelope;
 }
 
 export interface UserAiKeyTestResult {
@@ -37,7 +62,10 @@ export interface UserAiKeyTestResult {
   modelUsed: string;
   latencyMs: number;
   verifiedAt: string | null;
+  storageMode?: AiVaultStorageMode;
 }
+
+const USER_AI_SECRETS_COLLECTION = 'user_ai_secrets';
 
 const DEFAULT_UNAUTHENTICATED_STATUS: UserAiKeyStatus = {
   hasPersonalKey: false,
@@ -49,13 +77,21 @@ const DEFAULT_UNAUTHENTICATED_STATUS: UserAiKeyStatus = {
 };
 
 let cachedStatus: UserAiKeyStatus | null = null;
+let cachedEnvelope: ClientEncryptedAiEnvelope | null = null;
 const statusListeners = new Set<(status: UserAiKeyStatus) => void>();
 
+function sanitizeStatusForUi(status: UserAiKeyStatus): UserAiKeyStatus {
+  if (!status.encryptedEnvelope) return status;
+  const { encryptedEnvelope: _omit, ...rest } = status;
+  return rest;
+}
+
 function notifyStatusListeners(status: UserAiKeyStatus) {
-  cachedStatus = status;
+  const clean = sanitizeStatusForUi(status);
+  cachedStatus = clean;
   statusListeners.forEach((listener) => {
     try {
-      listener(status);
+      listener(clean);
     } catch {
       // Ignore subscriber errors
     }
@@ -84,7 +120,156 @@ export function subscribeUserAiKeyStatus(
 
 export function resetCachedUserAiKeyStatus(): void {
   cachedStatus = null;
+  cachedEnvelope = null;
   notifyStatusListeners(DEFAULT_UNAUTHENTICATED_STATUS);
+}
+
+function formatFirestoreDate(value: unknown): string | null {
+  if (!value) return null;
+  if (value instanceof Timestamp) {
+    return value.toDate().toISOString();
+  }
+  if (typeof (value as { toDate?: () => Date }).toDate === 'function') {
+    try {
+      return (value as { toDate: () => Date }).toDate().toISOString();
+    } catch {
+      return null;
+    }
+  }
+  if (typeof value === 'string') return value;
+  return null;
+}
+
+function extractClientEnvelopeFromData(
+  data: Record<string, any> | undefined,
+  uid: string
+): ClientEncryptedAiEnvelope | null {
+  if (!data || typeof data.encryptedKey !== 'string' || !data.iv || !data.authTag) {
+    return null;
+  }
+  return {
+    uid,
+    encryptedKey: String(data.encryptedKey),
+    iv: String(data.iv),
+    authTag: String(data.authTag),
+    keyLast4: typeof data.keyLast4 === 'string' ? data.keyLast4 : '',
+    keyVersion: typeof data.keyVersion === 'number' ? data.keyVersion : 1,
+  };
+}
+
+function throwHandledFirestoreAiError(
+  error: unknown,
+  operationType: OperationType,
+  path: string,
+  fallbackMessage: string
+): never {
+  try {
+    handleFirestoreError(error, operationType, path);
+  } catch {
+    // Structured error logged via handleFirestoreError; surface clean Arabic message to UI
+  }
+  throw new AiServiceError(fallbackMessage, {
+    code: 'FIRESTORE_VAULT_ERROR',
+    statusCode: 403,
+  });
+}
+
+async function readClientAiSecretDoc(uid: string): Promise<{
+  envelope: ClientEncryptedAiEnvelope | null;
+  verifiedAt: string | null;
+  updatedAt: string | null;
+}> {
+  const path = `${USER_AI_SECRETS_COLLECTION}/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, USER_AI_SECRETS_COLLECTION, uid));
+    if (!snap.exists()) {
+      cachedEnvelope = null;
+      return { envelope: null, verifiedAt: null, updatedAt: null };
+    }
+    const data = snap.data() as Record<string, any>;
+    const envelope = extractClientEnvelopeFromData(data, uid);
+    cachedEnvelope = envelope;
+    return {
+      envelope,
+      verifiedAt: formatFirestoreDate(data.verifiedAt),
+      updatedAt: formatFirestoreDate(data.updatedAt),
+    };
+  } catch (error) {
+    throwHandledFirestoreAiError(
+      error,
+      OperationType.GET,
+      path,
+      'تعذر قراءة سجل المفتاح الشخصي من قاعدة البيانات. يرجى التأكد من تحديث قواعد الأمان.'
+    );
+  }
+}
+
+async function writeClientAiSecretDoc(envelope: ClientEncryptedAiEnvelope): Promise<void> {
+  const path = `${USER_AI_SECRETS_COLLECTION}/${envelope.uid}`;
+  try {
+    await setDoc(doc(db, USER_AI_SECRETS_COLLECTION, envelope.uid), {
+      uid: envelope.uid,
+      encryptedKey: envelope.encryptedKey,
+      iv: envelope.iv,
+      authTag: envelope.authTag,
+      keyLast4: envelope.keyLast4,
+      keyVersion: envelope.keyVersion,
+      verifiedAt: null,
+      updatedAt: serverTimestamp(),
+    });
+    cachedEnvelope = envelope;
+  } catch (error) {
+    throwHandledFirestoreAiError(
+      error,
+      OperationType.WRITE,
+      path,
+      'تعذر حفظ المفتاح المشفر في قاعدة البيانات. يرجى التحقق من تسجيل الدخول وصلاحيات Firestore.'
+    );
+  }
+}
+
+async function markClientAiSecretVerified(uid: string): Promise<void> {
+  const path = `${USER_AI_SECRETS_COLLECTION}/${uid}`;
+  try {
+    await updateDoc(doc(db, USER_AI_SECRETS_COLLECTION, uid), {
+      verifiedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal if rule/document wasn't synced yet
+  }
+}
+
+async function deleteClientAiSecretDoc(uid: string): Promise<void> {
+  const path = `${USER_AI_SECRETS_COLLECTION}/${uid}`;
+  try {
+    await deleteDoc(doc(db, USER_AI_SECRETS_COLLECTION, uid));
+    cachedEnvelope = null;
+  } catch (error) {
+    throwHandledFirestoreAiError(
+      error,
+      OperationType.DELETE,
+      path,
+      'تعذر حذف المفتاح الشخصي من قاعدة البيانات.'
+    );
+  }
+}
+
+export async function getUserAiKeyEnvelopeForRequest(): Promise<ClientEncryptedAiEnvelope | null> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) {
+    cachedEnvelope = null;
+    return null;
+  }
+  if (cachedEnvelope && cachedEnvelope.uid === uid) {
+    return cachedEnvelope;
+  }
+  try {
+    const res = await readClientAiSecretDoc(uid);
+    return res.envelope;
+  } catch {
+    return null;
+  }
 }
 
 export function validateGeminiApiKeyFormatClient(rawKey: string): {
@@ -128,6 +313,7 @@ function mapCallableError(err: unknown, isStaticHost: boolean): AiServiceError {
   const detailCode = anyErr?.details?.code;
   const keySource = anyErr?.details?.keySource;
   const msg = String(anyErr?.message || '').replace(/^FirebaseError:\s*/i, '').trim();
+  const msgLower = msg.toLowerCase();
 
   if (fbCode.includes('unauthenticated')) {
     return new AiServiceError('يرجى تسجيل الدخول أولاً لإدارة مفتاح Gemini الشخصي.', {
@@ -156,11 +342,18 @@ function mapCallableError(err: unknown, isStaticHost: boolean): AiServiceError {
       statusCode: 503,
     });
   }
-  if (fbCode.includes('not-found') || msg.toLowerCase().includes('cors') || msg.toLowerCase().includes('failed to fetch')) {
+  if (
+    fbCode.includes('not-found') ||
+    fbCode.includes('internal') ||
+    fbCode.includes('unavailable') ||
+    msgLower === 'internal' ||
+    msgLower.includes('cors') ||
+    msgLower.includes('failed to fetch')
+  ) {
     return new AiServiceError(
       isStaticHost
-        ? 'تعذر الوصول إلى دالة Firebase السحابية (manageUserAiKey). تأكد من نشر Firebase Functions للمشروع.'
-        : 'تعذر الوصول إلى خدمة المفاتيح الخلفية.',
+        ? 'تعذر الوصول إلى دالة Firebase السحابية (manageUserAiKey). يرجى نشر Firebase Functions للمشروع أو فتح المنصة عبر رابط الخادم الكامل.'
+        : 'تعذر الوصول إلى دالة Firebase السحابية (manageUserAiKey) لأنها غير منشورة أو غير متاحة حالياً.',
       { code: 'FUNCTIONS_UNAVAILABLE', statusCode: 503 }
     );
   }
@@ -233,7 +426,8 @@ async function callExpressKeyEndpoint<T>(
 }
 
 export async function getUserAiKeyStatus(): Promise<UserAiKeyStatus> {
-  if (!auth.currentUser) {
+  const user = auth.currentUser;
+  if (!user) {
     resetCachedUserAiKeyStatus();
     return DEFAULT_UNAUTHENTICATED_STATUS;
   }
@@ -243,20 +437,62 @@ export async function getUserAiKeyStatus(): Promise<UserAiKeyStatus> {
     try {
       const expressRes = await callExpressKeyEndpoint<UserAiKeyStatus>('GET', '/api/user/ai-key');
       if (!expressRes.delegateToFunctions && expressRes.data) {
+        if (expressRes.data.storageMode === 'client_firestore') {
+          const clientDoc = await readClientAiSecretDoc(user.uid);
+          const merged: UserAiKeyStatus = {
+            hasPersonalKey: Boolean(clientDoc.envelope),
+            keyLast4: clientDoc.envelope?.keyLast4 || null,
+            verifiedAt: clientDoc.verifiedAt,
+            updatedAt: clientDoc.updatedAt,
+            sharedFallbackAvailable: expressRes.data.sharedFallbackAvailable,
+            keySource: clientDoc.envelope
+              ? 'personal'
+              : expressRes.data.sharedFallbackAvailable
+                ? 'shared'
+                : 'none',
+            storageMode: 'client_firestore',
+            persistentEncryption: expressRes.data.persistentEncryption,
+          };
+          notifyStatusListeners(merged);
+          return merged;
+        }
         notifyStatusListeners(expressRes.data);
         return expressRes.data;
       }
     } catch (err) {
-      if (err instanceof AiServiceError && err.statusCode === 401) {
+      if (err instanceof AiServiceError && (err.statusCode === 401 || err.code === 'FIRESTORE_VAULT_ERROR')) {
         throw err;
       }
-      // Fall through cleanly to Firebase Functions callable
+      // Fall through cleanly to Firebase Functions callable / client Firestore check
     }
   }
 
-  const fbStatus = await invokeManageUserAiKeyCallable<UserAiKeyStatus>({ action: 'status' });
-  notifyStatusListeners(fbStatus);
-  return fbStatus;
+  try {
+    const fbStatus = await invokeManageUserAiKeyCallable<UserAiKeyStatus>({ action: 'status' });
+    notifyStatusListeners(fbStatus);
+    return fbStatus;
+  } catch (callableErr) {
+    // On static hosts where Cloud Functions aren't deployed yet, still read saved key metadata from Firestore if present
+    try {
+      const clientDoc = await readClientAiSecretDoc(user.uid);
+      if (clientDoc.envelope) {
+        const localStatus: UserAiKeyStatus = {
+          hasPersonalKey: true,
+          keyLast4: clientDoc.envelope.keyLast4 || null,
+          verifiedAt: clientDoc.verifiedAt,
+          updatedAt: clientDoc.updatedAt,
+          sharedFallbackAvailable: false,
+          keySource: 'personal',
+          storageMode: 'client_firestore',
+        };
+        notifyStatusListeners(localStatus);
+        return localStatus;
+      }
+    } catch {
+      // Ignore fallback read failure and rethrow original callable error
+    }
+    throw callableErr;
+  }
 }
 
 export async function saveUserAiKey(rawApiKey: string): Promise<UserAiKeyStatus> {
@@ -274,8 +510,12 @@ export async function saveUserAiKey(rawApiKey: string): Promise<UserAiKeyStatus>
       apiKey: validation.cleaned,
     });
     if (!expressRes.delegateToFunctions && expressRes.data) {
-      notifyStatusListeners(expressRes.data);
-      return expressRes.data;
+      if (expressRes.data.storageMode === 'client_firestore' && expressRes.data.encryptedEnvelope) {
+        await writeClientAiSecretDoc(expressRes.data.encryptedEnvelope);
+      }
+      const clean = sanitizeStatusForUi(expressRes.data);
+      notifyStatusListeners(clean);
+      return clean;
     }
   }
 
@@ -301,13 +541,26 @@ export async function testUserAiKey(candidateApiKey?: string): Promise<UserAiKey
 
   const hostname = getRuntimeHostname();
   if (shouldAttemptExpressEndpoint(hostname)) {
+    const body: Record<string, unknown> = {};
+    if (trimmed) {
+      body.apiKey = trimmed;
+    } else {
+      const envelope = await getUserAiKeyEnvelopeForRequest();
+      if (envelope) {
+        body.encryptedEnvelope = envelope;
+      }
+    }
+
     const expressRes = await callExpressKeyEndpoint<UserAiKeyTestResult>(
       'POST',
       '/api/user/ai-key/test',
-      trimmed ? { apiKey: trimmed } : {}
+      body
     );
     if (!expressRes.delegateToFunctions && expressRes.data) {
-      if (!trimmed) {
+      if (!trimmed && expressRes.data.ok && expressRes.data.keySource === 'personal') {
+        if (expressRes.data.storageMode === 'client_firestore' && auth.currentUser?.uid) {
+          await markClientAiSecretVerified(auth.currentUser.uid);
+        }
         await getUserAiKeyStatus().catch(() => null);
       }
       return expressRes.data;
@@ -325,16 +578,23 @@ export async function testUserAiKey(candidateApiKey?: string): Promise<UserAiKey
 }
 
 export async function deleteUserAiKey(): Promise<UserAiKeyStatus> {
+  const user = auth.currentUser;
   const hostname = getRuntimeHostname();
   if (shouldAttemptExpressEndpoint(hostname)) {
     const expressRes = await callExpressKeyEndpoint<UserAiKeyStatus>('DELETE', '/api/user/ai-key');
     if (!expressRes.delegateToFunctions && expressRes.data) {
+      if (expressRes.data.storageMode === 'client_firestore' && user?.uid) {
+        await deleteClientAiSecretDoc(user.uid);
+      } else {
+        cachedEnvelope = null;
+      }
       notifyStatusListeners(expressRes.data);
       return expressRes.data;
     }
   }
 
   const fbStatus = await invokeManageUserAiKeyCallable<UserAiKeyStatus>({ action: 'delete' });
+  cachedEnvelope = null;
   notifyStatusListeners(fbStatus);
   return fbStatus;
 }

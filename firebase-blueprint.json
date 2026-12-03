@@ -530,7 +530,7 @@
     },
     "user_ai_secrets/{userId}": {
       "schema": "user_ai_secret",
-      "description": "Server-locked per-user encrypted Gemini API key vault (denied for all client SDK reads and writes)."
+      "description": "Owner-strict per-user AES-256-GCM encrypted Gemini API key vault (ciphertext only; no listing or cross-user access)."
     }
   }
 }

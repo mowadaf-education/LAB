@@ -157,7 +157,8 @@ async function startServer() {
   app.post('/api/user/ai-key/test', requireAuth, userGeminiLimiter, async (req: AuthRequest, res: Response) => {
     try {
       const candidateApiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey : undefined;
-      const result = await testUserAiKey(req.user!.uid, candidateApiKey);
+      const clientEnvelope = req.body?.encryptedEnvelope;
+      const result = await testUserAiKey(req.user!.uid, candidateApiKey, clientEnvelope);
       return res.status(200).json(result);
     } catch (error) {
       return sendVaultError(res, error);
@@ -178,7 +179,11 @@ async function startServer() {
     let resolvedKeySource: 'personal' | 'shared' = 'shared';
     try {
       const preferPersonalKey = Boolean(req.body?.preferPersonalKey);
-      const resolvedKey = await resolveGeminiKeyForUser(req.user?.uid, { preferPersonalKey });
+      const encryptedEnvelope = req.body?.encryptedEnvelope;
+      const resolvedKey = await resolveGeminiKeyForUser(req.user?.uid, {
+        preferPersonalKey,
+        encryptedEnvelope,
+      });
       resolvedKeySource = resolvedKey.keySource;
       const apiKey = resolvedKey.apiKey;
 
@@ -272,7 +277,11 @@ async function startServer() {
     let resolvedKeySource: 'personal' | 'shared' = 'shared';
     try {
       const preferPersonalKey = Boolean(req.body?.preferPersonalKey);
-      const resolvedKey = await resolveGeminiKeyForUser(req.user?.uid, { preferPersonalKey });
+      const encryptedEnvelope = req.body?.encryptedEnvelope;
+      const resolvedKey = await resolveGeminiKeyForUser(req.user?.uid, {
+        preferPersonalKey,
+        encryptedEnvelope,
+      });
       resolvedKeySource = resolvedKey.keySource;
       const apiKey = resolvedKey.apiKey;
 

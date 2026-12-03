@@ -17,7 +17,7 @@ import {
   shouldAttemptExpressEndpoint,
   shouldDelegateExpressToCloudFunctions,
 } from '../utils/aiEndpointUtils';
-import { getCachedUserHasPersonalKey } from './userAiKeyService';
+import { getCachedUserHasPersonalKey, getUserAiKeyEnvelopeForRequest } from './userAiKeyService';
 
 // ── اسم الموديل في مكان واحد — غيّره هنا فقط إذا احتجت ─────────────────────
 const GEMINI_MODEL = "gemini-4-hydrogen";
@@ -158,6 +158,17 @@ function mapFirebaseFallbackError(err: unknown, isStaticHost: boolean): AiServic
       statusCode: 503,
     });
   }
+  if (
+    fbCode.includes('not-found') ||
+    fbCode.includes('internal') ||
+    fbCode.includes('unavailable') ||
+    msg.toLowerCase() === 'internal'
+  ) {
+    return new AiServiceError(formatGeminiHttpError(405, '', isStaticHost), {
+      code: detailCode || 'FUNCTIONS_UNAVAILABLE',
+      statusCode: 503,
+    });
+  }
   return new AiServiceError(formatGeminiHttpError(405, '', isStaticHost), {
     code: detailCode || 'FUNCTIONS_UNAVAILABLE',
     statusCode: 405,
@@ -181,6 +192,7 @@ export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
   }
 
   if (tryExpress) {
+    const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch(() => null) : null;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
         const headers: Record<string, string> = {
@@ -196,6 +208,7 @@ export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
           body: JSON.stringify({
             ...reqBody,
             ...(preferPersonalKey ? { preferPersonalKey: true } : {}),
+            ...(encryptedEnvelope ? { encryptedEnvelope } : {}),
           })
         });
         const contentType = res.headers.get('content-type') || '';
@@ -1356,6 +1369,7 @@ export async function identifyGlasswareWithAI(params: {
 
   if (tryExpress) {
     const preferPersonalKey = getCachedUserHasPersonalKey();
+    const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch(() => null) : null;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
@@ -1372,6 +1386,7 @@ export async function identifyGlasswareWithAI(params: {
         mimeType: safeMimeType,
         catalogSummary: safeCatalogSummary,
         ...(preferPersonalKey ? { preferPersonalKey: true } : {}),
+        ...(encryptedEnvelope ? { encryptedEnvelope } : {}),
       }),
     });
 

@@ -69,3 +69,31 @@ test('classifyGeminiApiError differentiates invalid personal keys vs shared quot
   assert.equal(sharedQuota.code, 'KEY_QUOTA_EXCEEDED');
   assert.equal(sharedQuota.statusCode, 429);
 });
+
+test('sanitizeClientEncryptedEnvelope validates uid ownership and envelope shape', async () => {
+  const { sanitizeClientEncryptedEnvelope, saveUserAiKey, resolveGeminiKeyForUser } = await import('./userAiKeyVault.ts');
+  const secret = 'test-vault-encryption-secret-32-chars-min';
+  process.env.AI_KEY_ENCRYPTION_SECRET = secret;
+
+  const env = encryptApiKey('rnd_custom_user_key_123456', secret);
+  assert.ok(sanitizeClientEncryptedEnvelope({ uid: 'user-1', ...env }, 'user-1'));
+  assert.equal(sanitizeClientEncryptedEnvelope({ uid: 'other-user', ...env }, 'user-1'), null);
+  assert.equal(sanitizeClientEncryptedEnvelope({ ...env, encryptedKey: 'short' }, 'user-1'), null);
+
+  // Also test saveUserAiKey + resolveGeminiKeyForUser with ephemeral secret fallback
+  delete process.env.AI_KEY_ENCRYPTION_SECRET;
+  const saved = await saveUserAiKey('user-ephemeral-test', 'rnd_custom_user_key_987654');
+  assert.equal(saved.hasPersonalKey, true);
+  assert.equal(saved.keyLast4, '7654');
+  assert.equal(saved.storageMode, 'client_firestore');
+  assert.equal(saved.persistentEncryption, false);
+  assert.ok(saved.encryptedEnvelope);
+
+  const resolved = await resolveGeminiKeyForUser('user-ephemeral-test', {
+    preferPersonalKey: true,
+    encryptedEnvelope: saved.encryptedEnvelope,
+  });
+  assert.equal(resolved.apiKey, 'rnd_custom_user_key_987654');
+  assert.equal(resolved.keySource, 'personal');
+});
+

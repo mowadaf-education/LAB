@@ -7,7 +7,7 @@
 - Any document in the `users` collection MUST only be accessible to the user whose UID matches the document ID, or by Admins.
 - Users cannot read or write data belonging to another `schoolId`.
 - Sensitive fields like `userId` in logs must match the `request.auth.uid`.
-- Any document in `user_ai_secrets/{uid}` contains server-encrypted Gemini API keys (`encryptedKey`, `iv`, `authTag`) and MUST deny ALL client SDK `read`, `list`, and `write` operations (`allow read, write: if false;`), remaining exclusively accessible to Firebase Admin SDK / Cloud Functions.
+- Any document in `user_ai_secrets/{uid}` contains server-encrypted Gemini API key ciphertext (`encryptedKey`, `iv`, `authTag`) and MUST be strictly restricted to `request.auth.uid == uid` with schema validation and `allow list: if false;`.
 
 ## 2. The "Dirty Dozen" Payloads (Red Team Test Cases)
 
