@@ -164,7 +164,7 @@ export function buildUnifiedInventoryCsv(params: {
     rows.push([
       'بطاقات الجرد والعتاد',
       eq.serialNumber || '—',
-      eq.smartNameAr || eq.name || '—',
+      eq.name || eq.smartNameAr || '—',
       eq.totalQuantity ?? 0,
       eq.status === 'functional' ? 'جيدة' : eq.status === 'maintenance' ? 'تحتاج صيانة' : eq.status === 'broken' ? 'عاطلة' : eq.status,
       eq.location || 'مخبر الوسائل',

@@ -1,28 +1,24 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Building2, 
-  MapPin, 
-  School, 
-  User, 
-  Phone, 
-  Mail, 
-  Calendar, 
-  CheckCircle2, 
-  ArrowLeft, 
-  ArrowRight, 
-  Sparkles, 
-  ShieldCheck, 
-  Database, 
+import {
+  School,
+  User,
+  Phone,
+  Mail,
+  Calendar,
+  ArrowLeft,
+  ArrowRight,
+  Sparkles,
+  ShieldCheck,
+  Database,
   AlertCircle,
   X
 } from 'lucide-react';
 import { auth } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
-import { 
-  saveOrUpdateRegisteredSchool, 
-  generateCanonicalSchoolId,
-  findRegisteredSchool 
+import {
+  saveOrUpdateRegisteredSchool,
+  generateCanonicalSchoolId
 } from '../services/schoolLinkingService';
 import { ALGERIAN_WILAYAS, getWilayaName } from '../constants/wilayas';
 import logo from '/ministry-logo.png';
@@ -64,7 +60,7 @@ export default function DirectorOnboardingModal({
     currentDirectorate !== 'مديرية التربية' ? currentDirectorate : `مديرية التربية لولاية ${getWilayaName(wilaya)}`
   );
   const [commune, setCommune] = useState(currentCommune || userProfile?.institution ? 'سيدي عقبة' : '');
-  const [address, setAddress] = useState('');
+  const [address] = useState('');
   
   // Director info
   const [directorName, setDirectorName] = useState(userProfile?.name || 'مدير المؤسسة');

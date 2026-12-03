@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db } from '../firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
@@ -19,15 +19,12 @@ import {
 import type { BulkSmartUpdateOptions } from '../components/ChemicalBulkConfirmModal';
 import { findDuplicateChemicalIds } from '../utils/chemistryCalc';
 import { notifyGlobal } from '../context/FeedbackContext';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import { PDFService } from '../services/pdfService';
-import { PrintService } from '../services/printService';
-import { Chemical, GHS_ICONS, GHS_LABELS, getGhsIcon, getGhsLabel } from '../types/chemicals';
-import { formatOfficialRankTitle, formatSchoolWithCommune, getCurrentAcademicYear, resolveActiveFiscalYear, resolveActiveLabRank } from '../lib/utils';
+import { Chemical, getGhsIcon, getGhsLabel } from '../types/chemicals';
+import { formatSchoolWithCommune, getCurrentAcademicYear, resolveActiveFiscalYear, resolveActiveLabRank } from '../lib/utils';
 import { usePrintSettings } from '../context/PrintSettingsContext';
-import { ChevronUp, ChevronDown, ArrowUp, ArrowDown } from 'lucide-react';
+import { ChevronUp, ChevronDown } from 'lucide-react';
 
 export type ChemicalStatusFilter = 'all' | 'danger' | 'expiring' | 'low' | 'incomplete' | 'duplicates';
 export type ChemicalStateFilter = 'all' | 'solid' | 'liquid' | 'gas';
@@ -85,7 +82,7 @@ export function useChemicalsLogic(isNested = false) {
     }, 4000);
   };
 
-  const formatDisplayDate = (dateStr: string) => {
+  const formatDisplayDate = (dateStr?: string) => {
     if (!dateStr) return 'غير محدد';
     if (!dateStr.includes('-')) return dateStr;
     const [year, month, day] = dateStr.split('-');
@@ -546,8 +543,6 @@ export function useChemicalsLogic(isNested = false) {
 
   const handlePrintList = () => {
     const hazardousCount = sortedChemicals.filter(c => (c.ghs && c.ghs.length > 0) || c.hazardClass === 'danger').length;
-    const today = new Date();
-    const formattedDate = today.toLocaleDateString('ar-DZ', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const officerRankTitle = resolveActiveLabRank(jobTitle, userProfile?.grade);
 
     const tableRows = sortedChemicals.map((c, index) => {

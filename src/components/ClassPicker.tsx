@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Search, Users, Check, Layers, Filter } from 'lucide-react';
 import { cn } from '../lib/utils';

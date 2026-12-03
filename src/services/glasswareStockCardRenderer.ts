@@ -7,7 +7,7 @@ import {
   PrintSettings,
   StockCardPrintOptions,
 } from '../types/printSettings';
-import { formatSchoolWithCommune, getCurrentAcademicYear, getCurrentFiscalYear, resolveActiveFiscalYear } from '../lib/utils';
+import { formatSchoolWithCommune, getCurrentFiscalYear, resolveActiveFiscalYear } from '../lib/utils';
 import {
   computeStockCardRowCounts,
   escapeHtml,
@@ -281,9 +281,6 @@ export function renderGlasswareStockCardsHtml(
   );
   const directorate = escapeHtml(
     schoolInfo.directorate || settings.institution.directorate || 'مديرية التربية'
-  );
-  const academicYear = escapeHtml(
-    schoolInfo.academicYear || settings.institution.academicYear || getCurrentAcademicYear(new Date(), true)
   );
   const fiscalYear = escapeHtml(
     schoolInfo.fiscalYear || settings.institution.fiscalYear || resolveActiveFiscalYear() || getCurrentFiscalYear()

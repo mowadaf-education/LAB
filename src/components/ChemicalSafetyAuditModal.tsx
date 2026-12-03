@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ShieldAlert, Sparkles, AlertTriangle, CheckCircle2, X, Search } from 'lucide-react';
 import { analyzeChemicalStorage, StorageAnalysisResult } from '../services/geminiService';

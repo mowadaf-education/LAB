@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
@@ -20,14 +20,11 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCw,
-  RotateCcw,
   RefreshCw,
   Globe,
   ChevronRight,
   ChevronLeft,
-  LayoutGrid,
-  Search,
-  BookOpen
+  LayoutGrid
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';

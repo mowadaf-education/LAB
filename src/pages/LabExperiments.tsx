@@ -1,29 +1,23 @@
 import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { 
-  FlaskConical, 
-  Plus, 
-  Search, 
-  Filter, 
-  Calendar, 
-  User, 
-  Users, 
-  BookOpen, 
+import {
+  FlaskConical,
+  Plus,
+  Search,
+  Filter,
+  Calendar,
+  User,
+  Users,
   ClipboardCheck,
   AlertTriangle,
   FileText,
   X,
   Check,
   ArrowRight,
-  Trash2,
-  Sparkles,
-  ClipboardList,
-  CheckCircle,
-  FileDown,
-  ListFilter
+  Trash2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { db, getUserCollection, handleFirestoreError, OperationType } from '../firebase';
+import { db, getUserCollection } from '../firebase';
 import { onSnapshot, query, addDoc, serverTimestamp, orderBy, getDocs, writeBatch, doc } from 'firebase/firestore';
 import { cn } from '../lib/utils';
 

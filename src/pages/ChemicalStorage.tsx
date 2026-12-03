@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { getUserCollection } from '../firebase';
 import { getDocs, query } from 'firebase/firestore';

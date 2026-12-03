@@ -361,22 +361,14 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
   const {
     items,
     paperFormat,
-    printSides,
     printScope,
-    directorate,
     schoolName,
-    commune,
-    includeOfficialHeader = true,
-    includeQrCode = true,
-    includeSupervisorStamp = true,
     colorMode = 'color',
     isEconomical = false,
     financialTableHeight = 'compact',
     printFontScale = 'normal',
     paperMargins = 'standard',
-    showDualCutLine = true,
     cardBorderStyle = 'classic',
-    includePageFooter = false,
     standaloneToolbar = false,
     orientation = 'auto',
     gutterMm = 0,
@@ -387,8 +379,6 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
     compactRows = false,
     highContrastBorders = false,
     printBackgrounds = true,
-    watermark = 'none',
-    customWatermarkText = '',
   } = options;
 
   const isTableScope = printScope === 'table';
@@ -410,7 +400,6 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
   const safeGutterMm = Math.max(0, Math.min(25, Number(gutterMm) || 0));
   const fontCss = resolveFontFamilyCss(fontFamily);
   const assetOrigin = getAssetOriginPrefix();
-  const watermarkText = resolveWatermarkText(watermark, customWatermarkText);
 
   const pageOrientation = orientation === 'auto' ? caps.orientation : orientation;
   const pagePaper = isA5 ? 'A5' : 'A4';
@@ -1266,7 +1255,6 @@ function renderRegistrySummaryTable(items: InventoryItemForPrint[], options: Inv
     customDisclaimer = '',
     showSignatures = true,
     reserveStampSpace = false,
-    printBackgrounds = true,
     tableStriped = false,
     compactRows = false,
   } = options;
@@ -1543,7 +1531,6 @@ function renderBilingualDidacticCardFront(
     printBackgrounds = true,
     highContrastBorders = false,
     cardBorderStyle = 'classic',
-    reserveStampSpace = false,
   } = options;
 
   const isA5 = paperFormat === 'A5';

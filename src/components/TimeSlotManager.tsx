@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Plus, Trash2, Save, X, Clock, Loader2, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useTimeSlots } from '../hooks/useTimeSlots';
-import { cn } from '../lib/utils';
 
 interface TimeSlotManagerProps {
   isOpen: boolean;

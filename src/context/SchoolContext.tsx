@@ -1,8 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { logger } from '../services/loggingService';
 import { auth, db } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
-import { doc, getDoc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { 
   findRegisteredSchool, 
   generateCanonicalSchoolId 
@@ -72,7 +71,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
     return '';
   });
 
-  const [address, setAddress] = useState('');
+  const [address] = useState('');
   const [jobTitle, setJobTitle] = useState(() => {
     if (typeof window !== 'undefined') {
       try {

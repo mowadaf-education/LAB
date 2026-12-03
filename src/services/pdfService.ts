@@ -4,8 +4,7 @@ import { PrintService } from './printService';
 import { PrintPreviewData, DEFAULT_PRINT_SETTINGS } from '../types/printSettings';
 import { formatSchoolWithCommune, getCurrentAcademicYear, normalizeLabSignersList, replaceDefaultAndLegacyLabRanks, resolveActiveLabRank } from '../lib/utils';
 import { buildActivityRequestPrintHtml, getActivityPaperDimensions } from '../utils/activityRequestPrintUtils';
-import { buildMinistryHeaderHtml, escapePrintHtml, normalizeRankText } from './printCore';
-import logo from '/ministry-logo.png';
+import { buildMinistryHeaderHtml } from './printCore';
 
 export interface SchoolInfo {
   country?: string;
@@ -1347,7 +1346,6 @@ export class PDFService {
     const fmt = options.formatType || 'correspondence';
     const orient = options.orientation || 'portrait';
     const isLandscape = orient === 'landscape';
-    const paperSize = (options.paperSize || 'a4').toLowerCase();
     const dateStr = options.date || new Date().toISOString().split('T')[0];
     const activeLabRank = resolveActiveLabRank(options.sender);
     const signers = options.signers && options.signers.length > 0

@@ -1,22 +1,47 @@
 import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { db, getUserCollection } from '../firebase';
+import { getUserCollection } from '../firebase';
 import { getDocs, addDoc, updateDoc, deleteDoc, doc, setDoc, getDoc, query, orderBy, serverTimestamp } from 'firebase/firestore';
-import { 
-  Wallet, Receipt, Users, Plus, Trash2, Edit, CheckCircle2, 
-  Clock, XCircle, FileText, ShoppingCart, AlertCircle, 
-  TrendingDown, TrendingUp, Save, X, Phone, Mail, MapPin,
-  Printer, BookOpen, FlaskConical, Beaker, Cpu, Dna, ShieldAlert,
-  PackageCheck, Search, Filter, Sparkles, Check, ArrowRight, Eye, ChevronDown, Layers,
-  Download, FileDown
+import {
+  Wallet,
+  Users,
+  Plus,
+  Trash2,
+  Edit,
+  CheckCircle2,
+  Clock,
+  XCircle,
+  FileText,
+  ShoppingCart,
+  AlertCircle,
+  TrendingDown,
+  TrendingUp,
+  Save,
+  X,
+  Phone,
+  Mail,
+  MapPin,
+  Printer,
+  BookOpen,
+  FlaskConical,
+  Beaker,
+  Cpu,
+  Dna,
+  ShieldAlert,
+  PackageCheck,
+  Search,
+  Sparkles,
+  Eye,
+  Layers,
+  Download,
+  FileDown
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { usePdfPreview } from '../context/PdfPreviewContext';
-import { 
-  PURCHASE_ORDER_TEMPLATES, 
-  PurchaseOrderTemplate, 
-  calculateTemplateTotal, 
-  OrderTemplateItem 
+import {
+  PURCHASE_ORDER_TEMPLATES,
+  PurchaseOrderTemplate,
+  calculateTemplateTotal
 } from '../data/purchaseOrderTemplates';
 import { 
   PurchaseOrderPrintService, 
@@ -71,7 +96,7 @@ export default function BudgetPurchases() {
   const { openPrintPreview } = usePrintSettings();
   const { notify, confirm } = useFeedback();
   const [activeTab, setActiveTab] = useState<'orders' | 'templates' | 'suppliers' | 'budget'>('orders');
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
   
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
@@ -105,7 +130,7 @@ export default function BudgetPurchases() {
 
   const [showBudgetModal, setShowBudgetModal] = useState(false);
   const [showTemplateSelectorModal, setShowTemplateSelectorModal] = useState(false);
-  const [isPrinting, setIsPrinting] = useState(false);
+  const [isPrinting] = useState(false);
 
   useEffect(() => {
     fetchData();

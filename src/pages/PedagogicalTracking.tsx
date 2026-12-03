@@ -1,6 +1,6 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { BookOpen, CheckCircle2, AlertCircle, ArrowLeft, Plus, Download, Filter, Search, MoreVertical, Trash2, Edit2, TrendingUp, FileText, Calendar, ExternalLink, Sparkles } from 'lucide-react';
+import { CheckCircle2, AlertCircle, ArrowLeft, Plus, Search, Edit2, TrendingUp, FileText, Calendar, ExternalLink, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
@@ -8,7 +8,6 @@ import { cn } from '../lib/utils';
 import { CURRICULUM_DB } from '../data/curriculumData';
 import { onSnapshot, query } from 'firebase/firestore';
 import { getUserCollection, handleFirestoreError, OperationType } from '../firebase';
-import { useTimeSlots } from '../hooks/useTimeSlots';
 import TimeSlotManager from '../components/TimeSlotManager';
 import { Clock } from 'lucide-react';
 import { analyzePedagogicalTracking, PedagogicalInsight } from '../services/geminiService';
@@ -43,7 +42,6 @@ const INITIAL_DATA: TrackingEntry[] = [];
 export default function PedagogicalTracking() {
   const { schoolId } = useSchool();
   const navigate = useNavigate();
-  const { timeSlots } = useTimeSlots();
   const [isTimeManagerOpen, setIsTimeManagerOpen] = useState(false);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [entries, setEntries] = useState<TrackingEntry[]>(INITIAL_DATA);

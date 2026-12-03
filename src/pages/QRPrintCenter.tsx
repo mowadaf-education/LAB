@@ -1,21 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { PrintService } from '../services/printService';
 import { getEquipment } from '../lib/api/equipment';
 import { getChemicals } from '../lib/api/chemicals';
-import { 
-  CheckSquare, 
-  Square, 
-  Printer, 
-  FlaskConical, 
-  Monitor, 
-  Sliders, 
-  Eye, 
-  Layers, 
-  Settings as SettingsIcon,
-  Search,
-  RotateCcw
+import {
+  CheckSquare,
+  Square,
+  Printer,
+  FlaskConical,
+  Monitor,
+  Sliders,
+  Eye,
+  Layers,
+  Search
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -41,7 +39,7 @@ interface Chemical {
 type TabType = 'equipment' | 'chemicals';
 
 export default function QRPrintCenter() {
-  const { schoolId, schoolName, commune } = useSchool();
+  const { schoolName, commune } = useSchool();
   const { settings, updateSettings, openPrintPreview } = usePrintSettings();
   const [activeTab, setActiveTab] = useState<TabType>('equipment');
   const [equipmentList, setEquipmentList] = useState<Equipment[]>([]);
@@ -56,7 +54,7 @@ export default function QRPrintCenter() {
   }[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isPrinting, setIsPrinting] = useState(false);
+  const [isPrinting] = useState(false);
   const [showConfigDrawer, setShowConfigDrawer] = useState(false);
 
   const qrConfig = settings.qrSticker;

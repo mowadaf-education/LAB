@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Sparkles, Check, Trash2, X, FileText, Plus } from 'lucide-react';
+import { Sparkles, Trash2, X, FileText, Plus } from 'lucide-react';
 import { parseChemicalsFromText, ParsedChemicalDraft } from '../services/geminiService';
 import { Chemical } from '../types/chemicals';
 

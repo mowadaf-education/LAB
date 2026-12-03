@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import { getDocs, addDoc, doc, setDoc, getDoc } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType, getUserCollection, auth } from '../firebase';
+import { doc, setDoc, getDoc } from 'firebase/firestore';
+import { db, auth } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
 
 export default function FirebaseSetup({ onComplete }: { onComplete?: () => void }) {

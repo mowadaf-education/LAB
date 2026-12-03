@@ -2,25 +2,24 @@ import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
-import { handleFirestoreError, OperationType, getUserCollection } from '../firebase';
-import { 
-  Plus, 
-  Printer, 
-  RotateCcw, 
-  Trash2, 
-  Save, 
-  User, 
-  Clock, 
-  MapPin, 
-  RefreshCw, 
-  FileText, 
-  AlertCircle, 
-  FileDown, 
-  Download, 
-  Eye, 
-  Edit3, 
+import { getUserCollection } from '../firebase';
+import {
+  Plus,
+  Printer,
+  RotateCcw,
+  Trash2,
+  Save,
+  User,
+  Clock,
+  MapPin,
+  RefreshCw,
+  FileText,
+  AlertCircle,
+  FileDown,
+  Download,
+  Eye,
+  Edit3,
   Layers,
-  Sparkles,
   ChevronDown,
   ExternalLink
 } from 'lucide-react';

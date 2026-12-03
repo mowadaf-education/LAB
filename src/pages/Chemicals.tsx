@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { Download, FolderInput, Printer, Sparkles, Trash2, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';

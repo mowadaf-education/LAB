@@ -97,7 +97,7 @@ type PrintScope = 'single' | 'all' | 'table';
 
 export default function InventoryCardsRegistry() {
   const { t, i18n } = useTranslation();
-  const { schoolId, schoolName, directorate, commune, academicYear, schoolLogo, jobTitle } = useSchool();
+  const { schoolName, directorate, commune, academicYear, schoolLogo, jobTitle } = useSchool();
   const [headerLogoSrc, setHeaderLogoSrc] = useState<string>(() => (schoolLogo || '').trim() || logo);
   useEffect(() => {
     setHeaderLogoSrc((schoolLogo || '').trim() || logo);
@@ -729,7 +729,7 @@ export default function InventoryCardsRegistry() {
           cardTemplate,
           directorate: directorate || globalSettings.institution.directorate,
           schoolName: schoolName || globalSettings.institution.school,
-          commune: commune || globalSettings.institution.commune,
+          commune: commune || globalSettings.institution.commune || '',
           academicYear: academicYear || globalSettings.institution.academicYear || '2026/2027',
           includeOfficialHeader,
           includeQrCode,
@@ -851,7 +851,7 @@ export default function InventoryCardsRegistry() {
       cardTemplate,
       directorate: directorate || globalSettings.institution.directorate,
       schoolName: schoolName || globalSettings.institution.school,
-      commune: commune || globalSettings.institution.commune,
+      commune: commune || globalSettings.institution.commune || '',
       academicYear: academicYear || globalSettings.institution.academicYear || '2026/2027',
       includeOfficialHeader,
       includeQrCode,
@@ -1229,11 +1229,6 @@ export default function InventoryCardsRegistry() {
               const fichierVal = didacticDefaults.fichier.trim() || (isBlankFallback ? '' : getItemCategoryBilingual(item.name));
               const sectionVal = didacticDefaults.section.trim() || (isBlankFallback ? '' : 'مخبر العلوم / Labo Sciences');
               const affectationVal = didacticDefaults.affectation.trim() || item.location || '';
-              const unitPriceNum = item.price ? Number(String(item.price).replace(/[^\d.]/g, '')) : NaN;
-              const amountVal =
-                !isBlankFallback && !Number.isNaN(unitPriceNum) && unitPriceNum > 0 && item.totalQuantity > 0
-                  ? `${Math.round(unitPriceNum * item.totalQuantity).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} دج`
-                  : '—';
               const lineBorderStyle = lineStyle === 'solid' ? 'border-solid' : 'border-dotted';
 
               return (

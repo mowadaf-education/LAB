@@ -1,23 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { 
-  FileText, 
-  BookOpen, 
-  Scale, 
-  ShieldAlert, 
-  Search, 
-  Plus, 
-  Folder, 
-  MoreVertical, 
-  Download, 
-  Trash2, 
+import {
+  FileText,
+  BookOpen,
+  Scale,
+  ShieldAlert,
+  Search,
+  Plus,
+  Folder,
+  MoreVertical,
+  Download,
+  Trash2,
   Calendar,
-  Filter,
   FileUp,
   X,
-  ExternalLink,
   ChevronRight,
-  Info,
   Eye,
   UploadCloud,
   CheckCircle2
@@ -25,7 +22,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
-import { db, getUserCollection, handleFirestoreError, OperationType } from '../firebase';
+import { getUserCollection } from '../firebase';
 import { onSnapshot, query, addDoc, serverTimestamp, orderBy, deleteDoc, doc } from 'firebase/firestore';
 import { cn } from '../lib/utils';
 import { usePdfPreview } from '../context/PdfPreviewContext';

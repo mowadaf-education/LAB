@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, FileSpreadsheet, Download, FileDown, Settings, RefreshCw, Printer } from 'lucide-react';
 import { useSchool } from '../context/SchoolContext';

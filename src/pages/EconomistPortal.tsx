@@ -1,28 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { useUserRole } from '../context/UserRoleContext';
-import { onSnapshot, query, updateDoc, doc, orderBy, limit, addDoc, serverTimestamp } from 'firebase/firestore';
-import { db, getUserCollection, auth } from '../firebase';
-import { 
-  Wallet, 
-  Package, 
-  FileCheck, 
-  Coins, 
-  TrendingUp, 
-  CheckCircle2, 
-  Clock, 
-  Plus, 
-  Printer, 
-  FileText, 
-  Trash2, 
-  ArrowLeft, 
-  Building2, 
-  Sparkles, 
-  Calendar, 
-  AlertTriangle,
+import { onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
+import { getUserCollection, auth } from '../firebase';
+import {
+  Wallet,
+  Package,
+  Coins,
+  Plus,
+  Printer,
+  FileText,
+  Trash2,
+  ArrowLeft,
+  Sparkles,
   FileSpreadsheet,
   Layers,
-  Search,
   ExternalLink,
   Beaker,
   Scale,
@@ -38,7 +29,6 @@ import { usePrintSettings } from '../context/PrintSettingsContext';
 export default function EconomistPortal() {
   const { schoolId, schoolName, directorate, commune } = useSchool();
   const { openPrintPreview } = usePrintSettings();
-  const { setRole } = useUserRole();
   const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState<'budget' | 'inventory' | 'consumables' | 'scrapping' | 'templates'>('budget');
@@ -48,7 +38,6 @@ export default function EconomistPortal() {
   const [equipmentList, setEquipmentList] = useState<any[]>([]);
   const [consumablesList, setConsumablesList] = useState<any[]>([]);
   const [scrappingRecords, setScrappingRecords] = useState<any[]>([]);
-  const [searchTerm, setSearchTerm] = useState('');
 
   // Modal for new purchase requisition
   const [isNewPurchaseModalOpen, setIsNewPurchaseModalOpen] = useState(false);

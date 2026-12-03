@@ -1,12 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  Monitor, 
-  Search, 
-  Bell, 
-  Settings, 
-  TrendingUp, 
-  Filter, 
-  History, 
+import { useState, useEffect } from 'react';
+import {
+  Monitor,
+  Search,
+  Settings,
   Activity,
   ShieldCheck,
   RefreshCw,
@@ -27,11 +23,12 @@ import { useSchool } from '../context/SchoolContext';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import { PDFService } from '../services/pdfService';
+import { EquipmentType, TECHNICAL_EQUIPMENT_TYPES } from '../types/equipment';
 
 interface Equipment {
   id: string;
   name: string;
-  type: 'glassware' | 'tech' | 'other';
+  type: EquipmentType;
   serialNumber: string;
   status: 'functional' | 'maintenance' | 'broken';
   totalQuantity: number;
@@ -86,7 +83,10 @@ export default function TechInventory({ isNested = false }: { isNested?: boolean
   const [filterType, setFilterType] = useState<'all' | 'sensitive'>('all');
 
   useEffect(() => {
-    const q = query(getUserCollection(schoolId, 'equipment'), where('type', '==', 'tech'));
+    const q = query(
+      getUserCollection(schoolId, 'equipment'),
+      where('type', 'in', [...TECHNICAL_EQUIPMENT_TYPES])
+    );
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const items = snapshot.docs.map(doc => {
         const data = doc.data();

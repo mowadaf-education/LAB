@@ -1,12 +1,11 @@
-import React, { useState, useRef } from 'react';
-import { 
-  FileText, 
-  Plus, 
-  ArrowLeft, 
-  Download, 
-  Printer, 
-  Sparkles, 
-  CheckCircle2, 
+import React, { useState } from 'react';
+import {
+  FileText,
+  Plus,
+  Download,
+  Printer,
+  Sparkles,
+  CheckCircle2,
   AlertTriangle,
   ClipboardList,
   PenTool,
@@ -15,7 +14,6 @@ import {
   X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { useNavigate } from 'react-router-dom';
 import { cn, formatSchoolWithCommune } from '../lib/utils';
 
 import { findSmartForm, ensureApiKey } from '../services/geminiService';
@@ -43,7 +41,6 @@ export default function SmartForms() {
   const { schoolName, directorate, commune } = useSchool();
   const { openPrintPreview } = usePrintSettings();
   const { notify } = useFeedback();
-  const navigate = useNavigate();
   const [selectedTemplate, setSelectedTemplate] = useState<FormTemplate | null>(null);
   const [aiQuery, setAiQuery] = useState('');
   const [isFinding, setIsFinding] = useState(false);

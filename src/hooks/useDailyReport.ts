@@ -5,9 +5,8 @@ import { doc, getDoc, setDoc, query, where, getDocs, serverTimestamp, orderBy, o
 import { auth, db, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
 import { useTimeSlots } from './useTimeSlots';
 import { PDFService } from '../services/pdfService';
-import { PrintService } from '../services/printService';
 import { ReportRow, Teacher, InstitutionSettings, SavedReport, DaySummaryStats, RoutingType } from '../types/reports';
-import { cleanSchoolName, formatSchoolWithCommune, formatOfficialRankTitle, getNextWorkingDay, isDefaultFallbackLabRank, isGenericLabRolePlaceholder, normalizeLabSignersList, replaceDefaultAndLegacyLabRanks, resolveActiveLabRank } from '../lib/utils';
+import { cleanSchoolName, formatSchoolWithCommune, formatOfficialRankTitle, isDefaultFallbackLabRank, isGenericLabRolePlaceholder, normalizeLabSignersList, replaceDefaultAndLegacyLabRanks, resolveActiveLabRank } from '../lib/utils';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { ExperimentPreset } from '../data/labExperimentPresets';

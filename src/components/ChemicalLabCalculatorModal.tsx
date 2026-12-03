@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Calculator, Beaker, Droplets, X, ArrowDownToLine, AlertTriangle } from 'lucide-react';
 import { Chemical } from '../types/chemicals';

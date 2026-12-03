@@ -10,32 +10,26 @@ import { normalizeTeacherCode } from '../lib/api/teachers';
 import { getFraudDefenseAuthErrorMessage, isFraudDefenseAuthError } from '../utils/fraudDefense';
 import { validatePhoneNumber } from '../utils/authIdentifier';
 import { checkIdentifierAvailability, syncUserLoginAliases } from '../services/authIdentifierService';
-import { 
-  Building2, 
-  FileCheck, 
-  GraduationCap, 
-  Package, 
-  Wallet, 
-  Lock as LockIcon, 
-  User, 
-  Mail, 
-  Phone, 
-  School, 
-  MapPin, 
-  IdCard, 
-  CheckCircle2, 
-  AlertCircle, 
-  Eye, 
-  EyeOff, 
-  ArrowLeft, 
-  Sparkles,
+import {
+  Building2,
+  FileCheck,
+  GraduationCap,
+  Wallet,
+  Lock as LockIcon,
+  User,
+  Mail,
+  Phone,
+  School,
+  IdCard,
+  CheckCircle2,
+  AlertCircle,
+  Eye,
+  EyeOff,
+  ArrowLeft,
   ShieldCheck,
-  BookOpen,
   FlaskConical,
   Loader2,
   Briefcase,
-  Compass,
-  Utensils,
   Search,
   Award,
   AlertTriangle,
@@ -44,7 +38,6 @@ import {
 import { getWilayasList, getWilayaDetail } from '../services/schoolDirectoryService';
 import logo from '/ministry-logo.png';
 import { cn, resolveActiveLabRank } from '../lib/utils';
-import { useTheme } from '../context/ThemeContext';
 import { useSystemConfig } from '../context/SystemConfigContext';
 import { useUserRole, UserRole, UserProfileData, ROLE_CONFIGS } from '../context/UserRoleContext';
 import { ROUTES } from '../config/routes';
@@ -69,7 +62,6 @@ import {
 export default function Signup() {
   const navigate = useNavigate();
   const { setRole } = useUserRole();
-  const { isDarkMode } = useTheme();
   const { config: systemConfig } = useSystemConfig();
 
   // Selected Decree 25-54 Category - starts null, user chooses
@@ -146,11 +138,6 @@ export default function Signup() {
   // Current commune data
   const currentCommune = currentDirData?.communes?.[selectedCommune]
     || (currentDirData?.communes && Object.values(currentDirData.communes).find((c: any) => c.name === selectedCommune));
-
-  // Cycles list derived from current commune
-  const cyclesList = currentCommune?.cycles
-    ? Object.keys(currentCommune.cycles)
-    : ['ابتدائي', 'متوسط', 'ثانوي'];
 
   // Schools list derived from current commune and cycle
   const schoolsList: any[] = (currentCommune?.cycles && selectedCycle && currentCommune.cycles[selectedCycle])

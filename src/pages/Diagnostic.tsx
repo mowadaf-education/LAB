@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { doc, setDoc, getDocFromServer, collection, addDoc, serverTimestamp } from 'firebase/firestore';
-import { db, auth, handleFirestoreError, OperationType } from '../firebase';
+import React, { useState } from 'react';
+import { doc, getDocFromServer, collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { db, auth } from '../firebase';
 import { RefreshCcw, CheckCircle2, XCircle, AlertTriangle, ShieldCheck, Database, Globe } from 'lucide-react';
 import { motion } from 'motion/react';
 

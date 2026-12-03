@@ -2,11 +2,31 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { db, getUserCollection, auth, checkIsAdmin } from '../firebase';
 import { collection, getDocs, addDoc, deleteDoc, doc, query, orderBy, serverTimestamp } from 'firebase/firestore';
-import { 
-  Scale, FileText, Search, Plus, Trash2, ExternalLink, 
-  Filter, FileArchive, X, BookOpen, UploadCloud, Calendar, 
-  FileSignature, Download, FileDown, Link2, CheckCircle2, AlertCircle, Eye,
-  Globe, Building2, ShieldCheck, Lock, Share2, Crown, Files, Sparkles
+import {
+  Scale,
+  FileText,
+  Search,
+  Plus,
+  Trash2,
+  ExternalLink,
+  Filter,
+  FileArchive,
+  X,
+  BookOpen,
+  UploadCloud,
+  Calendar,
+  FileSignature,
+  Download,
+  FileDown,
+  Link2,
+  CheckCircle2,
+  AlertCircle,
+  Eye,
+  Globe,
+  Building2,
+  ShieldCheck,
+  Crown,
+  Files
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { usePdfPreview } from '../context/PdfPreviewContext';
@@ -339,12 +359,6 @@ export default function SchoolLegislation() {
       category: getCategoryLabel(newDoc.category),
       description: newDoc.description
     });
-  };
-
-  const handleOpenFile = async (docItem: LegislationDoc) => {
-    if (!docItem.fileUrl) return;
-    // Prefer in-app PDF review modal for PDFs or images
-    handlePreviewDoc(docItem);
   };
 
   // Filter Documents

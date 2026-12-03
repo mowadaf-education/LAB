@@ -2,6 +2,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QRCodeSVG } from 'qrcode.react';
 import { formatSchoolWithCommune } from '../lib/utils';
+import { getEquipmentTypeLabel } from '../types/equipment';
+import { resolveEffectiveEquipmentType } from '../utils/equipmentCategory';
 
 export interface EquipmentStickerItem {
   id: string;
@@ -47,26 +49,12 @@ export interface EquipmentStickerOptions {
  */
 export function getEquipmentCategory(item: EquipmentStickerItem): string {
   if (item.category && item.category.trim()) return item.category.trim();
-  const name = (item.smartNameAr || item.name || '').toLowerCase();
-  if (name.includes('مجهر') || name.includes('عدسة') || name.includes('موشور') || name.includes('مرآة') || name.includes('منظار')) {
-    return 'عتاد بصري ومجهري';
-  }
-  if (name.includes('مولد') || name.includes('فولطمتر') || name.includes('أمبيرمتر') || name.includes('راسم') || name.includes('مقاومة') || name.includes('وشيعة') || name.includes('مكثفة')) {
-    return 'أجهزة كهربائية وإلكترونية';
-  }
-  if (name.includes('ميزان') || name.includes('ثرمومتر') || name.includes('محرار') || name.includes('دينامومتر') || name.includes('بارومتر')) {
-    return 'أجهزة قياس ومعايرة';
-  }
-  if (name.includes('أنبوب') || name.includes('بيشر') || name.includes('حوجلة') || name.includes('مخبار') || name.includes('دورق') || name.includes('قمع') || item.type === 'glassware') {
-    return 'زجاجيات وأدوات مخبرية';
-  }
-  if (name.includes('مجسم') || name.includes('هيكل') || name.includes('كرة أرضية') || name.includes('لوحة')) {
-    return 'وسائل إيضاح ومجسمات';
-  }
-  if (name.includes('منبع') || name.includes('مسخن') || name.includes('طرد مركزي') || name.includes('حمام مائي')) {
-    return 'تجهيزات مخبرية عامة';
-  }
-  return item.type === 'tech' ? 'أجهزة وتجهيزات تقنية' : 'عتاد وأدوات مخبرية';
+  const resolved = resolveEffectiveEquipmentType({
+    name: item.name,
+    smartNameAr: item.smartNameAr,
+    type: item.type as any,
+  });
+  return getEquipmentTypeLabel(resolved);
 }
 
 /**
@@ -209,7 +197,7 @@ export function generateEquipmentStickersHtml(options: EquipmentStickerOptions):
 
   // Render individual stickers
   const stickersHtml = expandedItems.map((item, index) => {
-    const itemName = item.smartNameAr || item.name || 'عتاد مخبري';
+    const itemName = item.name || item.smartNameAr || 'عتاد مخبري';
     const serialNumber = item.serialNumber || (index + 1).toString().padStart(2, '0');
     const category = getEquipmentCategory(item);
     const location = item.location || 'مخبر العلوم';

@@ -1,29 +1,25 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Printer, 
-  Download, 
-  FileDown, 
-  X, 
-  Sliders, 
-  FileText, 
-  Check, 
-  RotateCcw, 
-  Palette, 
-  Layout, 
-  Eye, 
-  ZoomIn, 
-  ZoomOut, 
-  Save, 
-  RefreshCw, 
+import {
+  Printer,
+  Download,
+  FileDown,
+  X,
+  Sliders,
+  Check,
+  RotateCcw,
+  Palette,
+  Layout,
+  Eye,
+  ZoomIn,
+  ZoomOut,
+  Save,
   FileSpreadsheet,
   Copy,
   ExternalLink,
-  Stamp,
   Heading,
   Layers,
   Sparkles,
-  ShieldCheck,
   CheckCheck
 } from 'lucide-react';
 import { usePrintSettings } from '../context/PrintSettingsContext';

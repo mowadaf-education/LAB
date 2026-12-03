@@ -1,30 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
-import { 
-  Beaker, 
-  TrendingUp, 
-  AlertTriangle, 
-  Calculator, 
-  History, 
-  Plus, 
-  FileText, 
+import {
+  Beaker,
+  AlertTriangle,
+  Plus,
   Sparkles,
   Search,
-  Filter,
   Trash2,
   Printer,
   CheckCircle,
   Package,
   Layers,
-  ArrowUp,
-  ArrowDown,
-  ArrowUpDown,
   Download,
   FileDown,
   Eye
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 import { cn, formatSchoolWithCommune } from '../lib/utils';
 import { useSqlCollection } from '../hooks/useSqlCollection';
 import { usePdfPreview } from '../context/PdfPreviewContext';
@@ -211,19 +203,18 @@ const INITIAL_GLASSWARE: Partial<GlasswareItem>[] = [
 ];
 
 export default function GlasswareBreakage({ isNested = false }: { isNested?: boolean }) {
-  const { schoolId, schoolName, directorate, commune, academicYear, jobTitle, educationLevel, schoolLogo } = useSchool();
+  const { schoolName, directorate, commune, academicYear, jobTitle, educationLevel, schoolLogo } = useSchool();
   const { userProfile } = useUserRole();
   const { openPdfPreview } = usePdfPreview();
   const { openPrintPreview } = usePrintSettings();
   const { notify, confirm } = useFeedback();
-  const { data: items, loading, invalidate } = 
+  const { data: items, invalidate } = 
     useSqlCollection<GlasswareItem>('glassware_inventory', '/api/db/glassware');
 
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState('');
-  const [isAdding, setIsAdding] = useState(false);
-  const [sortField, setSortField] = useState<keyof GlasswareItem | 'none'>('none');
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  const [sortField] = useState<keyof GlasswareItem | 'none'>('none');
+  const [sortDirection] = useState<'asc' | 'desc'>('asc');
 
   const handleSeedData = async () => {
     if (items.length > 0) {

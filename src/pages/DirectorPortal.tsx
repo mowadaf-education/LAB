@@ -1,26 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { useUserRole } from '../context/UserRoleContext';
-import { onSnapshot, query, updateDoc, doc, orderBy, limit } from 'firebase/firestore';
-import { db, getUserCollection, auth } from '../firebase';
-import { 
-  Building2, 
-  ShieldCheck, 
-  Award, 
-  FileCheck, 
-  Printer, 
-  Download, 
-  TrendingUp, 
-  AlertTriangle, 
-  Package, 
-  FlaskConical, 
-  Users, 
-  Coins, 
-  CheckCircle2, 
-  Eye, 
-  MessageSquare, 
-  ChevronRight, 
-  X, 
+import { onSnapshot, updateDoc, doc } from 'firebase/firestore';
+import { getUserCollection, auth } from '../firebase';
+import {
+  Building2,
+  ShieldCheck,
+  Award,
+  Printer,
+  TrendingUp,
+  AlertTriangle,
+  Package,
+  Coins,
+  CheckCircle2,
+  X,
   ExternalLink,
   School,
   BarChart3,
@@ -29,7 +21,7 @@ import {
   FileText
 } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 import { cn, resolveActiveLabRank } from '../lib/utils';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
@@ -39,7 +31,6 @@ import { usePrintSettings } from '../context/PrintSettingsContext';
 export default function DirectorPortal() {
   const { schoolId, schoolName, directorate, commune, hasCompletedSchoolSetup, jobTitle } = useSchool();
   const activeLabRank = resolveActiveLabRank(jobTitle);
-  const { setRole } = useUserRole();
   const { openPrintPreview } = usePrintSettings();
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
 
@@ -350,7 +341,6 @@ export default function DirectorPortal() {
           <div className="grid grid-cols-1 gap-4">
             {dailyReports.map((report) => {
               const hasDirectorNotes = !!report.observations?.directorNotes || report.directorVisa;
-              const hasCensorNotes = !!report.observations?.supervisorNotes || report.censorVisa;
 
               return (
                 <div

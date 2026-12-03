@@ -1,11 +1,18 @@
 import { Equipment } from '../../types/equipment';
+import { classifyEquipmentType } from '../../utils/equipmentCategory';
 import { createHybridCollectionClient } from './hybridCollection';
 
 const client = createHybridCollectionClient<Equipment>({
   collectionKey: 'equipment',
   buildDefaultPayload: (data) => ({
     name: data.name || 'صنف بدون اسم',
-    type: data.type || 'other',
+    type: classifyEquipmentType({
+      name: data.name,
+      smartNameAr: data.smartNameAr,
+      smartDescriptionAr: data.smartDescriptionAr,
+      imageKeyword: data.imageKeyword,
+      rawType: data.type,
+    }),
     status: data.status || 'functional',
     totalQuantity: Number(data.totalQuantity) || 0,
     availableQuantity: data.availableQuantity !== undefined ? Number(data.availableQuantity) : (Number(data.totalQuantity) || 0),

@@ -1,4 +1,3 @@
-import React from 'react';
 import { Trash2, ShieldAlert, Lock, ArrowRight, Mail, HelpCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../config/routes';

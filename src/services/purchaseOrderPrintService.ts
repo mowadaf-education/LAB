@@ -43,8 +43,6 @@ export interface SchoolPrintInfo {
 function numberToArabicWords(amount: number): string {
   if (!amount || amount <= 0) return 'صفر دينار جزائري';
   
-  const units = ['', 'واحد', 'اثنان', 'ثلاثة', 'أربعة', 'خمسة', 'ستة', 'سبعة', 'ثمانية', 'تسعة', 'عشرة'];
-  
   // Format with clean thousands separator
   const formatted = new Intl.NumberFormat('ar-DZ').format(Math.round(amount));
   return `${formatted} دينار جزائري فقط لا غير`;

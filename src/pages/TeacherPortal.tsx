@@ -1,32 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
-import { onSnapshot, query, addDoc, serverTimestamp, doc, updateDoc, deleteDoc } from 'firebase/firestore';
-import { db, getUserCollection, auth } from '../firebase';
-import { 
-  GraduationCap, 
-  Calendar, 
-  Clock, 
-  FlaskConical, 
-  Beaker, 
-  AlertTriangle, 
-  CheckCircle2, 
-  Plus, 
-  Trash2, 
-  Send, 
-  RefreshCw, 
-  Search, 
-  BookOpen, 
-  Layers, 
-  FileText, 
-  Printer, 
-  ExternalLink, 
-  UserCheck, 
-  Info, 
+import { onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
+import { getUserCollection, auth } from '../firebase';
+import {
+  GraduationCap,
+  Calendar,
+  Clock,
+  FlaskConical,
+  Beaker,
+  AlertTriangle,
+  CheckCircle2,
+  Plus,
+  Trash2,
+  Send,
+  BookOpen,
+  Layers,
+  UserCheck,
   Sparkles,
-  ChevronRight,
   ShieldAlert,
-  SlidersHorizontal,
   X,
   Microscope,
   FileSpreadsheet,
@@ -34,7 +26,7 @@ import {
 } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn, formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
+import { cn, resolveActiveLabRank } from '../lib/utils';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 
@@ -48,8 +40,8 @@ interface RequestItem {
 }
 
 export default function TeacherPortal() {
-  const { schoolId, schoolName, directorate, commune, jobTitle } = useSchool();
-  const { teacherProfile, setRole, setTeacherLogin } = useUserRole();
+  const { schoolId, schoolName, jobTitle } = useSchool();
+  const { teacherProfile, setTeacherLogin } = useUserRole();
   const activeLabRank = resolveActiveLabRank(jobTitle);
 
   const [activeTab, setActiveTab] = useState<'request' | 'my-requests' | 'breakage' | 'schedule'>('request');
@@ -64,7 +56,7 @@ export default function TeacherPortal() {
   const [availableEquip, setAvailableEquip] = useState<{ id: string; name: string }[]>([]);
   const [availableChems, setAvailableChems] = useState<{ id: string; name: string; formula?: string }[]>([]);
   const [myRequests, setMyRequests] = useState<any[]>([]);
-  const [myBreakages, setMyBreakages] = useState<any[]>([]);
+  const [, setMyBreakages] = useState<any[]>([]);
 
   // Lab Booking Form State
   const [activityTitle, setActivityTitle] = useState('');

@@ -1,18 +1,15 @@
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  FlaskConical, 
-  Search, 
-  X, 
-  Plus, 
-  Check, 
-  BookOpen, 
-  Sparkles, 
-  Layers, 
-  Filter, 
-  Atom, 
-  Dna,
-  ArrowRight
+import {
+  FlaskConical,
+  Search,
+  X,
+  Plus,
+  Check,
+  Layers,
+  Filter,
+  Atom,
+  Dna
 } from 'lucide-react';
 import { LAB_EXPERIMENT_PRESETS, ExperimentPreset } from '../data/labExperimentPresets';
 import { cn } from '../lib/utils';

@@ -1,17 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { 
   Plus, 
   Search, 
   Wrench, 
   Calendar, 
-  AlertTriangle, 
   CheckCircle2, 
   Clock, 
   ChevronRight, 
-  Filter,
-  History,
-  MoreVertical,
   X,
   Save,
   Loader2,
@@ -25,8 +21,6 @@ import {
   Trash2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { db, getUserCollection, handleFirestoreError, OperationType } from '../firebase';
-import { onSnapshot, query, addDoc, serverTimestamp, updateDoc, doc, orderBy, getDocs, deleteDoc } from 'firebase/firestore';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMonths, subMonths, isToday } from 'date-fns';
 import { ar } from 'date-fns/locale';
 import { cn } from '../lib/utils';
@@ -41,19 +35,17 @@ import {
 import { Equipment } from '../types/equipment';
 
 import { analyzeMaintenance, MaintenanceInsight } from '../services/geminiService';
-import { Link } from 'react-router-dom';
 
 import { PDFService } from '../services/pdfService';
 
 export default function Maintenance() {
-  const { schoolId, schoolName, directorate } = useSchool();
+  const { schoolName, directorate } = useSchool();
   const { notify, confirm } = useFeedback();
-  const { data: logs, loading: logsLoading, invalidate: invalidateLogs } = 
+  const { data: logs, invalidate: invalidateLogs } = 
     useSqlCollection<MaintenanceLog>('maintenance', '/api/db/maintenance');
   const { data: equipment } = 
     useSqlCollection<Equipment>('equipment', '/api/db/equipment');
 
-  const loading = logsLoading;
   const [isAddingLog, setIsAddingLog] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
   const [currentMonth, setCurrentMonth] = useState(new Date());

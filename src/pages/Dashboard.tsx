@@ -34,6 +34,8 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { Helmet } from 'react-helmet-async';
 import { cn, resolveActiveLabRank } from '../lib/utils';
+import { getEquipmentTypeLabel } from '../types/equipment';
+import { classifyEquipmentType } from '../utils/equipmentCategory';
 import { ROUTES } from '../config/routes';
 import { useUserRole } from '../context/UserRoleContext';
 import { isRouteAllowedForRole } from '../config/permissions';
@@ -450,7 +452,10 @@ export default function Dashboard() {
 
                 batch.set(docRef, {
                   name: String(item['تعيين الجهاز'] || 'جهاز غير مسمى').trim(),
-                  type: typeRaw.includes('زجاج') ? 'glassware' : typeRaw.includes('جهاز') ? 'tech' : 'other',
+                  type: classifyEquipmentType({
+                    name: String(item['تعيين الجهاز'] || ''),
+                    rawType: typeRaw,
+                  }),
                   serialNumber: item['رقم الجرد'] || item['الرقم التسلسلي'] || '',
                   status: statusRaw.includes('سليم') ? 'functional' : statusRaw.includes('صيانة') ? 'maintenance' : 'broken',
                   totalQuantity: isNaN(quantity) ? 0 : quantity,
@@ -519,7 +524,13 @@ export default function Dashboard() {
         const docData = d.data() as any;
         return {
           'تعيين الجهاز': docData.name || '',
-          'النوع': docData.type === 'glassware' ? 'زجاجيات' : docData.type === 'tech' ? 'أجهزة' : 'أخرى',
+          'النوع': getEquipmentTypeLabel(
+            classifyEquipmentType({
+              name: docData.name,
+              smartNameAr: docData.smartNameAr,
+              rawType: docData.type,
+            })
+          ),
           'رقم الجرد': docData.serialNumber || '',
           'الرقم التسلسلي': docData.serialNumber || '',
           'الحالة': docData.status === 'functional' ? 'سليم' : docData.status === 'maintenance' ? 'صيانة' : 'تعطل',

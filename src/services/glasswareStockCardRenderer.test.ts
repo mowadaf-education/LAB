@@ -7,7 +7,6 @@ import {
 } from './glasswareStockCardRenderer';
 import { DEFAULT_PRINT_SETTINGS } from '../types/printSettings';
 import { getCurrentFiscalYear } from '../lib/utils';
-import type { GlasswareItem } from '../lib/api/glassware';
 
 const SAMPLE_ENTRY: ResolvedGlasswareCardEntry = {
   item: {

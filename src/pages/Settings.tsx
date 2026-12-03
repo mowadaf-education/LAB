@@ -2,15 +2,14 @@ import { useState, useEffect, useRef } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
-import { 
-  Settings, 
-  User, 
-  Shield, 
-  Database, 
-  CloudUpload, 
+import {
+  Settings,
+  User,
+  Shield,
+  Database,
+  CloudUpload,
   FileUp,
   History,
-  Bell,
   Globe,
   LogOut,
   Check,
@@ -21,7 +20,6 @@ import {
   MapPin,
   Plus,
   Trash2,
-  ChevronDown,
   Lock,
   Pencil,
   Loader2,
@@ -34,7 +32,6 @@ import {
   ShieldCheck,
   Printer,
   UploadCloud,
-  Image as ImageIcon,
   Sparkles,
   Eye,
   Calendar,

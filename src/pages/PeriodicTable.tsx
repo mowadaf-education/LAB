@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { elements, ElementData } from '../constants/elements';
 import { motion, AnimatePresence } from 'motion/react';
 import { Info, Maximize2, X, FlaskConical, Atom, Binary, Scale } from 'lucide-react';

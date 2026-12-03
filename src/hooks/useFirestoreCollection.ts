@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, useTransition } from 'react';
+import { useState, useRef, useEffect, useTransition } from 'react';
 import { logger } from '../services/loggingService';
 import { onSnapshot, Query, DocumentData } from 'firebase/firestore';
 
@@ -21,7 +21,7 @@ export function useFirestoreCollection<T = DocumentData>(
   const [data, setData] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
-  const [isPending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
 
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const transformFnRef = useRef(transformFn);

@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Activity, Play, Pause, RotateCcw, Download, Settings, ChevronDown, Check, MousePointerClick } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { ArrowLeft, Activity, Play, Pause, RotateCcw, Download, Check } from 'lucide-react';
+import { motion } from 'motion/react';
 import { 
   LineChart, 
   Line, 

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Trash2,
   Plus,
@@ -31,10 +31,9 @@ import {
   MessageSquare,
   MapPin,
   Building,
-  FileCheck,
   SlidersHorizontal,
   Archive,
-  RefreshCw,
+  RefreshCw
 } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { ROUTES } from '../config/routes';

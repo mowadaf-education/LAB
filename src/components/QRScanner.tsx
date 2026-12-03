@@ -1,8 +1,7 @@
-import React, { useRef, useState, useEffect } from 'react';
+import { useRef, useState, useEffect } from 'react';
 import jsQR from 'jsqr';
-import { Camera, X } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { useNavigate } from 'react-router-dom';
+import { X } from 'lucide-react';
+import { motion } from 'motion/react';
 
 interface QRScannerProps {
   onClose: () => void;
@@ -13,7 +12,6 @@ export default function QRScanner({ onClose, onScan }: QRScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState<string>('');
-  const [stream, setStream] = useState<MediaStream | null>(null);
 
   useEffect(() => {
     let animFrame: number;
@@ -22,7 +20,6 @@ export default function QRScanner({ onClose, onScan }: QRScannerProps) {
     const startCamera = async () => {
       try {
         const ms = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-        setStream(ms);
         currentStream = ms;
         if (videoRef.current) {
           videoRef.current.srcObject = ms;

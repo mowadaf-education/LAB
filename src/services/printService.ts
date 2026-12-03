@@ -3,7 +3,7 @@ import { formatSchoolWithCommune, getCurrentAcademicYear, resolveActiveLabRank, 
 import { sanitizeCustomCss } from '../utils/printCssUtils';
 import logo from '/ministry-logo.png';
 import DOMPurify from 'dompurify';
-import { buildMinistryHeaderHtml, BASE_RTL_PRINT_CSS } from './printCore';
+import { buildMinistryHeaderHtml } from './printCore';
 
 export function sanitizeHtml(rawHtml: string): string {
   if (!rawHtml) return '';
@@ -1329,7 +1329,6 @@ export class PrintService {
   ): string {
     const qrConfig = settings.qrSticker;
     const cols = qrConfig.gridColumns || 3;
-    const widthMm = qrConfig.stickerWidthMm || 63.5;
     const heightMm = qrConfig.stickerHeightMm || 38.1;
 
     return `

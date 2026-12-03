@@ -2,9 +2,6 @@ import React, { useMemo, useState } from 'react';
 import {
   School,
   Bell,
-  MessageSquare,
-  ShoppingCart,
-  ScrollText,
   Database,
   Search,
   Download,
@@ -19,10 +16,9 @@ import {
   Sparkles,
   HardDriveDownload,
   Terminal,
-  CheckCircle2,
-  ShieldAlert,
+  ShieldAlert
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import {
   collection,
   doc,

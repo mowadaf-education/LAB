@@ -1,32 +1,26 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { onSnapshot, query, addDoc, serverTimestamp, getDocs } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
-import { 
-  Plus, 
-  Printer, 
-  RotateCcw, 
-  Trash2, 
+import { onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
+import { handleFirestoreError, OperationType, getUserCollection } from '../firebase';
+import {
+  Plus,
+  Printer,
+  RotateCcw,
+  Trash2,
   Save,
-  ArrowRight,
   User,
   Calendar,
   FileText,
   Package,
   MapPin,
   RefreshCw,
-  Search,
-  FileDown,
-  Download,
-  Eye
+  Search
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn, formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
-import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { PDFService } from '../services/pdfService';
-import { PrintService } from '../services/printService';
 import { useFeedback } from '../context/FeedbackContext';
 
 interface LoanItem {
@@ -53,7 +47,6 @@ interface Equipment {
 
 export default function LoanRequest() {
   const { schoolId, schoolName, directorate, commune, academicYear, jobTitle } = useSchool();
-  const { openPdfPreview } = usePdfPreview();
   const { openPrintPreview } = usePrintSettings();
   const { confirm } = useFeedback();
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -211,28 +204,6 @@ export default function LoanRequest() {
       labManagerTitle: resolveActiveLabRank(jobTitle),
       principalTitle: 'المستعير (المستفيد من الإعارة)'
     };
-  };
-
-  const handleDownloadWord = () => {
-    const data = getDocumentData();
-    PDFService.exportLabReportWord(data);
-  };
-
-  const handleDownloadPDF = async () => {
-    const data = getDocumentData();
-    await PDFService.exportLabReportPDF({ ...data, save: true });
-  };
-
-  const handlePreviewPDF = async () => {
-    const data = getDocumentData();
-    const doc = await PDFService.exportLabReportPDF({ ...data, save: false });
-    const blob = doc.output('blob');
-    openPdfPreview({
-      file: blob,
-      title: data.title,
-      fileName: `loan_request_${loanNum.replace(/[/\\?%*:|"<>]/g, '_')}.pdf`,
-      category: 'إعارة التجهيزات'
-    });
   };
 
   const handlePrint = async () => {

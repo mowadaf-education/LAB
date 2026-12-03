@@ -10,16 +10,16 @@ import {
   updateLabSession 
 } from '../lib/api/studentClasses';
 import { createGlassware } from '../lib/api/glassware';
-import { Users, Grid, Plus, Trash2, Calendar, User, MessageSquare, CheckCircle2, ShieldAlert, Play, Square, Beaker, Save, X, WifiOff } from 'lucide-react';
+import { Users, Grid, Plus, Trash2, Calendar, User, CheckCircle2, ShieldAlert, Play, Square, Beaker, Save, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useFeedback } from '../context/FeedbackContext';
 
 export default function StudentGroups() {
-  const { schoolId } = useSchool();
+  useSchool();
   const { notify, confirm } = useFeedback();
   const [activeTab, setActiveTab] = useState<'classes' | 'sessions'>('sessions');
 
-  const { data: classesData, loading: classesLoading, invalidate: invalidateClasses, isOffline } = 
+  const { data: classesData, loading: classesLoading, invalidate: invalidateClasses } = 
     useSqlCollection<StudentClass>('student_classes', '/api/db/student-classes');
   const { data: sessionsData, loading: sessionsLoading, invalidate: invalidateSessions } = 
     useSqlCollection<LabSession>('lab_sessions', '/api/db/lab-sessions');

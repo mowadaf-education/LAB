@@ -1,21 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { 
-  Calendar as CalendarIcon, 
-  Clock, 
-  MapPin, 
-  Plus, 
-  ArrowLeft, 
-  FlaskConical, 
-  CheckCircle2, 
-  AlertCircle, 
-  Search, 
-  Trash2, 
+import {
+  Clock,
+  MapPin,
+  Plus,
+  ArrowLeft,
+  FlaskConical,
+  CheckCircle2,
+  AlertCircle,
+  Search,
+  Trash2,
   Edit2,
-  X, 
-  User, 
-  Users, 
-  Info
+  X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
@@ -36,11 +32,11 @@ const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربع�
 const TIME_SLOTS = ['08:00 - 09:00', '09:00 - 10:00', '10:00 - 11:00', '11:00 - 12:00', '13:00 - 14:00', '14:00 - 15:00', '15:00 - 16:00', '08:00 - 10:00', '10:00 - 12:00', '13:00 - 15:00'];
 
 export default function LabSchedule() {
-  const { schoolId } = useSchool();
+  useSchool();
   const { notify, confirm } = useFeedback();
   const navigate = useNavigate();
 
-  const { data: reservations, loading, invalidate } = 
+  const { data: reservations, invalidate } = 
     useSqlCollection<LabReservation>('lab_schedule', '/api/db/lab-schedule');
 
   const [filterLab, setFilterLab] = useState('');

@@ -1,4 +1,3 @@
-import React from 'react';
 import { ArrowRight, Scale, ShieldCheck, AlertCircle, FileText } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../config/routes';

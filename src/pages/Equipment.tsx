@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Helmet } from 'react-helmet-async';
 import {
   Beaker,
@@ -16,9 +16,7 @@ import {
   X,
   Printer,
   Package,
-  Database,
   Sparkles,
-  Map,
   FileText,
   RefreshCw,
   FileDown,
@@ -37,7 +35,12 @@ import {
   Tag,
   ShieldCheck,
   ChevronDown,
-  ExternalLink,
+  Eye,
+  Gauge,
+  Cpu,
+  Wrench,
+  Dna,
+  Sofa
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -50,9 +53,11 @@ import {
 } from '../services/glasswareStockCardPrintService';
 import { findGlasswareCatalogMatch } from '../data/glasswareCatalog';
 import {
-  Equipment as EquipmentType,
   EQUIPMENT_STATUS_OPTIONS,
+  EQUIPMENT_TYPE_OPTIONS,
+  EquipmentType as EquipmentCategory,
   getEquipmentStatusLabel,
+  getEquipmentTypeLabel,
 } from '../types/equipment';
 import type { Equipment } from '../types/equipment';
 import { useEquipmentLogic } from '../hooks/useEquipmentLogic';
@@ -61,10 +66,40 @@ import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { useTranslation } from 'react-i18next';
 import { notifyGlobal } from '../context/FeedbackContext';
-import { ROUTES } from '../config/routes';
 import { formatMaintenanceTimestamp } from '../utils/equipmentSort';
 import { EQUIPMENT_STATUS_PRINT_META } from '../utils/equipmentStatusPrint';
+import {
+  classifyEquipmentType,
+  getEquipmentCategoryBadgeStyle,
+  resolveEffectiveEquipmentType,
+} from '../utils/equipmentCategory';
 import * as XLSX from 'xlsx';
+import { buildEquipmentExportWorkbook } from '../utils/equipmentExcelService';
+
+function renderCategoryIcon(type: EquipmentCategory) {
+  switch (type) {
+    case 'glassware':
+      return <Beaker size={14} />;
+    case 'tech':
+      return <Monitor size={14} />;
+    case 'optics':
+      return <Eye size={14} />;
+    case 'measurement':
+      return <Gauge size={14} />;
+    case 'biology':
+      return <Dna size={14} />;
+    case 'tools':
+      return <Wrench size={14} />;
+    case 'it_exao':
+      return <Cpu size={14} />;
+    case 'safety':
+      return <ShieldCheck size={14} />;
+    case 'furniture':
+      return <Sofa size={14} />;
+    default:
+      return <Package size={14} />;
+  }
+}
 
 type HeaderMenuKind = 'print' | 'export' | null;
 
@@ -74,7 +109,6 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     schoolName,
     directorate,
     commune,
-    navigate,
     equipment,
     loading,
     searchTerm,
@@ -121,6 +155,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     handleDeleteEquipment,
     handleImportXLS,
     handleDownloadGeneralInventoryTemplate,
+    handleDownloadStarterExcelTemplate,
     handleExportGeneralInventoryXLS,
     handleInlineUpdate,
     handleQuickAddRow,
@@ -141,8 +176,11 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     handleBulkStatusUpdate,
     handleApproveUpdate,
     handleBulkSmartUpdate,
+    handleAutoClassifyAll,
+    isClassifyingTypes,
     filteredEquipment,
     statusCounts,
+    typeCounts,
     rowVirtualizer,
     parentRef,
     totalPieces,
@@ -162,6 +200,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
   const [isFitScreen, setIsFitScreen] = useState<boolean>(true);
   const [openMenu, setOpenMenu] = useState<HeaderMenuKind>(null);
   const menusRef = useRef<HTMLDivElement>(null);
+  const isTypeManuallyChosenRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -182,11 +221,13 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
   }, [openMenu]);
 
   const resetEquipmentForm = () => {
+    isTypeManuallyChosenRef.current = false;
     setIsAddModalOpen(false);
     setEditingEquipment(null);
     setNewEquipment({
       name: '',
       type: 'glassware',
+      typeManuallySet: false,
       serialNumber: '',
       status: 'functional',
       totalQuantity: 0,
@@ -218,10 +259,12 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
   };
 
   const openEditModal = (item: Equipment) => {
+    isTypeManuallyChosenRef.current = Boolean(item.typeManuallySet);
     setEditingEquipment(item);
     setNewEquipment({
       name: item.name,
-      type: item.type,
+      type: resolveEffectiveEquipmentType(item),
+      typeManuallySet: Boolean(item.typeManuallySet),
       serialNumber: item.serialNumber,
       status: item.status,
       totalQuantity: item.totalQuantity,
@@ -239,15 +282,6 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     });
     setIsAddModalOpen(true);
   };
-
-  const complementaryModules = [
-    { label: 'سجل بطاقات الجرد', path: ROUTES.INVENTORY_CARDS, icon: Database },
-    { label: 'الأجهزة التقنية', path: ROUTES.TECH_INVENTORY, icon: Monitor },
-    { label: 'الزجاجيات والكسور', path: ROUTES.GLASSWARE_BREAKAGE, icon: AlertTriangle },
-    { label: 'المستهلكات و SDS', path: ROUTES.CONSUMABLES_SDS, icon: Package },
-    { label: 'النفايات الكيميائية', path: ROUTES.CHEMICAL_WASTE, icon: Trash2 },
-    { label: 'الخريطة التربوية', path: ROUTES.EDUCATIONAL_MAP, icon: Map },
-  ];
 
   const activeOfficerRank = resolveActiveLabRank(jobTitle, userProfile?.grade);
 
@@ -450,7 +484,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors text-start cursor-pointer"
                   >
                     <FileSpreadsheet size={15} className="text-emerald-600 shrink-0" />
-                    <span>تصدير سجل الجرد العام (Excel)</span>
+                    <span>تصدير السجل الشامل (Excel)</span>
                   </button>
                   <button
                     type="button"
@@ -506,7 +540,19 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
                   >
                     <Download size={15} className="text-primary shrink-0" />
-                    <span>تحميل نموذج Excel الفارغ (8 أعمدة)</span>
+                    <span>تحميل نموذج Excel الشامل (كافة البيانات)</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      handleDownloadStarterExcelTemplate();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface/80 hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
+                  >
+                    <FileSpreadsheet size={15} className="text-on-surface/60 shrink-0" />
+                    <span>تحميل قالب فارغ لإضافة وسائل جديدة</span>
                   </button>
                 </div>
               )}
@@ -536,12 +582,50 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                 )}
                 <span>{t('equipment.btn_smart_update', 'تحديث ذكي للكل')}</span>
               </button>
+              <span className="h-4 w-px bg-outline/15" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => handleAutoClassifyAll(true)}
+                disabled={isClassifyingTypes || equipment.length === 0}
+                title="تصنيف جميع التجهيزات والوسائل تلقائياً حسب نوع كل جهاز"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold text-primary hover:bg-surface-container-low transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {isClassifyingTypes ? (
+                  <RefreshCw size={15} className="animate-spin" />
+                ) : (
+                  <Layers size={15} />
+                )}
+                <span>تصنيف تلقائي</span>
+              </button>
             </div>
 
             {/* Primary CTA */}
             <button
               type="button"
-              onClick={() => setIsAddModalOpen(true)}
+              onClick={() => {
+                isTypeManuallyChosenRef.current = false;
+                setEditingEquipment(null);
+                setNewEquipment({
+                  name: '',
+                  type: 'glassware',
+                  typeManuallySet: false,
+                  serialNumber: '',
+                  status: 'functional',
+                  totalQuantity: 0,
+                  availableQuantity: 0,
+                  brokenQuantity: 0,
+                  supplier: '',
+                  location: '',
+                  notes: '',
+                  source: '',
+                  price: '',
+                  registrationDate: '',
+                  exitDate: '',
+                  foundationalInventory: '',
+                  decennialReview: '',
+                });
+                setIsAddModalOpen(true);
+              }}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-black hover:bg-primary/90 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus size={16} />
@@ -670,16 +754,18 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
             <div className="flex items-center gap-1.5 bg-surface px-2.5 py-1.5 rounded-xl border border-outline/15">
               <Filter size={14} className="text-primary/55 shrink-0" />
               <select
-                aria-label="تصفية حسب النوع"
+                aria-label="تصفية حسب الصنف / التصنيف"
                 className="bg-transparent border-none text-xs font-bold text-primary focus:ring-0 cursor-pointer py-0.5 outline-none"
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value)}
               >
-                <option value="all">كل الأنواع</option>
-                <option value="glassware">زجاجيات مخبرية</option>
-                <option value="tech">أجهزة تقنية</option>
+                <option value="all">كل الأصناف والتصنيفات</option>
+                {EQUIPMENT_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label} ({typeCounts[opt.value] || 0})
+                  </option>
+                ))}
                 <option value="smart">محدّث ذكياً</option>
-                <option value="other">أخرى</option>
               </select>
             </div>
 
@@ -1069,7 +1155,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                   {rowVirtualizer.getVirtualItems().map((virtualRow) => {
                     const e = filteredEquipment[virtualRow.index];
                     const isSelected = selectedIds.includes(e.id);
-                    const displayName = e.smartNameAr || e.name;
+                    const displayName = e.name || e.smartNameAr || '';
                     const displayDate = e.registrationDate || e.foundationalInventory || '';
                     const displaySource = e.source || e.supplier || '';
 
@@ -1175,37 +1261,81 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
 
                         {/* تعيين الشيء */}
                         <td className="py-2 px-2 text-start relative">
-                          {isInlineEditMode ? (
-                            <div className="flex items-center gap-1.5 w-full">
-                              <span
-                                className="text-primary/50 shrink-0"
-                                title={e.type === 'tech' ? 'جهاز تقني' : 'زجاجيات / وسيلة'}
-                              >
-                                {e.type === 'tech' ? <Monitor size={14} /> : <Beaker size={14} />}
-                              </span>
-                              <input
-                                key={`${e.id}_name_${displayName}`}
-                                type="text"
-                                aria-label="تعيين الشيء"
-                                className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1.5 py-1 font-bold text-primary text-xs transition-colors truncate focus:truncate-none"
-                                defaultValue={displayName}
-                                placeholder="اسم الوسيلة..."
-                                onBlur={(ev) => triggerInlineEdit(e.id, 'name', ev.target.value)}
-                                onKeyDown={(ev) => {
-                                  if (ev.key === 'Enter') ev.currentTarget.blur();
-                                }}
-                              />
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-1.5 truncate">
-                              <span className="text-primary/50 shrink-0">
-                                {e.type === 'tech' ? <Monitor size={14} /> : <Beaker size={14} />}
-                              </span>
-                              <span className="font-bold text-primary truncate" title={displayName}>
-                                {displayName}
-                              </span>
-                            </div>
-                          )}
+                          {(() => {
+                            const effectiveType = resolveEffectiveEquipmentType(e);
+                            const categoryLabel = getEquipmentTypeLabel(effectiveType);
+                            const badgeStyle = getEquipmentCategoryBadgeStyle(effectiveType);
+
+                            if (isInlineEditMode) {
+                              return (
+                                <div className="flex flex-col gap-1 w-full">
+                                  <div className="flex items-center gap-1.5 w-full">
+                                    <span
+                                      className="text-primary/60 shrink-0"
+                                      title={categoryLabel}
+                                    >
+                                      {renderCategoryIcon(effectiveType)}
+                                    </span>
+                                    <input
+                                      key={`${e.id}_name_${displayName}`}
+                                      type="text"
+                                      aria-label="تعيين الشيء"
+                                      className="w-full bg-transparent hover:bg-surface-container-low/70 focus:bg-surface border border-transparent hover:border-outline/20 focus:border-primary focus:ring-1 focus:ring-primary rounded px-1.5 py-0.5 font-bold text-primary text-xs transition-colors truncate focus:truncate-none"
+                                      defaultValue={displayName}
+                                      placeholder="اسم الوسيلة..."
+                                      onBlur={(ev) => triggerInlineEdit(e.id, 'name', ev.target.value)}
+                                      onKeyDown={(ev) => {
+                                        if (ev.key === 'Enter') ev.currentTarget.blur();
+                                      }}
+                                    />
+                                  </div>
+                                  <div className="flex items-center gap-1 ps-5">
+                                    <select
+                                      aria-label="الصنف / التصنيف"
+                                      value={effectiveType}
+                                      onChange={(ev) => triggerInlineEdit(e.id, 'type', ev.target.value)}
+                                      className={cn(
+                                        'max-w-full rounded-md border px-1.5 py-0.5 text-[10px] font-bold outline-none cursor-pointer transition-colors',
+                                        badgeStyle
+                                      )}
+                                    >
+                                      {EQUIPMENT_TYPE_OPTIONS.map((opt) => (
+                                        <option key={opt.value} value={opt.value} className="bg-surface text-on-surface">
+                                          {opt.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    {saveIndicator[`${e.id}_type`] && (
+                                      <Check size={10} className="text-emerald-600 shrink-0" />
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <div className="flex flex-col gap-0.5 min-w-0">
+                                <div className="flex items-center gap-1.5 truncate">
+                                  <span className="text-primary/60 shrink-0" title={categoryLabel}>
+                                    {renderCategoryIcon(effectiveType)}
+                                  </span>
+                                  <span className="font-bold text-primary truncate" title={displayName}>
+                                    {displayName}
+                                  </span>
+                                </div>
+                                <div className="ps-5">
+                                  <span
+                                    className={cn(
+                                      'inline-block rounded-md border px-1.5 py-0.5 text-[10px] font-bold',
+                                      badgeStyle
+                                    )}
+                                  >
+                                    {categoryLabel}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })()}
                           {saveIndicator[`${e.id}_name`] && (
                             <Check
                               size={11}
@@ -1500,8 +1630,8 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                                 type="button"
                                 onClick={async () => {
                                   const matched = findGlasswareCatalogMatch(
-                                    e.smartNameAr || e.name,
-                                    e.name
+                                    e.name || e.smartNameAr || '',
+                                    e.smartNameAr || e.name
                                   );
                                   const cardSchoolInfo = await resolveGlasswareCardSchoolInfo({
                                     schoolName,
@@ -1517,7 +1647,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                                       items: [
                                         {
                                           id: e.id,
-                                          nameAr: e.smartNameAr || e.name,
+                                          nameAr: e.name || e.smartNameAr || '',
                                           designationFr: matched.designationFr,
                                           type: matched.type,
                                           unit: 'قطعة',
@@ -1536,7 +1666,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                                         },
                                       ],
                                       schoolInfo: cardSchoolInfo,
-                                      title: `بطاقة مخزون زجاجية — ${e.smartNameAr || e.name}`,
+                                      title: `بطاقة مخزون زجاجية — ${e.name || e.smartNameAr || ''}`,
                                     })
                                   );
                                 }}
@@ -1651,7 +1781,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                 value=""
                 onChange={(ev) => {
                   if (ev.target.value) {
-                    handleBulkStatusUpdate(ev.target.value as EquipmentType['status']);
+                    handleBulkStatusUpdate(ev.target.value as Equipment['status']);
                   }
                 }}
               >
@@ -1668,17 +1798,13 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                 type="button"
                 onClick={() => {
                   const items = equipment.filter((item) => selectedIds.includes(item.id));
-                  const worksheet = XLSX.utils.json_to_sheet(
-                    items.map((item) => ({
-                      'رقم التسجيل': item.serialNumber || '',
-                      'تعيين الشيء': item.smartNameAr || item.name,
-                      'النوع': item.type,
-                      'الكمية': item.totalQuantity,
-                      'الحالة': getEquipmentStatusLabel(item.status),
-                    }))
-                  );
-                  const workbook = XLSX.utils.book_new();
-                  XLSX.utils.book_append_sheet(workbook, worksheet, 'الوسائل_المحددة');
+                  if (items.length === 0) return;
+                  const workbook = buildEquipmentExportWorkbook(items, {
+                    schoolName,
+                    directorate,
+                    commune,
+                    academicYear,
+                  });
                   XLSX.writeFile(workbook, `وسائل_تعليمية_محددة_${Date.now()}.xlsx`);
                 }}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 transition-colors font-bold text-xs cursor-pointer"
@@ -1768,23 +1894,44 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                       className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
                       placeholder="مثال: مجهر ضوئي، بيشر 250مل..."
                       value={newEquipment.name}
-                      onChange={(e) => setNewEquipment({ ...newEquipment, name: e.target.value })}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!editingEquipment && !isTypeManuallyChosenRef.current) {
+                          const autoType = classifyEquipmentType({ name: val });
+                          setNewEquipment({
+                            ...newEquipment,
+                            name: val,
+                            type: autoType,
+                            typeManuallySet: false,
+                          });
+                        } else {
+                          setNewEquipment({ ...newEquipment, name: val });
+                        }
+                      }}
                     />
                   </div>
                   <div className="space-y-1.5">
                     <label className="block text-xs font-bold text-on-surface/75">
-                      {t('equipment.field_type', 'النوع')}
+                      {t('equipment.field_type', 'الصنف / التصنيف')}
                     </label>
                     <select
+                      aria-label="الصنف / التصنيف"
                       className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                      value={newEquipment.type}
-                      onChange={(e) =>
-                        setNewEquipment({ ...newEquipment, type: e.target.value as Equipment['type'] })
-                      }
+                      value={newEquipment.type || 'other'}
+                      onChange={(e) => {
+                        isTypeManuallyChosenRef.current = true;
+                        setNewEquipment({
+                          ...newEquipment,
+                          type: e.target.value as Equipment['type'],
+                          typeManuallySet: true,
+                        });
+                      }}
                     >
-                      <option value="glassware">زجاجيات مخبرية</option>
-                      <option value="tech">أجهزة تقنية / إلكترونية</option>
-                      <option value="other">أدوات ووسائل أخرى</option>
+                      {EQUIPMENT_TYPE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="space-y-1.5">
@@ -2082,7 +2229,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
             >
               <div className="text-center space-y-1">
                 <h2 id="qr-modal-title" className="text-lg font-black text-primary">
-                  {qrCodeItem.smartNameAr || qrCodeItem.name}
+                  {qrCodeItem.name || qrCodeItem.smartNameAr}
                 </h2>
                 <p dir="ltr" className="text-xs font-mono tabular-nums text-on-surface/60 font-bold">
                   {qrCodeItem.serialNumber || 'بدون رقم تسجيل'}
@@ -2470,7 +2617,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                               {e.registrationDate || e.foundationalInventory || '---'}
                             </td>
                             <td className="border-e border-outline/15 py-2.5 px-3 text-start font-bold text-on-surface">
-                              {e.smartNameAr || e.name}{' '}
+                              {e.name || e.smartNameAr}{' '}
                               {e.totalQuantity > 1 ? `(الكمية: ${e.totalQuantity})` : ''}
                             </td>
                             <td className="border-e border-outline/15 py-2.5 px-2 text-[11px]">
@@ -2524,9 +2671,13 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
         <EquipmentStickerModal
           isOpen={isStickerModalOpen}
           onClose={() => setIsStickerModalOpen(false)}
-          equipment={filteredEquipment.filter((item) => item.type !== 'glassware')}
+          equipment={filteredEquipment.filter(
+            (item) => resolveEffectiveEquipmentType(item) !== 'glassware'
+          )}
           selectedItem={
-            stickerModalItem && stickerModalItem.type !== 'glassware' ? stickerModalItem : null
+            stickerModalItem && resolveEffectiveEquipmentType(stickerModalItem) !== 'glassware'
+              ? stickerModalItem
+              : null
           }
           selectedIds={selectedIds}
           schoolInfo={{

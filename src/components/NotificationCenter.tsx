@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Bell, ShieldAlert, Package, Wrench, X, Check, Activity, FileText } from 'lucide-react';
+import { Bell, ShieldAlert, Package, Wrench, Check, Activity, FileText } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { onSnapshot, query, where, collection } from 'firebase/firestore';
 import { db, getUserCollection, auth } from '../firebase';

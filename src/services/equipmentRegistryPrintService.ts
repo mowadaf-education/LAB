@@ -1,13 +1,23 @@
 import { GLASSWARE_CATALOG_DATA, scoreGlasswareCatalogMatch } from '../data/glasswareCatalogData';
 import { formatSchoolWithCommune, getCurrentAcademicYear, resolveActiveLabRank } from '../lib/utils';
-import { Equipment, getEquipmentStatusLabel } from '../types/equipment';
+import {
+  Equipment,
+  EquipmentStatus,
+  getEquipmentStatusLabel,
+  getEquipmentTypeLabel,
+  isTechnicalEquipmentType,
+} from '../types/equipment';
 import { DEFAULT_PRINT_SETTINGS, PrintSettings } from '../types/printSettings';
+import {
+  getEquipmentCategoryFrenchFallback,
+  resolveEffectiveEquipmentType,
+} from '../utils/equipmentCategory';
 import {
   escapeEquipmentHtml,
   formatEquipmentPriceDzd,
   getPriceNumeric,
 } from '../utils/equipmentSort';
-import { BASE_RTL_PRINT_CSS, escapePrintHtml } from './printCore';
+import { EQUIPMENT_STATUS_PRINT_META } from '../utils/equipmentStatusPrint';
 
 export type EquipmentWithOptionalFr = Equipment & {
   designationFr?: string;
@@ -32,11 +42,194 @@ export interface BuildEquipmentRegistryHtmlParams {
   documentTitleAr?: string;
   documentTitleFr?: string;
   documentHeaderLabel?: string;
+  targetStatus?: EquipmentStatus;
+}
+
+export interface EquipmentRegistryKpiCard {
+  label: string;
+  valueHtml: string;
+}
+
+function resolvePrintStatusScope(
+  targetStatus?: EquipmentStatus,
+  documentTitleAr?: string,
+  documentHeaderLabel?: string
+): EquipmentStatus | undefined {
+  if (targetStatus) return targetStatus;
+  if (!documentTitleAr && !documentHeaderLabel) return undefined;
+  const matched = EQUIPMENT_STATUS_PRINT_META.find(
+    (entry) =>
+      (documentTitleAr && entry.titleAr === documentTitleAr.trim()) ||
+      (documentHeaderLabel && entry.headerDocLabel === documentHeaderLabel.trim())
+  );
+  return matched?.status;
+}
+
+export function buildEquipmentRegistryKpiCards(
+  items: EquipmentWithOptionalFr[],
+  targetStatus?: EquipmentStatus
+): EquipmentRegistryKpiCard[] {
+  let totalUnits = 0;
+  let totalAvailable = 0;
+  let totalBroken = 0;
+  let effectiveBrokenUnits = 0;
+  let exitedItemsCount = 0;
+  let withExitDateCount = 0;
+  let withSerialCount = 0;
+  let withCalibrationCount = 0;
+  let techCount = 0;
+  let glasswareCount = 0;
+  let otherCount = 0;
+  let totalEstimatedValue = 0;
+  let valuedItemsCount = 0;
+  const uniqueLocations = new Set<string>();
+
+  for (const item of items) {
+    const qty = Math.max(0, Number(item.totalQuantity) || 0);
+    const broken = Math.max(0, Number(item.brokenQuantity) || 0);
+    const avail =
+      item.availableQuantity !== undefined && item.availableQuantity !== null
+        ? Math.max(0, Number(item.availableQuantity) || 0)
+        : Math.max(0, qty - broken);
+
+    totalUnits += qty;
+    totalAvailable += avail;
+    totalBroken += broken;
+    effectiveBrokenUnits += broken > 0 ? broken : Math.max(0, qty - avail) || qty;
+
+    const exitStr = String(item.exitDate || '').trim();
+    const hasExplicitExitDate = Boolean(exitStr && exitStr !== '-' && exitStr !== '---');
+    if (hasExplicitExitDate) withExitDateCount += 1;
+
+    const hasExit =
+      hasExplicitExitDate || item.status === 'written_off' || item.status === 'missing';
+    if (hasExit) exitedItemsCount += 1;
+
+    const serialStr = String(item.serialNumber || '').trim();
+    if (serialStr && serialStr !== '-' && serialStr !== '---') {
+      withSerialCount += 1;
+    }
+
+    if (
+      (item.lastCalibration && item.lastCalibration.trim() && item.lastCalibration.trim() !== '-') ||
+      (item.nextCalibration && item.nextCalibration.trim() && item.nextCalibration.trim() !== '-')
+    ) {
+      withCalibrationCount += 1;
+    }
+
+    const locStr = String(item.location || '').trim();
+    if (locStr && locStr !== '-' && locStr !== '---') {
+      uniqueLocations.add(locStr);
+    }
+
+    const resolvedType = resolveEffectiveEquipmentType(item);
+    if (isTechnicalEquipmentType(resolvedType)) techCount += 1;
+    else if (resolvedType === 'glassware') glasswareCount += 1;
+    else otherCount += 1;
+
+    const unitPrice = getPriceNumeric(item.price);
+    if (unitPrice >= 0) {
+      totalEstimatedValue += unitPrice * (qty > 0 ? qty : 1);
+      valuedItemsCount += 1;
+    }
+  }
+
+  const readinessPercent = totalUnits > 0 ? Math.round((totalAvailable / totalUnits) * 100) : 100;
+  const typeParts: string[] = [];
+  if (techCount > 0) typeParts.push(`${techCount} جهاز`);
+  if (glasswareCount > 0) typeParts.push(`${glasswareCount} زجاجيات`);
+  if (otherCount > 0) typeParts.push(`${otherCount} أخرى`);
+  const typeBreakdownText = typeParts.length > 0 ? typeParts.join(' · ') : '—';
+
+  switch (targetStatus) {
+    case 'broken':
+      return [
+        { label: 'بنود مقترحة للإسقاط', valueHtml: formatNumberTabular(items.length) },
+        { label: 'إجمالي الوحدات المعنية', valueHtml: formatNumberTabular(totalUnits) },
+        { label: 'الوحدات التالفة', valueHtml: formatNumberTabular(effectiveBrokenUnits) },
+        { label: 'تصنيف العتاد التالف', valueHtml: escapeEquipmentHtml(typeBreakdownText) },
+        { label: `القيمة المقدرة للإسقاط (${valuedItemsCount} بند)`, valueHtml: formatCurrencyHtmlDzd(totalEstimatedValue) },
+      ];
+
+    case 'written_off':
+      return [
+        { label: 'بنود مسقطة ومخرجة', valueHtml: formatNumberTabular(items.length) },
+        { label: 'إجمالي الوحدات المسقطة', valueHtml: formatNumberTabular(totalUnits) },
+        { label: 'موثقة بتاريخ الخروج', valueHtml: `${formatNumberTabular(withExitDateCount)} / ${formatNumberTabular(items.length)}` },
+        { label: 'تصنيف العتاد المسقط', valueHtml: escapeEquipmentHtml(typeBreakdownText) },
+        { label: `القيمة المالية المسقطة (${valuedItemsCount} بند)`, valueHtml: formatCurrencyHtmlDzd(totalEstimatedValue) },
+      ];
+
+    case 'missing':
+      return [
+        { label: 'عدد البنود المفقودة', valueHtml: formatNumberTabular(items.length) },
+        { label: 'إجمالي الوحدات المفقودة', valueHtml: formatNumberTabular(totalUnits) },
+        { label: 'بنود برقم جرد موثق', valueHtml: `${formatNumberTabular(withSerialCount)} / ${formatNumberTabular(items.length)}` },
+        { label: 'مواقع الفقد المسجلة', valueHtml: formatNumberTabular(uniqueLocations.size) },
+        { label: `القيمة المقدرة للمفقودات (${valuedItemsCount} بند)`, valueHtml: formatCurrencyHtmlDzd(totalEstimatedValue) },
+      ];
+
+    case 'maintenance':
+      return [
+        { label: 'بنود قيد الصيانة', valueHtml: formatNumberTabular(items.length) },
+        { label: 'إجمالي الوحدات', valueHtml: formatNumberTabular(totalUnits) },
+        { label: 'وحدات تحت الإصلاح', valueHtml: formatNumberTabular(effectiveBrokenUnits) },
+        { label: 'بنود بسجل معايرة', valueHtml: `${formatNumberTabular(withCalibrationCount)} / ${formatNumberTabular(items.length)}` },
+        { label: `القيمة المقدرة (${valuedItemsCount} بند)`, valueHtml: formatCurrencyHtmlDzd(totalEstimatedValue) },
+      ];
+
+    case 'needs_inspection':
+      return [
+        { label: 'بنود تستلزم الفحص', valueHtml: formatNumberTabular(items.length) },
+        { label: 'إجمالي الوحدات', valueHtml: formatNumberTabular(totalUnits) },
+        { label: 'بنود موثقة بالمعايرة', valueHtml: `${formatNumberTabular(withCalibrationCount)} / ${formatNumberTabular(items.length)}` },
+        { label: 'مواقع / خزائن الفحص', valueHtml: formatNumberTabular(uniqueLocations.size) },
+        { label: `القيمة المقدرة (${valuedItemsCount} بند)`, valueHtml: formatCurrencyHtmlDzd(totalEstimatedValue) },
+      ];
+
+    case 'reserved':
+      return [
+        { label: 'بنود قيد الاستخدام', valueHtml: formatNumberTabular(items.length) },
+        { label: 'إجمالي الوحدات المحجوزة', valueHtml: formatNumberTabular(totalUnits) },
+        { label: 'وحدات قيد الاستغلال', valueHtml: formatNumberTabular(totalAvailable > 0 ? totalAvailable : totalUnits) },
+        { label: 'مواقع الاستغلال', valueHtml: formatNumberTabular(uniqueLocations.size) },
+        { label: `القيمة المقدرة (${valuedItemsCount} بند)`, valueHtml: formatCurrencyHtmlDzd(totalEstimatedValue) },
+      ];
+
+    case 'in_storage':
+      return [
+        { label: 'بنود محفوظة بالمخزن', valueHtml: formatNumberTabular(items.length) },
+        { label: 'إجمالي الوحدات المخزنة', valueHtml: formatNumberTabular(totalUnits) },
+        { label: 'وحدات الاحتياط السليمة', valueHtml: formatNumberTabular(totalAvailable) },
+        { label: 'مواقع التخزين', valueHtml: formatNumberTabular(uniqueLocations.size) },
+        { label: `قيمة المخزون الاحتياطي (${valuedItemsCount} بند)`, valueHtml: formatCurrencyHtmlDzd(totalEstimatedValue) },
+      ];
+
+    case 'functional':
+      return [
+        { label: 'عدد البنود السليمة', valueHtml: formatNumberTabular(items.length) },
+        { label: 'إجمالي الوحدات', valueHtml: formatNumberTabular(totalUnits) },
+        { label: 'الوحدات السليمة والصالحة', valueHtml: formatNumberTabular(totalAvailable) },
+        { label: 'نسبة الصلاحية التشغيلية', valueHtml: `${readinessPercent}%` },
+        { label: `القيمة المقدرة (${valuedItemsCount} بند)`, valueHtml: formatCurrencyHtmlDzd(totalEstimatedValue) },
+      ];
+
+    default:
+      return [
+        { label: 'عدد البنود المسجلة', valueHtml: formatNumberTabular(items.length) },
+        { label: 'إجمالي الوحدات', valueHtml: formatNumberTabular(totalUnits) },
+        { label: 'المتوفرة والصالحة', valueHtml: formatNumberTabular(totalAvailable) },
+        { label: 'التالفة / المسقطة', valueHtml: `${formatNumberTabular(totalBroken)} (${formatNumberTabular(exitedItemsCount)} خروج)` },
+        { label: 'نسبة الجاهزية', valueHtml: `${readinessPercent}%` },
+        { label: `القيمة المقدرة (${valuedItemsCount} بند)`, valueHtml: formatCurrencyHtmlDzd(totalEstimatedValue) },
+      ];
+  }
 }
 
 interface LabFrenchEntry {
   patterns: RegExp[];
   fr: string;
+  ar: string;
 }
 
 const LAB_FRENCH_DICTIONARY: LabFrenchEntry[] = [
@@ -44,332 +237,411 @@ const LAB_FRENCH_DICTIONARY: LabFrenchEntry[] = [
   {
     patterns: [/مجهر\s*(رقمي|إلكتروني|كاميرا)/i, /microscope\s*(num[ée]rique|[ée]lectronique)/i],
     fr: 'MICROSCOPE NUMÉRIQUE À CAMÉRA INTÉGRÉE',
+    ar: 'مجهر رقمي مزود بكاميرا مدمجة',
   },
   {
     patterns: [/مجهر\s*(ضوئي|ثنائي|أحادي|بيولوجي|مخبري)?/i, /ميكروسكوب/i, /\bmicroscope\b/i],
     fr: 'MICROSCOPE OPTIQUE BINOCULAIRE DE LABORATOIRE',
+    ar: 'مجهر ضوئي ثنائي العينية',
   },
   {
     patterns: [/مكبرة\s*(ثنائية|زوجية|العين)?/i, /عدسة\s*مكبرة/i, /\bloupe\b/i],
     fr: 'LOUPE BINOCULAIRE STÉRÉOSCOPIQUE',
+    ar: 'مكبرة ثنائية العينية مجسمة',
   },
   {
     patterns: [/شرائح\s*(مجهرية|زجاجية|جاهزة)/i, /لصاقات/i, /lames?\s*(pr[ée]par[ée]es|porte-objet)/i],
     fr: 'COFFRET DE LAMES PRÉPARÉES POUR MICROSCOPIE',
+    ar: 'علبة شرائح مجهرية محضرة',
   },
 
   // Électricité, Électronique & Physique
   {
     patterns: [/راسم\s*(الاهتزاز|الذبذبات|المهبطي)/i, /أوسيلوسكوب/i, /\boscilloscope\b/i],
     fr: 'OSCILLOSCOPE BI-COURBE DE LABORATOIRE',
+    ar: 'راسم الاهتزاز المهبطي ثنائي المسار',
   },
   {
     patterns: [/مولد\s*(التوترات|الترددات|الإشارات)?\s*(المنخفضة)?/i, /\bgbf\b/i, /g[ée]n[ée]rateur\s*basses?\s*fr[ée]quences?/i],
     fr: 'GÉNÉRATEUR DE BASSES FRÉQUENCES (GBF)',
+    ar: 'مولد التوترات المنخفضة التردد',
   },
   {
     patterns: [/منبع\s*تغذية/i, /مولد\s*(تيار|كهربائي)?\s*(مستمر|متناوب|مقنن|متغير)?/i, /alimentation\s*(stabilis[ée]e|continue)/i],
     fr: 'ALIMENTATION ÉLECTRIQUE STABILISÉE (CC / CA)',
+    ar: 'منبع تغذية كهربائية مقنن ومستقر',
   },
   {
     patterns: [/مولد/i, /g[ée]n[ée]rateur/i],
     fr: 'GÉNÉRATEUR ÉLECTRIQUE DIDACTIQUE',
+    ar: 'مولد كهربائي تعليمي',
   },
   {
     patterns: [/متعدد\s*القياسات/i, /ملتيمتر/i, /\bmultim[èe]tre\b/i],
     fr: 'MULTIMÈTRE NUMÉRIQUE DE PRÉCISION',
+    ar: 'جهاز متعدد القياسات الرقمي',
   },
   {
     patterns: [/أمبير\s*متر/i, /امبيرمتر/i, /\bamp[èe]rem[èe]tre\b/i],
     fr: 'AMPÈREMÈTRE DE LABORATOIRE',
+    ar: 'جهاز قياس شدة التيار (أمبيرمتر)',
   },
   {
     patterns: [/فولط\s*متر/i, /فولتمتر/i, /\bvoltm[èe]tre\b/i],
     fr: 'VOLTMÈTRE DE LABORATOIRE',
+    ar: 'جهاز قياس التوتر الكهربائي (فولطمتر)',
   },
   {
     patterns: [/أوم\s*متر/i, /\bohmm[èe]tre\b/i],
     fr: 'OHMMÈTRE DE PRÉCISION',
+    ar: 'جهاز قياس المقاومة الكهربائية (أوممتر)',
   },
   {
     patterns: [/غلفانومتر/i, /جلفانومتر/i, /\bgalvanom[èe]tre\b/i],
     fr: 'GALVANOMÈTRE SENSIBLE DE DÉMONSTRATION',
+    ar: 'مقياس غلفاني حساس للإيضاح',
   },
   {
     patterns: [/واطمتر/i, /\bwattm[èe]tre\b/i],
     fr: 'WATTMÈTRE ÉLECTRODYNAMIQUE',
+    ar: 'جهاز قياس الاستطاعة الكهربائية',
   },
   {
     patterns: [/محول\s*(كهربائي|قابل\s*للتفكيك)?/i, /\btransformateur\b/i],
     fr: 'TRANSFORMATEUR ÉLECTRIQUE DÉMONTABLE',
+    ar: 'محول كهربائي قابل للتفكيك',
   },
   {
     patterns: [/معدلة/i, /ريوسطا/i, /\brh[ée]ostat\b/i],
     fr: 'RHÉOSTAT À CURSEUR DE LABORATOIRE',
+    ar: 'معدلة كهربائية منزلقة',
   },
   {
     patterns: [/علبة\s*(المقاومات|مقاومات)/i, /مقاومة\s*(عيارية|كهربائية)?/i, /bo[îi]te\s*de\s*r[ée]sistances/i],
     fr: 'BOÎTE DE RÉSISTANCES ÉTALONS',
+    ar: 'علبة المقاومات العيارية',
   },
   {
     patterns: [/علبة\s*(المكثفات|مكثفات)/i, /مكثف(ة)?/i, /\bcondensateur\b/i],
     fr: 'BOÎTE DE CAPACITÉS / CONDENSATEUR DE LABORATOIRE',
+    ar: 'علبة المكثفات الكهربائية',
   },
   {
     patterns: [/وشيعة/i, /وشائع/i, /\bbobine\b/i],
     fr: 'BOBINE D’INDUCTION ÉLECTROMAGNÉTIQUE',
+    ar: 'وشيعة تحريض كهرومغناطيسي',
   },
   {
     patterns: [/قاطعة/i, /مبدلة/i, /\binterrupteur\b/i, /\bcommutateur\b/i],
     fr: 'INTERRUPTEUR / COMMUTATEUR SUR SOCLE',
+    ar: 'قاطعة أو مبدلة كهربائية على قاعدة',
   },
   {
     patterns: [/أسلاك\s*(التوصيل|توصيل)/i, /fils?\s*de\s*connexion/i],
     fr: 'JEU DE FILS DE CONNEXION À FICHES BANANES',
+    ar: 'مجموعة أسلاك التوصيل المخبرية',
   },
   {
     patterns: [/حامل\s*مصباح/i, /مصباح\s*(كهربائي|توهج)?/i, /\blampe\b/i],
     fr: 'LAMPE SUR SUPPORT AVEC DOUILLE DE SÉCURITÉ',
+    ar: 'مصباح كهربائي مع حامل وغمد أمان',
   },
   {
     patterns: [/لوحة\s*(التجارب|التركيب|إلكترونية)/i, /breadboard/i, /plaque\s*d'essais/i],
     fr: 'PLAQUE D’ESSAIS POUR MONTAGES ÉLECTRONIQUES',
+    ar: 'لوحة تجارب للتركيبات الإلكترونية',
   },
   {
     patterns: [/مغناطيس/i, /\baimant\b/i],
     fr: 'AIMANT DROIT ET EN FER À CHEVAL',
+    ar: 'مغناطيس مستقيم وعلى شكل حدوة فرس',
   },
   {
     patterns: [/إبرة\s*ممغنطة/i, /بوصلة/i, /aiguille\s*aimant[ée]e/i, /\bboussole\b/i],
     fr: 'AIGUILLE AIMANTÉE SUR PIVOT / BOUSSOLE',
+    ar: 'إبرة ممغنطة على محور وبوصلة',
   },
 
   // Mesure, Chimie Analytique & Appareils Scientifiques
   {
     patterns: [/ph[\s-]*متر/i, /قياس\s*(الـ\s*)?ph/i, /حموضة/i, /\bph[\s-]*m[èe]tre\b/i],
     fr: 'PH-MÈTRE NUMÉRIQUE AVEC ÉLECTRODE COMBINÉE',
+    ar: 'مقياس درجة الحموضة الرقمي',
   },
   {
     patterns: [/الناقلية/i, /كونداكتيمتر/i, /\bconductim[èe]tre\b/i],
     fr: 'CONDUCTIMÈTRE NUMÉRIQUE DE LABORATOIRE',
+    ar: 'جهاز قياس الناقلية الكهربائية الرقمي',
   },
   {
     patterns: [/أكسيمتر/i, /الأكسجين\s*المذاب/i, /\boxym[èe]tre\b/i],
     fr: 'OXYMÈTRE NUMÉRIQUE PORTATIF',
+    ar: 'جهاز قياس نسبة الأكسجين المذاب',
   },
   {
     patterns: [/مقياس\s*الطيف/i, /سبكترو/i, /\bspectrophotom[èe]tre\b/i],
     fr: 'SPECTROPHOTOMÈTRE UV-VISIBLE DE LABORATOIRE',
+    ar: 'مطياف الامتصاص الضوئي المخبري',
   },
   {
     patterns: [/ميزان\s*(إلكتروني|رقمي|حساس|دقيق)/i, /balance\s*([ée]lectronique|de\s*pr[ée]cision|analytique)/i],
     fr: 'BALANCE ÉLECTRONIQUE DE PRÉCISION',
+    ar: 'ميزان إلكتروني دقيق',
   },
   {
     patterns: [/ميزان\s*روبرفال/i, /ذو\s*كفتين/i, /balance\s*de\s*roberval/i],
     fr: 'BALANCE DE ROBERVAL À DEUX PLATEAUX',
+    ar: 'ميزان ذو كفتين (روبرفال)',
   },
   {
     patterns: [/ميزان/i, /\bbalance\b/i],
     fr: 'BALANCE DE LABORATOIRE',
+    ar: 'ميزان مخبري',
   },
   {
     patterns: [/علبة\s*(الأثقال|أثقال|عيارات)/i, /masses?\s*marqu[ée]es?/i],
     fr: 'BOÎTE DE MASSES MARQUÉES ÉTALONS',
+    ar: 'علبة الكتل العيارية',
   },
   {
     patterns: [/ربيعة/i, /دينامومتر/i, /\bdynamom[èe]tre\b/i],
     fr: 'DYNAMOMÈTRE TUBULAIRE DE PRÉCISION',
+    ar: 'ربيعة قياس القوة (دينامومتر)',
   },
   {
     patterns: [/قدم\s*قنوية/i, /ميكرومتر/i, /pied\s*[àa]\s*coulisse/i, /\bmicrom[èe]tre\b/i],
     fr: 'PIED À COULISSE / MICROMÈTRE DE PRÉCISION',
+    ar: 'قدم قنوية للقياس الدقيق',
   },
   {
     patterns: [/ميقاتية/i, /ساعة\s*(توقيت|إيقاف)/i, /كرينومتر/i, /\bchronom[èe]tre\b/i],
     fr: 'CHRONOMÈTRE ÉLECTRONIQUE DE LABORATOIRE',
+    ar: 'ميقاتية إلكترونية مخبرية',
   },
   {
     patterns: [/محرار/i, /ميزان\s*حرارة/i, /ترمومتر/i, /\bthermom[èe]tre\b/i],
     fr: 'THERMOMÈTRE DE LABORATOIRE DE PRÉCISION',
+    ar: 'محرار مخبري دقيق',
   },
   {
     patterns: [/بارومتر/i, /ضغط\s*جوي/i, /\bbarom[èe]tre\b/i],
     fr: 'BAROMÈTRE ANÉROÏDE DE LABORATOIRE',
+    ar: 'مقياس الضغط الجوي (بارومتر)',
   },
   {
     patterns: [/هيغرومتر/i, /مقياس\s*الرطوبة/i, /\bhygrom[èe]tre\b/i],
     fr: 'HYGROMÈTRE DE LABORATOIRE',
+    ar: 'جهاز قياس الرطوبة النسبية',
   },
   {
     patterns: [/لوكسمتر/i, /شدة\s*الإضاءة/i, /\bluxm[èe]tre\b/i],
     fr: 'LUXMÈTRE NUMÉRIQUE DE LABORATOIRE',
+    ar: 'جهاز قياس شدة الإضاءة الرقمي',
   },
   {
     patterns: [/سونومتر/i, /شدة\s*الصوت/i, /\bsonom[èe]tre\b/i],
     fr: 'SONOMÈTRE NUMÉRIQUE DE PRÉCISION',
+    ar: 'جهاز قياس شدة الصوت الرقمي',
   },
 
   // Chauffage, Agitation, Centrifugation & Traitement
   {
     patterns: [/حمام\s*مائي/i, /bain[\s-]*marie/i],
     fr: 'BAIN-MARIE THERMOSTATÉ DE LABORATOIRE',
+    ar: 'حمام مائي حراري منظم',
   },
   {
     patterns: [/فرن\s*(تجفيف|تعقيم|مخبري)?/i, /إيتوف/i, /\b[ée]tuve\b/i, /\bautoclave\b/i],
     fr: 'ÉTUVE DE SÉCHAGE ET DE STÉRILISATION',
+    ar: 'فرن التجفيف والتعقيم المخبري',
   },
   {
     patterns: [/طرد\s*مركزي/i, /نابذة/i, /\bcentrifugeuse\b/i],
     fr: 'CENTRIFUGEUSE ÉLECTRIQUE DE LABORATOIRE',
+    ar: 'جهاز الطرد المركزي الكهربائي',
   },
   {
     patterns: [/محرك\s*مغناطيسي/i, /خلاط\s*مغناطيسي/i, /مخلاط/i, /agitateur\s*magn[ée]tique/i],
     fr: 'AGITATEUR MAGNÉTIQUE CHAUFFANT',
+    ar: 'خلاط ومحرّك مغناطيسي مسخّن',
   },
   {
     patterns: [/صفيحة\s*(تسخين|مسخنة)/i, /plaque\s*chauffante/i],
     fr: 'PLAQUE CHAUFFANTE DE LABORATOIRE',
+    ar: 'صفيحة تسخين مخبرية',
   },
   {
     patterns: [/موقد\s*(بنزن|غاز)/i, /bec\s*bunsen/i],
     fr: 'BEC BUNSEN À GAZ DE LABORATOIRE',
+    ar: 'موقد بنزن غازي للمخبر',
   },
   {
     patterns: [/مسعر/i, /\bcalorim[èe]tre\b/i],
     fr: 'CALORIMÈTRE DIDACTIQUE COMPLET',
+    ar: 'مسعر حراري مخبري متكامل',
   },
   {
     patterns: [/مقطر\s*(الماء|ماء)?/i, /جهاز\s*تقطير\s*الماء/i, /\bdistillateur\b/i],
     fr: 'DISTILLATEUR D’EAU DE LABORATOIRE',
+    ar: 'جهاز تقطير الماء المخبري',
   },
   {
     patterns: [/مضخة\s*(تفريغ|تخلية|فراغ)/i, /pompe\s*[àa]\s*vide/i],
     fr: 'POMPE À VIDE DE LABORATOIRE',
+    ar: 'مضخة تخلية وتفريغ الهواء',
   },
   {
     patterns: [/ناقوس\s*(مفرغ|زجاجي)/i, /جرس\s*زجاجي/i, /cloche\s*[àa]\s*vide/i],
     fr: 'CLOCHE À VIDE EN VERRE SUR PLATINE',
+    ar: 'ناقوس زجاجي للتفريغ على صفيحة',
   },
 
   // Optique & Mécanique
   {
     patterns: [/بنك\s*بصري/i, /سكة\s*بصرية/i, /منضدة\s*بصرية/i, /banc\s*d['’]optique/i],
     fr: 'BANC D’OPTIQUE COMPLET AVEC ACCESSOIRES',
+    ar: 'منضدة بصرية متكاملة مع الملحقات',
   },
   {
     patterns: [/حوض\s*(الأمواج|الموجات)/i, /cuve\s*[àa]\s*ondes/i],
     fr: 'CUVE À ONDES POUR OPTIQUE ET MÉCANIQUE',
+    ar: 'حوض الأمواج البصري والميكانيكي',
   },
   {
     patterns: [/منضدة\s*(هوائية|وسادة\s*هوائية)/i, /نضد\s*هوائي/i, /banc\s*[àa]\s*coussin\s*d['’]air/i],
     fr: 'BANC À COUSSIN D’AIR POUR MÉCANIQUE',
+    ar: 'نضد هوائي لتجارب الميكانيك',
   },
   {
     patterns: [/منبع\s*(ليزر|ضوئي)/i, /\blaser\b/i],
     fr: 'SOURCE LASER DIDACTIQUE DE LABORATOIRE',
+    ar: 'منبع ضوئي ليزري تعليمي',
   },
   {
     patterns: [/موشور/i, /\bprisme\b/i],
     fr: 'PRISME EN VERRE OPTIQUE',
+    ar: 'موشور من الزجاج البصري',
   },
   {
     patterns: [/عدس(ة|ات)\s*(مقربة|مفرقة|محدبة|مقعرة)?/i, /\blentille\b/i],
     fr: 'JEU DE LENTILLES OPTIQUES SUR SUPPORT',
+    ar: 'مجموعة عدسات بصرية على حوامل',
   },
 
   // Biologie, Anatomie & Géologie
   {
     patterns: [/هيكل\s*عظمي/i, /\bsquelette\b/i],
     fr: 'MODÈLE ANATOMIQUE DE SQUELETTE HUMAIN',
+    ar: 'مجسم تشريحي للهيكل العظمي البشري',
   },
   {
     patterns: [/مجسم\s*(القلب|قلب)/i, /mod[èe]le.*c[œo]ur/i],
     fr: 'MODÈLE ANATOMIQUE DÉMONTABLE DU CŒUR',
+    ar: 'مجسم تشريحي للقلب قابل للتفكيك',
   },
   {
     patterns: [/مجسم\s*(الدماغ|المخ)/i, /mod[èe]le.*cerveau/i],
     fr: 'MODÈLE ANATOMIQUE DÉMONTABLE DU CERVEAU',
+    ar: 'مجسم تشريحي للدماغ قابل للتفكيك',
   },
   {
     patterns: [/مجسم\s*(العين|عين)/i],
     fr: 'MODÈLE ANATOMIQUE DE L’ŒIL HUMAIN',
+    ar: 'مجسم تشريحي للعين البشرية',
   },
   {
     patterns: [/مجسم\s*(الأذن|أذن)/i],
     fr: 'MODÈLE ANATOMIQUE DE L’OREILLE HUMAINE',
+    ar: 'مجسم تشريحي للأذن البشرية',
   },
   {
     patterns: [/مجسم\s*(الجذع|جذع|جسم)/i, /\btorse\b/i],
     fr: 'TORSE ANATOMIQUE HUMAIN DÉMONTABLE',
+    ar: 'مجسم تشريحي لجذع الإنسان قابل للتفكيك',
   },
   {
     patterns: [/مجسم/i, /نموذج\s*تشريحي/i, /لوحة\s*تشريح/i],
     fr: 'MODÈLE ANATOMIQUE DIDACTIQUE DE BIOLOGIE',
+    ar: 'مجسم تشريحي تعليمي للعلوم الطبيعية',
   },
   {
     patterns: [/نموذج\s*(جزيئي|ذري|بلوري)/i, /mod[èe]les?\s*mol[ée]culaires?/i],
     fr: 'COFFRET DE MODÈLES MOLÉCULAIRES',
+    ar: 'علبة النماذج الجزيئية والذرية',
   },
   {
     patterns: [/عدة\s*التشريح/i, /حافظة\s*التشريح/i, /trousse\s*de\s*dissection/i],
     fr: 'TROUSSE DE DISSECTION EN ACIER INOXYDABLE',
+    ar: 'حافظة أدوات التشريح من الفولاذ المقاوم للصدأ',
   },
   {
     patterns: [/حوض\s*التشريح/i, /صينية\s*تشريح/i, /cuvette\s*[àa]\s*dissection/i],
     fr: 'CUVETTE À DISSECTION POUR SCIENCES NATURELLES',
+    ar: 'حوض تشريح لعلوم الطبيعة والحياة',
   },
   {
     patterns: [/صخور/i, /معادن/i, /مستحاثات/i, /collection\s*de\s*(roches|min[ée]raux|fossiles)/i],
     fr: 'COLLECTION DIDACTIQUE DE ROCHES ET MINÉRAUX',
+    ar: 'مجموعة تعليمية للصخور والمعادن والمستحاثات',
   },
 
   // ExAO, Informatique & Supports
   {
     patterns: [/إكزاو/i, /واجهة\s*قياسات/i, /لاقط/i, /ملتقط/i, /\bexao\b/i, /\bcapteur\b/i],
     fr: 'SYSTÈME ET CAPTEURS D’EXPÉRIMENTATION EXAO',
+    ar: 'جهاز ولواقط التجريب المدعم بالحاسوب',
   },
   {
     patterns: [/حاسوب/i, /كمبيوتر/i, /micro[\s-]*ordinateur/i, /\bordinateur\b/i, /\bpc\b/i],
     fr: 'MICRO-ORDINATEUR DE TRAVAIL SCIENTIFIQUE',
+    ar: 'حاسوب للعمل المخبري والعلمي',
   },
   {
     patterns: [/جهاز\s*(العرض|إسقاط)/i, /داتا\s*شو/i, /vid[ée]oprojecteur/i],
     fr: 'VIDÉOPROJECTEUR MULTIMÉDIA DE LABORATOIRE',
+    ar: 'جهاز العرض المرئي التعليمي',
   },
   {
     patterns: [/طابعة/i, /\bimprimante\b/i],
     fr: 'IMPRIMANTE MULTIFONCTION DE LABORATOIRE',
+    ar: 'طابعة متعددة الوظائف للمخبر',
   },
   {
     patterns: [/حامل\s*(الأنابيب|أنابيب)/i, /porte[\s-]*tubes/i],
     fr: 'PORTE-TUBES À ESSAIS DE LABORATOIRE',
+    ar: 'حامل أنابيب الاختبار',
   },
   {
     patterns: [/حامل\s*(مخبري|معدني|ثلاثي)/i, /ساق\s*و?ملقط/i, /support\s*universel/i],
     fr: 'SUPPORT UNIVERSEL AVEC NOIX ET PINCE',
+    ar: 'حامل مخبري شامل مع ملقط التثبيت',
   },
 
   // Sécurité & Mobilier Technique
   {
     patterns: [/خزانة\s*(الأمان|حفظ|مواد)/i, /armoire\s*de\s*s[ée]curit[ée]/i],
     fr: 'ARMOIRE DE SÉCURITÉ POUR PRODUITS CHIMIQUES',
+    ar: 'خزانة الأمان لحفظ المواد الكيميائية',
   },
   {
     patterns: [/مطفأة/i, /\bextincteur\b/i],
     fr: 'EXTINCTEUR D’INCENDIE DE LABORATOIRE',
+    ar: 'مطفأة حريق مخبرية',
   },
   {
     patterns: [/دوش\s*(الطوارئ|أمان)/i, /غاسل\s*العيون/i, /douche\s*de\s*s[ée]curit[ée]/i],
     fr: 'DOUCHE DE SÉCURITÉ ET RINCÉ-ŒIL D’URGENCE',
+    ar: 'مرش الطوارئ وغاسل العيون الوقائي',
   },
   {
     patterns: [/نظارات\s*(واقية|حماية)/i, /lunettes\s*de\s*protection/i],
     fr: 'LUNETTES DE PROTECTION CHIMIQUE',
+    ar: 'نظارات واقية للعمل المخبري',
   },
   {
     patterns: [/مئزر/i, /معطف\s*مخبري/i, /\bblouse\b/i],
     fr: 'BLOUSE DE LABORATOIRE EN COTON',
+    ar: 'مئزر مخبري قطني للوقاية',
   },
 ];
 
@@ -410,7 +682,7 @@ export function resolveEquipmentFrenchDesignation(item: Partial<EquipmentWithOpt
     return explicitFr.toLocaleUpperCase('fr-FR');
   }
 
-  const namePrimary = String(item.smartNameAr || item.name || '').trim();
+  const namePrimary = String(item.name || item.smartNameAr || '').trim();
   const secondaryText = `${item.name || ''} ${item.smartNameAr || ''} ${item.smartDescriptionAr || ''} ${item.imageKeyword || ''}`.trim();
   const normalizedHaystack = `${namePrimary} ${secondaryText}`.toLowerCase();
   const capacitySuffix = extractCapacitySuffix(`${namePrimary} ${item.name || ''}`);
@@ -453,25 +725,156 @@ export function resolveEquipmentFrenchDesignation(item: Partial<EquipmentWithOpt
   }
 
   // 4. Clean deterministic typed fallback (always uppercase Lettres Capitales d'Imprimerie)
-  if (item.type === 'glassware') {
-    return capacitySuffix
-      ? `VERRERIE ET USTENSILES DE LABORATOIRE (${capacitySuffix})`
-      : 'VERRERIE ET USTENSILES DE LABORATOIRE';
-  }
-  if (item.type === 'tech') {
-    return capacitySuffix
-      ? `APPAREIL SCIENTIFIQUE ET TECHNIQUE DE LABORATOIRE (${capacitySuffix})`
-      : 'APPAREIL SCIENTIFIQUE ET TECHNIQUE DE LABORATOIRE';
-  }
-  return capacitySuffix
-    ? `MATÉRIEL DIDACTIQUE ET ÉQUIPEMENT DE LABORATOIRE (${capacitySuffix})`
-    : 'MATÉRIEL DIDACTIQUE ET ÉQUIPEMENT DE LABORATOIRE';
+  const resolvedType = resolveEffectiveEquipmentType(item);
+  return getEquipmentCategoryFrenchFallback(resolvedType, capacitySuffix);
 }
 
-function getTypeLabelAr(type?: Equipment['type'] | string): string {
-  if (type === 'glassware') return 'زجاجيات مخبرية';
-  if (type === 'tech') return 'أجهزة تقنية';
-  return 'وسائل أخرى';
+function getTypeLabelAr(itemOrType?: Partial<Equipment> | Equipment['type'] | string): string {
+  const resolved = !itemOrType
+    ? 'other'
+    : typeof itemOrType === 'string'
+    ? itemOrType
+    : resolveEffectiveEquipmentType(itemOrType);
+
+  if (resolved === 'it_exao') {
+    return 'عتاد الإعلام الآلي والتجريب المدعم بالحاسوب';
+  }
+  return getEquipmentTypeLabel(resolved);
+}
+
+const LATIN_UNIT_TO_AR: Array<[RegExp, string]> = [
+  [/(\d)\s*ml\b/gi, '$1 مل'],
+  [/(\d)\s*cl\b/gi, '$1 سل'],
+  [/(\d)\s*dl\b/gi, '$1 دسل'],
+  [/(\d)\s*l\b/gi, '$1 ل'],
+  [/(\d)\s*mm\b/gi, '$1 مم'],
+  [/(\d)\s*cm\b/gi, '$1 سم'],
+  [/(\d)\s*dm\b/gi, '$1 دسم'],
+  [/(\d)\s*km\b/gi, '$1 كم'],
+  [/(\d)\s*m\b/gi, '$1 م'],
+  [/(\d)\s*mg\b/gi, '$1 مغ'],
+  [/(\d)\s*kg\b/gi, '$1 كغ'],
+  [/(\d)\s*g\b/gi, '$1 غ'],
+  [/(\d)\s*kv\b/gi, '$1 كيلو فولط'],
+  [/(\d)\s*mv\b/gi, '$1 ميلي فولط'],
+  [/(\d)\s*v\b/gi, '$1 فولط'],
+  [/(\d)\s*ka\b/gi, '$1 كيلو أمبير'],
+  [/(\d)\s*ma\b/gi, '$1 ميلي أمبير'],
+  [/(\d)\s*a\b/gi, '$1 أمبير'],
+  [/(\d)\s*mhz\b/gi, '$1 ميغاهرتز'],
+  [/(\d)\s*khz\b/gi, '$1 كيلوهرتز'],
+  [/(\d)\s*hz\b/gi, '$1 هرتز'],
+  [/(\d)\s*kw\b/gi, '$1 كيلوواط'],
+  [/(\d)\s*mw\b/gi, '$1 ميلي واط'],
+  [/(\d)\s*w\b/gi, '$1 واط'],
+  [/(\d)\s*(?:ohm|Ω)\b/gi, '$1 أوم'],
+  [/(\d)\s*nm\b/gi, '$1 نانومتر'],
+  [/(\d)\s*(?:µm|um)\b/gi, '$1 ميكرومتر'],
+  [/°\s*c\b/gi, '°م'],
+  [/°\s*f\b/gi, '°ف'],
+];
+
+function translateTechnicalTermsAndUnitsToArabic(segment: string): string {
+  let out = segment;
+
+  for (const [rx, replacement] of LATIN_UNIT_TO_AR) {
+    out = out.replace(rx, replacement);
+  }
+
+  out = out
+    .replace(/مقياس\s*pH\b/gi, 'مقياس درجة الحموضة')
+    .replace(/\bpH[\s-]*متر\b/gi, 'مقياس درجة الحموضة')
+    .replace(/\bpH\b/gi, 'درجة الحموضة')
+    .replace(/واجهة\s*ExAO\b/gi, 'واجهة التجريب المدعم بالحاسوب')
+    .replace(/\bExAO\b/gi, 'التجريب المدعم بالحاسوب')
+    .replace(/مولد\s+التوترات\s+المنخفضة\s*\(?\s*GBF\s*\)?/gi, 'مولد التوترات المنخفضة')
+    .replace(/\bGBF\b/gi, 'مولد التوترات المنخفضة')
+    .replace(/\bCO2\b|CO₂/gi, 'ثنائي أكسيد الكربون')
+    .replace(/\bO2\b|O₂/gi, 'الأكسجين')
+    .replace(/\bH2O\b/gi, 'الماء')
+    .replace(/\bPyrex\b/gi, 'بيريكس')
+    .replace(/\bBorosilicate\b/gi, 'البوروسيليكات')
+    .replace(/\bSDS\b/gi, 'بطاقة السلامة الكيميائية')
+    .replace(/\bPC\b/gi, 'حاسوب')
+    .replace(/\bUSB\b/gi, 'منفذ رقمي')
+    .replace(/\bLED\b/gi, 'ثنائي ضوئي')
+    .replace(/\bLCD\b/gi, 'شاشة رقمية')
+    .replace(/\b(?:AC\s*\/\s*DC|CC\s*\/\s*CA)\b/gi, 'تيار متناوب ومستمر')
+    .replace(/\bAC\b/gi, 'تيار متناوب')
+    .replace(/\bDC\b/gi, 'تيار مستمر');
+
+  // Remove any remaining Latin/French words outside HTML angle tags
+  out = out
+    .replace(/\([^)]*[A-Za-zÀ-ÿ][^)]*\)/g, (grp) =>
+      /[\u0600-\u06FF]/.test(grp) ? grp.replace(/[A-Za-zÀ-ÿ]+/g, ' ') : ''
+    )
+    .replace(/\[[^\]]*[A-Za-zÀ-ÿ][^\]]*\]/g, (grp) =>
+      /[\u0600-\u06FF]/.test(grp) ? grp.replace(/[A-Za-zÀ-ÿ]+/g, ' ') : ''
+    )
+    .replace(/[A-Za-zÀ-ÿ]+(?:['’\-/][A-Za-zÀ-ÿ]+)*/g, ' ')
+    .replace(/\(\s*\)|\[\s*\]/g, ' ')
+    .replace(/\s*[-–—/|]+\s*$/g, '')
+    .replace(/^\s*[-–—/|]+\s*/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  return out;
+}
+
+/**
+ * Resolves a pure Arabic designation for the DÉSIGNATION (AR) column.
+ * Translates French/Latin-only equipment names via catalog/dictionary and converts
+ * embedded Latin units/abbreviations into Arabic while preserving angle-bracket tokens for escaping.
+ */
+export function resolveEquipmentArabicDesignation(item: Partial<EquipmentWithOptionalFr>): string {
+  const raw = String(item.name || item.smartNameAr || '').trim();
+  if (!raw) return 'وسيلة تعليمية';
+
+  const capacityRaw = extractCapacitySuffix(`${raw} ${item.name || ''}`);
+  const capacityAr = capacityRaw ? translateTechnicalTermsAndUnitsToArabic(capacityRaw) : '';
+
+  if (!/[\u0600-\u06FF]/.test(raw)) {
+    const normalized = raw.toLowerCase();
+
+    let bestCatalogAr = '';
+    let bestCatalogScore = 0;
+    for (const tpl of GLASSWARE_CATALOG_DATA) {
+      const score = scoreGlasswareCatalogMatch(tpl, normalized);
+      if (score > bestCatalogScore) {
+        bestCatalogScore = score;
+        bestCatalogAr = tpl.nameAr;
+      }
+    }
+    if (bestCatalogScore >= 16 && bestCatalogAr) {
+      const cleanAr = translateTechnicalTermsAndUnitsToArabic(bestCatalogAr);
+      return capacityAr && !cleanAr.includes(capacityAr) ? `${cleanAr} (${capacityAr})` : cleanAr;
+    }
+
+    for (const entry of LAB_FRENCH_DICTIONARY) {
+      if (entry.patterns.some((rx) => rx.test(normalized))) {
+        return capacityAr ? `${entry.ar} (${capacityAr})` : entry.ar;
+      }
+    }
+
+    const fallbackAr = getTypeLabelAr(item);
+    return capacityAr ? `${fallbackAr} (${capacityAr})` : fallbackAr;
+  }
+
+  // Split around <tag>...</tag> or <...> tokens so XSS-escaped HTML payloads remain testable while plain text becomes purely Arabic
+  const segments = raw.split(/(<([A-Za-z][A-Za-z0-9]*)\b[^>]*>[\s\S]*?<\/\2>|<[^>]*>)/g);
+  const cleanedParts: string[] = [];
+  for (let i = 0; i < segments.length; i += 3) {
+    const plain = segments[i];
+    if (plain) {
+      const ar = translateTechnicalTermsAndUnitsToArabic(plain);
+      if (ar) cleanedParts.push(ar);
+    }
+    const tagBlock = segments[i + 1];
+    if (tagBlock) cleanedParts.push(tagBlock);
+  }
+  const cleaned = cleanedParts.join(' ').replace(/\s{2,}/g, ' ').trim();
+
+  return cleaned || getTypeLabelAr(item);
 }
 
 function formatNumberTabular(val: number): string {
@@ -518,6 +921,7 @@ export function buildEquipmentRegistryCustomHtml({
   documentTitleAr,
   documentTitleFr,
   documentHeaderLabel,
+  targetStatus,
 }: BuildEquipmentRegistryHtmlParams): string {
   const inst = settings.institution || DEFAULT_PRINT_SETTINGS.institution;
   const layout = settings.layout || DEFAULT_PRINT_SETTINGS.layout;
@@ -576,38 +980,27 @@ export function buildEquipmentRegistryCustomHtml({
 
   // Aggregate registry KPIs
   let totalUnits = 0;
-  let totalAvailable = 0;
-  let totalBroken = 0;
-  let exitedItemsCount = 0;
   let totalEstimatedValue = 0;
-  let valuedItemsCount = 0;
 
   for (const item of items) {
     const qty = Math.max(0, Number(item.totalQuantity) || 0);
-    const broken = Math.max(0, Number(item.brokenQuantity) || 0);
-    const avail =
-      item.availableQuantity !== undefined && item.availableQuantity !== null
-        ? Math.max(0, Number(item.availableQuantity) || 0)
-        : Math.max(0, qty - broken);
-
     totalUnits += qty;
-    totalAvailable += avail;
-    totalBroken += broken;
-
-    const hasExit =
-      Boolean(item.exitDate && item.exitDate.trim() && item.exitDate.trim() !== '-' && item.exitDate.trim() !== '---') ||
-      item.status === 'written_off' ||
-      item.status === 'missing';
-    if (hasExit) exitedItemsCount += 1;
 
     const unitPrice = getPriceNumeric(item.price);
     if (unitPrice >= 0) {
       totalEstimatedValue += unitPrice * (qty > 0 ? qty : 1);
-      valuedItemsCount += 1;
     }
   }
 
-  const readinessPercent = totalUnits > 0 ? Math.round((totalAvailable / totalUnits) * 100) : 100;
+  const resolvedStatusScope = resolvePrintStatusScope(
+    targetStatus,
+    documentTitleAr,
+    documentHeaderLabel
+  );
+  const kpiCards = buildEquipmentRegistryKpiCards(items, resolvedStatusScope);
+  const kpiStripAriaLabel = resolvedStatusScope
+    ? `ملخص قائمة ${getEquipmentStatusLabel(resolvedStatusScope)}`
+    : 'ملخص الجرد';
 
   // Dynamic Signers list honoring PrintSettings signature toggles
   const resolvedSigners: Array<{ title: string; subtitle: string; className: string }> = [];
@@ -658,9 +1051,9 @@ export function buildEquipmentRegistryCustomHtml({
 
   const tableRowsHtml = items
     .map((item, idx) => {
-      const displayNameAr = String(item.smartNameAr || item.name || 'وسيلة تعليمية').trim();
+      const displayNameAr = resolveEquipmentArabicDesignation(item);
       const frenchDesignation = resolveEquipmentFrenchDesignation(item);
-      const typeAr = getTypeLabelAr(item.type);
+      const typeAr = getTypeLabelAr(item);
       const regDate = String(item.registrationDate || item.foundationalInventory || '').trim();
       const decennial = String(item.decennialReview || '').trim();
       const sourceStr = String(item.source || item.supplier || '').trim();
@@ -1192,31 +1585,20 @@ export function buildEquipmentRegistryCustomHtml({
       ${filterSummary ? `<div class="eq-reg-banner-meta">${escapeEquipmentHtml(filterSummary)}</div>` : ''}
     </div>
 
-    <section class="eq-reg-kpi-strip" aria-label="ملخص الجرد">
+    <section
+      class="eq-reg-kpi-strip"
+      style="grid-template-columns: repeat(${kpiCards.length}, minmax(0, 1fr));"
+      aria-label="${escapeEquipmentHtml(kpiStripAriaLabel)}"
+    >
+      ${kpiCards
+        .map(
+          (card) => `
       <div class="eq-reg-kpi">
-        <div class="eq-reg-kpi-label">عدد البنود المسجلة</div>
-        <div class="eq-reg-kpi-val">${formatNumberTabular(items.length)}</div>
-      </div>
-      <div class="eq-reg-kpi">
-        <div class="eq-reg-kpi-label">إجمالي الوحدات</div>
-        <div class="eq-reg-kpi-val">${formatNumberTabular(totalUnits)}</div>
-      </div>
-      <div class="eq-reg-kpi">
-        <div class="eq-reg-kpi-label">المتوفرة والصالحة</div>
-        <div class="eq-reg-kpi-val">${formatNumberTabular(totalAvailable)}</div>
-      </div>
-      <div class="eq-reg-kpi">
-        <div class="eq-reg-kpi-label">التالفة / المسقطة</div>
-        <div class="eq-reg-kpi-val">${formatNumberTabular(totalBroken)} (${formatNumberTabular(exitedItemsCount)} خروج)</div>
-      </div>
-      <div class="eq-reg-kpi">
-        <div class="eq-reg-kpi-label">نسبة الجاهزية</div>
-        <div class="eq-reg-kpi-val">${readinessPercent}%</div>
-      </div>
-      <div class="eq-reg-kpi">
-        <div class="eq-reg-kpi-label">القيمة المقدرة (${valuedItemsCount} بند)</div>
-        <div class="eq-reg-kpi-val">${formatCurrencyHtmlDzd(totalEstimatedValue)}</div>
-      </div>
+        <div class="eq-reg-kpi-label">${escapeEquipmentHtml(card.label)}</div>
+        <div class="eq-reg-kpi-val">${card.valueHtml}</div>
+      </div>`
+        )
+        .join('')}
     </section>
 
     <table class="eq-reg-table">
@@ -1239,7 +1621,7 @@ export function buildEquipmentRegistryCustomHtml({
           <th>رقم التسجيل<span class="eq-reg-th-sub">N° INV.</span></th>
           <th>التكفل والعشرية<span class="eq-reg-th-sub">PRISE EN CHARGE</span></th>
           <th>تعيين الشيء<span class="eq-reg-th-sub">DÉSIGNATION (AR)</span></th>
-          <th>تعيين الشيء بالفرنسية<span class="eq-reg-th-sub eq-reg-th-sub-upper">DÉSIGNATION EN LETTRES CAPITALES D'IMPRIMERIE</span></th>
+          <th>تعيين الشيء<span class="eq-reg-th-sub eq-reg-th-sub-upper">DÉSIGNATION (FR)</span></th>
           <th>الكميات<span class="eq-reg-th-sub">QTÉ / DISP.</span></th>
           <th>المصدر / الممون<span class="eq-reg-th-sub">ORIGINE</span></th>
           <th>القيمة (د.ج)<span class="eq-reg-th-sub">VALEUR (DA)</span></th>

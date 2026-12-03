@@ -1,6 +1,6 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Search, Boxes, Check, Filter, Package, FlaskConical, Plus, Trash2, Beaker } from 'lucide-react';
+import { X, Search, Boxes, Check, Package, FlaskConical, Plus, Trash2, Beaker } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useResources, ResourceItem } from '../hooks/useResources';
 

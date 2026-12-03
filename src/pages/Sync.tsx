@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { RefreshCw, CheckCircle2, AlertCircle, ArrowLeft, Plus, Download, Filter, Search, MoreVertical, Trash2, Edit2, TrendingUp, FileText, Calendar, Zap, Link, Unlink } from 'lucide-react';
+import { useState } from 'react';
+import { RefreshCw, CheckCircle2, AlertCircle, ArrowLeft, FileText, Calendar, Zap, Link, Unlink } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '../lib/utils';
@@ -21,7 +21,7 @@ const INITIAL_DATA: SyncItem[] = [];
 export default function Sync() {
   const navigate = useNavigate();
   const { notify } = useFeedback();
-  const [items, setItems] = useState<SyncItem[]>(INITIAL_DATA);
+  const [items] = useState<SyncItem[]>(INITIAL_DATA);
   const [isSyncing, setIsSyncing] = useState(false);
 
   const handleSync = () => {

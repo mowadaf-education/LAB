@@ -1,5 +1,4 @@
-import React from 'react';
-import { Package, ShieldCheck, AlertTriangle, Activity, History, Plus, FileText, Sparkles, Search, Filter } from 'lucide-react';
+import { Package, ShieldCheck, AlertTriangle, Activity, Plus, Search, Filter } from 'lucide-react';
 import { motion } from 'motion/react';
 import { cn } from '../lib/utils';
 

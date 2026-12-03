@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { onSnapshot, query, addDoc, serverTimestamp, getDocs } from 'firebase/firestore';
-import { db, storage, auth, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
+import { auth } from '../firebase';
 import { saveFileWithResilientFallback } from '../lib/fileStorage';
 import { Helmet } from 'react-helmet-async';
 import { formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
@@ -14,20 +13,16 @@ import {
   User,
   Calendar,
   FileText,
-  Package,
   MapPin,
   RefreshCw,
-  Search,
   FileSignature,
   Trash2 as ScrappingIcon,
   AlertTriangle,
   History,
-  TrendingUp,
   FileText as FileAlt,
   Users,
   Upload,
   Eye,
-  X,
   FileCheck,
   FileDown,
   Download
@@ -37,11 +32,10 @@ import { cn } from '../lib/utils';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import { useSqlCollection } from '../hooks/useSqlCollection';
 import { Equipment } from '../types/equipment';
-import { createEquipmentScrapping, EquipmentScrappingRecord } from '../lib/api/equipmentScrapping';
+import { createEquipmentScrapping } from '../lib/api/equipmentScrapping';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { PDFService } from '../services/pdfService';
-import { PrintService } from '../services/printService';
 import { confirmGlobal } from '../context/FeedbackContext';
 
 interface ScrapItem {
@@ -81,7 +75,6 @@ export default function EquipmentScrapping() {
   const [activeTab, setActiveTab] = useState<Tab>('list');
   const [isSaving, setIsSaving] = useState(false);
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
-  const [previewDoc, setPreviewDoc] = useState<AttachmentDoc | null>(null);
 
   const handleOpenDocPreview = (doc: AttachmentDoc) => {
     if (doc.file) {
@@ -120,7 +113,7 @@ export default function EquipmentScrapping() {
     members: [
       { id: '1', name: '', role: activeLabRank, observations: '' },
       { id: '2', name: '', role: 'رئيس اللجنة', observations: '' }
-    ],
+    ] as CommitteeMember[],
     conclusion: ''
   });
 
@@ -747,7 +740,19 @@ function TabButton({ active, onClick, icon, label, color }: { active: boolean, o
   );
 }
 
-function InputField({ label, value, onChange, icon, type = 'text' }: any) {
+function InputField({
+  label,
+  value,
+  onChange,
+  icon,
+  type = 'text',
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  icon?: React.ReactNode;
+  type?: string;
+}) {
   return (
     <div className="space-y-2">
       <label className="text-[10px] font-black uppercase text-on-surface/40 mr-2 tracking-widest">{label}</label>

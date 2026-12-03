@@ -1,4 +1,3 @@
-import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Sparkles, Check, RotateCcw } from 'lucide-react';
 import { Chemical } from '../types/chemicals';

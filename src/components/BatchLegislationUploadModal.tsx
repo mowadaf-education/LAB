@@ -1,26 +1,22 @@
-import React, { useState, useRef, useCallback } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Files, 
-  UploadCloud, 
-  X, 
-  CheckCircle2, 
-  AlertCircle, 
-  Trash2, 
-  Eye, 
-  Sparkles, 
-  Globe, 
-  Building2, 
-  ShieldCheck, 
-  FileText, 
-  Scale, 
-  FileSignature, 
-  BookOpen, 
-  Filter, 
-  Calendar,
-  Layers,
-  ArrowRight,
-  Check,
+import React, { useState, useRef } from 'react';
+import { motion } from 'motion/react';
+import {
+  Files,
+  UploadCloud,
+  X,
+  CheckCircle2,
+  AlertCircle,
+  Trash2,
+  Eye,
+  Sparkles,
+  Globe,
+  Building2,
+  ShieldCheck,
+  FileText,
+  Scale,
+  FileSignature,
+  BookOpen,
+  Filter,
   RefreshCw
 } from 'lucide-react';
 import { db, getUserCollection, auth } from '../firebase';
@@ -224,7 +220,6 @@ export default function BatchLegislationUploadModal({
 
   // Bulk actions helper states
   const [bulkCategory, setBulkCategory] = useState<LegislationDoc['category'] | ''>('');
-  const [bulkDate, setBulkDate] = useState<string>('');
 
   if (!isOpen) return null;
 
@@ -288,11 +283,6 @@ export default function BatchLegislationUploadModal({
   const applyBulkCategory = () => {
     if (!bulkCategory) return;
     setItems(prev => prev.map(item => ({ ...item, category: bulkCategory })));
-  };
-
-  const applyBulkDate = () => {
-    if (!bulkDate) return;
-    setItems(prev => prev.map(item => ({ ...item, date: bulkDate })));
   };
 
   const handleStartUpload = async () => {

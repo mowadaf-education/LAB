@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
-import { Calendar, Clock, Users, MapPin, Plus, ArrowLeft, Download, Filter, Search, MoreVertical, Trash2, Edit2 } from 'lucide-react';
+import { useState } from 'react';
+import { Calendar, Clock, MapPin, Plus, ArrowLeft, Download, Filter, Search, Trash2, Edit2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
-import { cn } from '../lib/utils';
 import { ROUTES } from '../config/routes';
 
 interface TimetableEntry {
@@ -17,13 +16,12 @@ interface TimetableEntry {
 }
 
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس'];
-const TIMES = ['08:00 - 09:00', '09:00 - 10:00', '10:00 - 11:00', '11:00 - 12:00', '13:00 - 14:00', '14:00 - 15:00', '15:00 - 16:00', '16:00 - 17:00'];
 
 const INITIAL_DATA: TimetableEntry[] = [];
 
 export default function Timetable() {
   const navigate = useNavigate();
-  const [entries, setEntries] = useState<TimetableEntry[]>(INITIAL_DATA);
+  const [entries] = useState<TimetableEntry[]>(INITIAL_DATA);
   const [filterDay, setFilterDay] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
 

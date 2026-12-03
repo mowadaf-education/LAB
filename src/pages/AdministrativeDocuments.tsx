@@ -1,42 +1,35 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  FileText, 
-  Search, 
-  Filter, 
-  Printer, 
-  Download, 
-  Copy, 
-  Check, 
-  ArrowLeft, 
-  Plus, 
-  Trash2, 
-  Eye, 
-  Building2, 
-  Calendar, 
-  UserCheck, 
-  AlertTriangle, 
-  CheckCircle2, 
-  X, 
-  Sparkles, 
-  FileSpreadsheet, 
-  Save, 
+import {
+  FileText,
+  Search,
+  Printer,
+  Download,
+  Copy,
+  Check,
+  ArrowLeft,
+  Plus,
+  Trash2,
+  Eye,
+  Calendar,
+  UserCheck,
+  CheckCircle2,
+  X,
+  Sparkles,
+  FileSpreadsheet,
+  Save,
   FolderOpen,
-  Share2,
   FileCheck2,
   ScrollText,
   BadgeCheck,
   Scale,
   FileDown,
   Wand2,
-  Settings2,
   SlidersHorizontal,
   Palette,
   ShieldCheck,
   CheckSquare,
   Stamp,
-  Layers,
-  Maximize2,
   RefreshCw,
   LayoutTemplate
 } from 'lucide-react';
@@ -44,11 +37,10 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { formatSchoolWithCommune, normalizeLabSignersList, replaceDefaultAndLegacyLabRanks, resolveActiveLabRank } from '../lib/utils';
-import { PrintService } from '../services/printService';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { PDFService } from '../services/pdfService';
-import { db, auth, getUserCollection } from '../firebase';
+import { db, auth } from '../firebase';
 import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, query, orderBy, where } from 'firebase/firestore';
 import SmartDocumentGeneratorModal from '../components/SmartDocumentGeneratorModal';
 import { confirmGlobal } from '../context/FeedbackContext';
@@ -658,7 +650,7 @@ export default function AdministrativeDocuments() {
 
   // Saved user documents
   const [savedDocs, setSavedDocs] = useState<SavedAdminDoc[]>([]);
-  const [loadingSaved, setLoadingSaved] = useState(false);
+  const [, setLoadingSaved] = useState(false);
 
   // Form State for editing
   const [docDate, setDocDate] = useState(new Date().toISOString().split('T')[0]);

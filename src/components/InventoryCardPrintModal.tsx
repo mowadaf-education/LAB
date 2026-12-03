@@ -1,32 +1,25 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Printer, 
-  Download, 
-  FileSpreadsheet, 
-  X, 
-  ZoomIn, 
-  ZoomOut, 
-  RotateCcw, 
-  FileText, 
+import {
+  Printer,
+  Download,
+  FileSpreadsheet,
+  X,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  FileText,
   Edit3,
-  Maximize2, 
-  Minimize2, 
-  Layers, 
-  SlidersHorizontal, 
-  ChevronRight, 
+  Maximize2,
+  Minimize2,
+  Layers,
+  SlidersHorizontal,
+  ChevronRight,
   ChevronLeft,
   Check,
   Info,
-  Sliders,
   QrCode,
-  ShieldCheck,
-  Eye,
-  Search,
-  ArrowRight,
-  ArrowLeft,
   Building2,
-  Calendar,
   Package,
   Sparkles,
   ExternalLink,
@@ -166,7 +159,6 @@ export default function InventoryCardPrintModal({
 
   // Selected item index for single card preview / navigation
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
-  const [itemSearchQuery, setItemSearchQuery] = useState('');
 
   // Viewport & Zoom controls
   const previewScrollRef = useRef<HTMLDivElement | null>(null);
@@ -387,17 +379,6 @@ export default function InventoryCardPrintModal({
     }
     return items[selectedIndex] || items[0];
   }, [items, selectedIndex]);
-
-  // Filtered items list for quick dropdown selection
-  const filteredSearchItems = useMemo(() => {
-    if (!itemSearchQuery.trim()) return items;
-    const q = itemSearchQuery.toLowerCase();
-    return items.filter(i => 
-      i.name.toLowerCase().includes(q) || 
-      i.serialNumber.toLowerCase().includes(q) ||
-      (i.supplier && i.supplier.toLowerCase().includes(q))
-    );
-  }, [items, itemSearchQuery]);
 
   const isBlank = mode === 'blank';
 

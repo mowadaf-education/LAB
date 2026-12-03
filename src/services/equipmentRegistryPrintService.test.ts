@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildEquipmentRegistryCustomHtml,
+  buildEquipmentRegistryKpiCards,
+  resolveEquipmentArabicDesignation,
   resolveEquipmentFrenchDesignation,
   type EquipmentWithOptionalFr,
 } from './equipmentRegistryPrintService';
 import { DEFAULT_PRINT_SETTINGS } from '../types/printSettings';
+import { EQUIPMENT_STATUS_OPTIONS } from '../types/equipment';
 
 test('resolveEquipmentFrenchDesignation resolves catalog glassware strictly in uppercase', () => {
   const beaker = resolveEquipmentFrenchDesignation({
@@ -97,8 +100,8 @@ test('buildEquipmentRegistryCustomHtml renders all fields, bilingual header, fin
   });
 
   // Bilingual column header & uppercase rule
-  assert.match(html, /تعيين الشيء بالفرنسية/);
-  assert.match(html, /LETTRES CAPITALES D'IMPRIMERIE/);
+  assert.match(html, /DÉSIGNATION \(AR\)/);
+  assert.match(html, /DÉSIGNATION \(FR\)/);
   assert.match(html, /text-transform:\s*uppercase/);
   assert.match(html, /MICROSCOPE OPTIQUE BINOCULAIRE DE LABORATOIRE/);
   assert.match(html, /FIOLE D’ERLENMEYER GRADUÉE COL ÉTROIT \(500 ML\)/);
@@ -265,6 +268,168 @@ test('buildEquipmentRegistryCustomHtml renders status-specific custom document t
   assert.match(html, /LISTE SPÉCIALE DU MATÉRIEL ENDOMMAGÉ \/ PROPOSÉ À LA RÉFORME/);
   assert.match(html, /قائمة خاصة — تالف \/ مقترح للإسقاط/);
   assert.match(html, /قائمة خاصة حسب الحالة: تالف \/ مقترح للإسقاط/);
+  // Broken list KPI strip must be tailored to damaged/scrapping items — never showing functional availability or readiness %
+  assert.match(html, /بنود مقترحة للإسقاط/);
+  assert.match(html, /الوحدات التالفة/);
+  assert.match(html, /القيمة المقدرة للإسقاط/);
+  assert.doesNotMatch(html, /المتوفرة والصالحة/);
+  assert.doesNotMatch(html, /نسبة الجاهزية/);
 });
+
+test('buildEquipmentRegistryCustomHtml tailors eq-reg-kpi-strip uniquely for every equipment status list', () => {
+  for (const option of EQUIPMENT_STATUS_OPTIONS) {
+    const html = buildEquipmentRegistryCustomHtml({
+      items: [
+        {
+          id: `eq-${option.value}`,
+          name: 'جهاز مخبري',
+          type: 'tech',
+          serialNumber: 'INV-100',
+          status: option.value,
+          totalQuantity: 3,
+          availableQuantity: option.value === 'functional' ? 3 : 0,
+          brokenQuantity: option.value === 'broken' ? 3 : 0,
+          location: 'خزانة 1',
+          price: '1000',
+          exitDate: option.value === 'written_off' ? '2026-01-10' : '',
+          lastCalibration: '2026-01-05',
+        },
+      ],
+      settings: DEFAULT_PRINT_SETTINGS,
+      targetStatus: option.value,
+    });
+
+    const cards = buildEquipmentRegistryKpiCards([], option.value);
+    assert.equal(cards.length, 5);
+    assert.match(html, /grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/);
+
+    if (option.value !== 'functional') {
+      assert.doesNotMatch(html, /نسبة الجاهزية/);
+      assert.doesNotMatch(html, /المتوفرة والصالحة/);
+    }
+  }
+});
+
+test('buildEquipmentRegistryCustomHtml classifies legacy other items by device type instead of وسائل أخرى', () => {
+  const html = buildEquipmentRegistryCustomHtml({
+    items: [
+      {
+        id: 'eq-legacy-opt',
+        name: 'مجهر ضوئي ثنائي العينية',
+        type: 'other',
+        serialNumber: 'INV-501',
+        status: 'functional',
+        totalQuantity: 2,
+        availableQuantity: 2,
+        brokenQuantity: 0,
+      },
+      {
+        id: 'eq-legacy-meas',
+        name: 'ميزان إلكتروني حساس 0.01 غ',
+        type: 'other',
+        serialNumber: 'INV-502',
+        status: 'functional',
+        totalQuantity: 1,
+        availableQuantity: 1,
+        brokenQuantity: 0,
+      },
+    ],
+    settings: DEFAULT_PRINT_SETTINGS,
+  });
+
+  assert.match(html, /أجهزة ومعدات بصرية/);
+  assert.match(html, /أجهزة القياس والموازين/);
+});
+
+test('resolveEquipmentArabicDesignation outputs Arabic-only designations for mixed, unit-bearing, and French-only items', () => {
+  assert.equal(
+    resolveEquipmentArabicDesignation({ name: 'حوجلة مخروطية 500 ml', type: 'glassware' }),
+    'حوجلة مخروطية 500 مل'
+  );
+  assert.equal(
+    resolveEquipmentArabicDesignation({ name: 'مولد التوترات المنخفضة GBF', type: 'tech' }),
+    'مولد التوترات المنخفضة'
+  );
+  assert.equal(
+    resolveEquipmentArabicDesignation({ name: 'Microscope optique binoculaire', type: 'optics' }),
+    'مجهر ضوئي ثنائي العينية'
+  );
+  assert.equal(
+    resolveEquipmentArabicDesignation({ name: 'Bécher gradué 250 ml', type: 'glassware' }),
+    'بيشر مدرج بيريكس (250 مل)'
+  );
+  assert.equal(
+    resolveEquipmentArabicDesignation({ name: 'بيشر مدرج (Bécher gradué) 100 ml Pyrex', type: 'glassware' }),
+    'بيشر مدرج 100 مل بيريكس'
+  );
+  assert.equal(
+    resolveEquipmentArabicDesignation({ name: 'مطفأة حريق CO2', type: 'safety' }),
+    'مطفأة حريق ثنائي أكسيد الكربون'
+  );
+});
+
+test('buildEquipmentRegistryCustomHtml keeps DÉSIGNATION (AR) cells free of Latin characters including ExAO sublabels', () => {
+  const html = buildEquipmentRegistryCustomHtml({
+    items: [
+      {
+        id: 'eq-ar-1',
+        name: 'واجهة ExAO مع لاقط الضغط',
+        type: 'it_exao',
+        serialNumber: '601',
+        status: 'functional',
+        totalQuantity: 1,
+        availableQuantity: 1,
+        brokenQuantity: 0,
+      },
+      {
+        id: 'eq-ar-2',
+        name: 'Oscilloscope bicourbe',
+        type: 'tech',
+        serialNumber: '602',
+        status: 'functional',
+        totalQuantity: 1,
+        availableQuantity: 1,
+        brokenQuantity: 0,
+      },
+    ],
+    settings: DEFAULT_PRINT_SETTINGS,
+  });
+
+  const arCells = [...html.matchAll(/<td class="eq-reg-name-ar">([\s\S]*?)<\/td>/g)].map((m) =>
+    m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  );
+  assert.equal(arCells.length, 2);
+  for (const cellText of arCells) {
+    assert.doesNotMatch(cellText, /[A-Za-zÀ-ÿ]/);
+  }
+  assert.match(arCells[0], /واجهة التجريب المدعم بالحاسوب مع لاقط الضغط/);
+  assert.match(arCells[1], /راسم الاهتزاز المهبطي ثنائي المسار/);
+});
+
+test('resolveEquipmentArabicDesignation and print table prioritize item.name (تعيين الشيء) over smartNameAr', () => {
+  const item: EquipmentWithOptionalFr = {
+    id: 'eq-primary-name',
+    name: 'مجهر ضوئي عادي',
+    smartNameAr: 'مجهر ضوئي ثنائي العينية مطور بالذكاء الاصطناعي',
+    type: 'optics',
+    serialNumber: '701',
+    status: 'functional',
+    totalQuantity: 2,
+    availableQuantity: 2,
+    brokenQuantity: 0,
+  };
+
+  assert.equal(resolveEquipmentArabicDesignation(item), 'مجهر ضوئي عادي');
+
+  const html = buildEquipmentRegistryCustomHtml({
+    items: [item],
+    settings: DEFAULT_PRINT_SETTINGS,
+  });
+  assert.match(html, /مجهر ضوئي عادي/);
+  assert.doesNotMatch(html, /مطور بالذكاء الاصطناعي/);
+});
+
+
+
 
 

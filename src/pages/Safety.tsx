@@ -1,14 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { onSnapshot, query, addDoc, serverTimestamp, orderBy, limit, deleteDoc, doc, updateDoc } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
+import { getUserCollection } from '../firebase';
 import { useFeedback } from '../context/FeedbackContext';
-import { useNavigate } from 'react-router-dom';
-import { 
-  ShieldAlert, 
-  AlertTriangle, 
-  CheckCircle, 
-  History, 
+import {
+  ShieldAlert,
+  History,
   Plus,
   Flame,
   Eye,
@@ -26,7 +23,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
 import { analyzeIncident } from '../services/geminiService';
 import { PDFService } from '../services/pdfService';
-import { FileText, Sparkles, ShieldCheck as ShieldCheckIcon } from 'lucide-react';
+import { Sparkles, ShieldCheck as ShieldCheckIcon } from 'lucide-react';
 
 import { SafetyItem, Incident } from '../types/safety';
 
@@ -40,10 +37,9 @@ const iconMap = {
 export default function Safety() {
   const { schoolId, schoolName, directorate } = useSchool();
   const { notify, confirm } = useFeedback();
-  const navigate = useNavigate();
   const [safetyItems, setSafetyItems] = useState<SafetyItem[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
   const [isAddEquipModalOpen, setIsAddEquipModalOpen] = useState(false);
   const [editingEquip, setEditingEquip] = useState<SafetyItem | null>(null);
   const [isLogIncidentModalOpen, setIsLogIncidentModalOpen] = useState(false);

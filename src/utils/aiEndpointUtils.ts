@@ -4,33 +4,14 @@ export const STATIC_ONLY_HOST_SUFFIXES = [
   '.bitbucket.io',
 ];
 
-export function normalizeApiBaseUrl(rawBase?: string | null): string {
-  if (!rawBase || typeof rawBase !== 'string') return '';
-  return rawBase.trim().replace(/\/+$/, '');
-}
-
 export function isStaticHostingHostname(hostname?: string | null): boolean {
   if (!hostname || typeof hostname !== 'string') return false;
   const normalized = hostname.trim().toLowerCase();
   return STATIC_ONLY_HOST_SUFFIXES.some((suffix) => normalized.endsWith(suffix));
 }
 
-export function shouldAttemptExpressEndpoint(
-  configuredApiBase?: string | null,
-  hostname?: string | null
-): boolean {
-  const cleanBase = normalizeApiBaseUrl(configuredApiBase);
-  if (cleanBase) return true;
+export function shouldAttemptExpressEndpoint(hostname?: string | null): boolean {
   return !isStaticHostingHostname(hostname);
-}
-
-export function buildApiEndpointUrl(
-  endpointPath: string,
-  configuredApiBase?: string | null
-): string {
-  const cleanBase = normalizeApiBaseUrl(configuredApiBase);
-  const normalizedPath = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
-  return `${cleanBase}${normalizedPath}`;
 }
 
 export function formatGeminiHttpError(
@@ -42,7 +23,7 @@ export function formatGeminiHttpError(
   if (status === 405 || (isStaticHost && (status === 404 || status === 405))) {
     return (
       'تعذر الاتصال بخادم الذكاء الاصطناعي لأن الموقع مستضاف كصفحة ثابتة (GitHub Pages) ولا يضم خادم API خلفي (HTTP 405). ' +
-      'يرجى فتح المنصة عبر رابط الخادم الكامل أو ضبط متغير VITE_API_BASE_URL في إعدادات النشر، أو استخدام «تعبئة النموذج يدوياً» أدناه.'
+      'يرجى فتح المنصة عبر رابط الخادم الكامل أو تسجيل الدخول لتفعيل التحليل السحابي، أو استخدام «تعبئة النموذج يدوياً» أدناه.'
     );
   }
   if (status === 401) {

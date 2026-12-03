@@ -19,13 +19,11 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { db, auth, getUserCollection, handleFirestoreError, OperationType } from '../firebase';
 import { ROUTES } from '../config/routes';
-import { 
-  getDocs, 
-  writeBatch, 
-  doc, 
-  getDocFromServer,
-  query,
-  limit
+import {
+  getDocs,
+  writeBatch,
+  doc,
+  getDocFromServer
 } from 'firebase/firestore';
 import { cn } from '../lib/utils';
 import { useFeedback } from '../context/FeedbackContext';

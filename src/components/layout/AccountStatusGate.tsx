@@ -1,4 +1,3 @@
-import React from 'react';
 import { ShieldAlert, Wrench } from 'lucide-react';
 import logo from '/ministry-logo.png';
 

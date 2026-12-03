@@ -96,7 +96,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
   const [teacherPassword, setTeacherPassword] = useState('');
   const [showTeacherPassword, setShowTeacherPassword] = useState(false);
 
-  const [isLogin, setIsLogin] = useState(true);
+  const [isLogin] = useState(true);
   const [isResetting, setIsResetting] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

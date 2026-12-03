@@ -1,35 +1,29 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { 
-  Printer, 
-  Save, 
-  RotateCcw, 
-  FileCheck, 
-  Sliders, 
-  Building2, 
-  Layout, 
-  Palette, 
-  PenTool, 
+import {
+  Printer,
+  Save,
+  RotateCcw,
+  Building2,
+  Layout,
+  Palette,
+  PenTool,
   QrCode,
   CheckCircle2,
-  FileText,
-  Eye,
-  Sparkles
+  Eye
 } from 'lucide-react';
 import { usePrintSettings } from '../../context/PrintSettingsContext';
 import { useSchool } from '../../context/SchoolContext';
 import { useUserRole } from '../../context/UserRoleContext';
 import { resolveProfileLabRank } from '../../lib/utils';
-import { 
-  PrintPaperSize, 
-  PrintOrientation, 
-  PrintMargins, 
-  PrintScale, 
-  PrintColorMode, 
-  PrintHeaderStyle,
-  QRStickerPreset 
+import {
+  PrintPaperSize,
+  PrintOrientation,
+  PrintMargins,
+  PrintScale,
+  PrintColorMode,
+  QRStickerPreset
 } from '../../types/printSettings';
-import logo from '/ministry-logo.png';
 
 interface PrintSettingsTabProps {
   profileRank?: string;

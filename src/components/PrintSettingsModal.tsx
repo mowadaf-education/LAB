@@ -1,6 +1,5 @@
-import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Sliders, Printer } from 'lucide-react';
+import { X, Sliders } from 'lucide-react';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import PrintSettingsTab from './settings/PrintSettingsTab';
 

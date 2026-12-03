@@ -1,23 +1,16 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  ShieldCheck, 
-  Search, 
-  CheckCircle2, 
-  Building2, 
-  GraduationCap, 
-  FlaskConical, 
-  FileCheck, 
-  Wallet, 
-  AlertTriangle, 
-  User, 
-  Phone, 
-  IdCard, 
-  Award, 
-  Save, 
+import {
+  ShieldCheck,
+  Search,
+  CheckCircle2,
+  Building2,
+  GraduationCap,
+  AlertTriangle,
+  IdCard,
+  Award,
+  Save,
   X,
-  Sparkles,
-  School as SchoolIcon,
-  BookOpen
+  Sparkles
 } from 'lucide-react';
 import { 
   OFFICIAL_GRADES, 
@@ -26,12 +19,10 @@ import {
   PersonnelCategoryType, 
   PersonnelCategoryMeta,
   getGradesByPersonnelCategory, 
-  getCorpsByCategory, 
   findGradeByCodeOrName,
   getWorkspaceRoleForGrade 
 } from '../constants/grades';
 import { useUserRole, StatutoryProfileInput, ROLE_CONFIGS } from '../context/UserRoleContext';
-import { useTheme } from '../context/ThemeContext';
 import { cn } from '../lib/utils';
 import { useNavigate } from 'react-router-dom';
 import { auth } from '../firebase';
@@ -48,7 +39,6 @@ export default function StatutoryProfileModal({
   isMandatory = false 
 }: StatutoryProfileModalProps) {
   const { userProfile, completeStatutoryProfile } = useUserRole();
-  const { isDarkMode } = useTheme();
   const navigate = useNavigate();
 
   // Selected Category & Grade
@@ -70,7 +60,7 @@ export default function StatutoryProfileModal({
   // Teaching / Lab specifics
   const [teacherSubject, setTeacherSubject] = useState(userProfile?.subject || 'العلوم الفيزيائية والتكنولوجيا');
   const [teacherLevels, setTeacherLevels] = useState<string[]>(userProfile?.levels || ['1 ج م ع ت', '2 ع ت', '3 ع ت']);
-  const [labSpecialty, setLabSpecialty] = useState('مخبر العلوم الفيزيائية');
+  const [labSpecialty] = useState('مخبر العلوم الفيزيائية');
 
   // Institution cascading state
   const [schoolsDb, setSchoolsDb] = useState<any>(null);
@@ -113,12 +103,12 @@ export default function StatutoryProfileModal({
       const resolvedPhone = userProfile?.phone || auth.currentUser?.phoneNumber || '';
       if (resolvedPhone && !phone) setPhone(resolvedPhone);
       if (userProfile?.nationalId && !nationalId) setNationalId(userProfile.nationalId);
-      if (userProfile.gradeCode && !selectedGradeCode) {
+      if (userProfile?.gradeCode && !selectedGradeCode) {
         setSelectedGradeCode(userProfile.gradeCode);
         const g = findGradeByCodeOrName(userProfile.gradeCode);
         if (g) setSelectedCategoryTitle(g.categoryGroup);
       }
-      if (userProfile.institution && !customSchoolName) {
+      if (userProfile?.institution && !customSchoolName) {
         setCustomSchoolName(userProfile.institution);
       }
     }
@@ -156,11 +146,6 @@ export default function StatutoryProfileModal({
     if (!currentGradeObj) return null;
     return getWorkspaceRoleForGrade(currentGradeObj);
   }, [currentGradeObj]);
-
-  const availableCorps = useMemo(() => {
-    if (!selectedCategoryTitle) return [];
-    return getCorpsByCategory(selectedCategoryTitle);
-  }, [selectedCategoryTitle]);
 
   const displayedGrades = useMemo(() => {
     const query = gradeSearchQuery.trim().toLowerCase();

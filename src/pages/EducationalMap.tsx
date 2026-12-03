@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { Map, Users, BookOpen, Calendar, History, Plus, FileText, Sparkles, LayoutGrid, Filter, Save, ArrowLeft, Loader2 } from 'lucide-react';
+import { useState, useMemo, useEffect } from 'react';
+import { Map, Users, Calendar, Plus, Sparkles, LayoutGrid, Filter, Save, ArrowLeft, Loader2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { auth, db } from '../firebase';
@@ -51,7 +51,7 @@ export default function EducationalMap() {
   const [cycle, setCycle] = useState<'متوسط' | 'ثانوي'>('ثانوي');
   const [filterLevel, setFilterLevel] = useState('');
   const [filterBranch, setFilterBranch] = useState('');
-  const [groupsData, setGroupsData] = useState<any[]>([]);
+  const [groupsData, setGroupsData] = useState<Array<{ level: string; branch: string; groups: number[] }>>([]);
 
   useEffect(() => {
     const fetchSettings = async () => {

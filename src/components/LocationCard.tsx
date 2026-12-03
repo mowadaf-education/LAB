@@ -29,8 +29,8 @@ export default function LocationCard({
       try {
         const { SCHOOL_DB } = await import('../data/schools');
         const results: InstitutionSuggestion[] = [];
-        for (const [dirId, dir] of Object.entries(SCHOOL_DB)) {
-          for (const [comId, com] of Object.entries(dir.communes)) {
+        for (const [, dir] of Object.entries(SCHOOL_DB)) {
+          for (const [, com] of Object.entries(dir.communes)) {
             const matchesCommune = !communeName || com.name.includes(communeName) || communeName.includes(com.name);
             if (matchesCommune) {
               for (const [cycle, schools] of Object.entries(com.cycles)) {

@@ -14,7 +14,6 @@ import { calculateMolarMass } from '../utils/chemistryCalc';
 import {
   formatOfficialRankTitle,
   formatSchoolWithCommune,
-  getCurrentAcademicYear,
   getCurrentFiscalYear,
   isGenericLabRolePlaceholder,
   resolveActiveFiscalYear,
@@ -366,9 +365,6 @@ export function buildChemicalStockCardsHtml(
     )
   );
   const directorate = escapeHtml(schoolInfo.directorate || settings.institution.directorate || 'مديرية التربية');
-  const academicYear = escapeHtml(
-    schoolInfo.academicYear || settings.institution.academicYear || getCurrentAcademicYear(new Date(), true)
-  );
   const fiscalYear = escapeHtml(
     schoolInfo.fiscalYear || settings.institution.fiscalYear || resolveActiveFiscalYear() || getCurrentFiscalYear()
   );

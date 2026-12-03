@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { 
   BookOpen, 
   ClipboardList, 
@@ -57,7 +57,7 @@ interface ToolUsageEntry {
 
 export default function FollowUpRegistry() {
   const navigate = useNavigate();
-  const { schoolId } = useSchool();
+  useSchool();
   const { notify } = useFeedback();
   const [activeTab, setActiveTab] = useState<RegistryTab>('tools');
   const [searchTerm, setSearchTerm] = useState('');

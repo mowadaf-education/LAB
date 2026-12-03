@@ -113,7 +113,6 @@ export function useEducationalMap() {
         setLevels(formattedLevels);
       } else {
         // Handle case where settings doc doesn't exist yet
-        const cycle = 'ثانوي';
         const mapData = HIGH_SCHOOL_GROUPS;
         const levelsMap: Record<string, string[]> = {};
         mapData.forEach(item => {

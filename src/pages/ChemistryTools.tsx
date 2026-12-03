@@ -1,11 +1,9 @@
-import React, { useState } from 'react';
-import { 
-  Calculator, 
-  FlaskConical, 
-  Binary, 
-  Scale, 
-  Droplets, 
-  Info, 
+import { useState } from 'react';
+import {
+  FlaskConical,
+  Scale,
+  Droplets,
+  Info,
   ArrowRight,
   RefreshCcw,
   Zap,

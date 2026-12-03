@@ -1,21 +1,18 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { 
-  Sparkles, 
-  Send, 
-  Bot, 
-  User, 
-  RefreshCw, 
-  ShieldAlert, 
-  FlaskConical, 
-  Book, 
+import {
+  Sparkles,
+  Send,
+  Bot,
+  User,
+  RefreshCw,
+  ShieldAlert,
+  FlaskConical,
+  Book,
   Calculator,
   MessageSquare,
-  X,
-  Camera,
-  ImageIcon,
-  Search
+  Camera
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 import { cn } from '../lib/utils';
 import { chatWithLabAssistant, analyzeLabImage } from '../services/geminiService';
 

@@ -1,21 +1,27 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { onSnapshot, query, addDoc, serverTimestamp, deleteDoc, doc, updateDoc, writeBatch, orderBy, where, getDocs, limit } from 'firebase/firestore';
+import { query, serverTimestamp, doc, writeBatch, where, getDocs, limit } from 'firebase/firestore';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { db, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
+import { auth, db, getUserCollection } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
 import { useSqlCollection } from './useSqlCollection';
 import * as XLSX from 'xlsx';
-import { getEquipmentIntelligence, EquipmentIntelligence, ensureApiKey } from '../services/geminiService';
+import { getEquipmentIntelligence, ensureApiKey } from '../services/geminiService';
 import { PDFService } from '../services/pdfService';
-import { PrintService } from '../services/printService';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
-import { Equipment, EquipmentStatus, MaintenanceLog, getEquipmentStatusLabel } from '../types/equipment';
-import { formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
-import { generateEquipmentStickersHtml } from '../services/equipmentStickerService';
+import {
+  Equipment,
+  EQUIPMENT_STATUS_LABELS,
+  EquipmentStatus,
+  MaintenanceLog,
+  getEquipmentStatusLabel,
+  getEquipmentTypeLabel,
+} from '../types/equipment';
 import {
   buildEquipmentRegistryCustomHtml,
+  buildEquipmentRegistryKpiCards,
+  resolveEquipmentArabicDesignation,
   resolveEquipmentFrenchDesignation,
 } from '../services/equipmentRegistryPrintService';
 import {
@@ -23,6 +29,11 @@ import {
   filterEquipmentByStatus,
   getEquipmentStatusPrintMeta,
 } from '../utils/equipmentStatusPrint';
+import {
+  classifyEquipmentType,
+  countEquipmentByType,
+  resolveEffectiveEquipmentType,
+} from '../utils/equipmentCategory';
 import { notifyGlobal, confirmGlobal } from '../context/FeedbackContext';
 import {
   escapeEquipmentHtml,
@@ -33,12 +44,18 @@ import {
   normalizeArabicForSort,
   sortEquipmentItems,
 } from '../utils/equipmentSort';
+import {
+  buildEquipmentExportWorkbook,
+  buildEquipmentStarterTemplateWorkbook,
+  buildEquipmentTemplateWorkbook,
+  parseEquipmentExcelBuffer,
+} from '../utils/equipmentExcelService';
 
 export { getPriceNumeric, getDateNumeric, getSerialNumeric, normalizeArabicForSort };
 
-export function useEquipmentLogic(isNested = false) {
+export function useEquipmentLogic(_isNested = false) {
   const { schoolId, schoolName, directorate, commune, academicYear, jobTitle } = useSchool();
-  const { openPrintPreview, directPrint, settings: printSettings } = usePrintSettings();
+  const { openPrintPreview, settings: printSettings } = usePrintSettings();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [equipment, setEquipment] = useState<Equipment[]>([]);
@@ -60,9 +77,11 @@ export function useEquipmentLogic(isNested = false) {
   const [isQRModalOpen, setIsQRModalOpen] = useState(false);
   const [isQRScannerOpen, setIsQRScannerOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  
+  const [isClassifyingTypes, setIsClassifyingTypes] = useState(false);
+
   const parentRef = useRef<HTMLDivElement>(null);
   const handledSearchTargetRef = useRef<string | null>(null);
+  const autoClassifiedIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const targetId = searchParams.get('id');
@@ -141,24 +160,170 @@ export function useEquipmentLogic(isNested = false) {
     }
   }, [sqlEquipment, sqlLoading]);
 
+  // Automatic non-destructive classification pass for legacy items without a specific category
+  useEffect(() => {
+    if (loading || equipment.length === 0) return;
+
+    const updates: Array<{ id: string; type: Equipment['type'] }> = [];
+    for (const item of equipment) {
+      if (!item.id || autoClassifiedIdsRef.current.has(item.id)) continue;
+      if (item.typeManuallySet) continue;
+
+      const currentType = item.type;
+      if (currentType && currentType !== 'other') continue;
+
+      const suggested = classifyEquipmentType({
+        name: item.name,
+        smartNameAr: item.smartNameAr,
+        smartDescriptionAr: item.smartDescriptionAr,
+        imageKeyword: item.imageKeyword,
+        forceReclassify: true,
+      });
+
+      if (suggested !== 'other') {
+        updates.push({ id: item.id, type: suggested });
+      }
+      autoClassifiedIdsRef.current.add(item.id);
+    }
+
+    if (updates.length === 0) return;
+
+    const updateMap = new Map(updates.map((u) => [u.id, u.type]));
+    setEquipment((prev) =>
+      prev.map((item) => {
+        const nextType = updateMap.get(item.id);
+        return nextType ? { ...item, type: nextType } : item;
+      })
+    );
+
+    if (!auth.currentUser || !schoolId) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const colRef = getUserCollection(schoolId, 'equipment');
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < updates.length; i += CHUNK_SIZE) {
+          if (cancelled) return;
+          const batch = writeBatch(db);
+          for (const upd of updates.slice(i, i + CHUNK_SIZE)) {
+            batch.update(doc(colRef, upd.id), {
+              type: upd.type,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          await batch.commit();
+        }
+      } catch (err) {
+        console.warn('Background equipment category classification sync skipped:', err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [equipment, loading, schoolId]);
+
+  const handleAutoClassifyAll = async (reclassifyBroadTech = true) => {
+    if (equipment.length === 0) {
+      notifyGlobal('لا توجد تجهيزات لتصنيفها.', 'warning');
+      return;
+    }
+
+    setIsClassifyingTypes(true);
+    try {
+      const updates: Array<{ id: string; type: Equipment['type'] }> = [];
+      for (const item of equipment) {
+        if (!item.id) continue;
+        if (item.typeManuallySet) continue;
+
+        const targetType = resolveEffectiveEquipmentType(item, reclassifyBroadTech);
+        if (targetType && targetType !== item.type) {
+          updates.push({ id: item.id, type: targetType });
+        }
+      }
+
+      if (updates.length === 0) {
+        notifyGlobal('جميع التجهيزات مصنفة بالفعل حسب نوعها بدقة.', 'info');
+        return;
+      }
+
+      const updateMap = new Map(updates.map((u) => [u.id, u.type]));
+      setEquipment((prev) =>
+        prev.map((item) => {
+          const nextType = updateMap.get(item.id);
+          return nextType ? { ...item, type: nextType } : item;
+        })
+      );
+
+      if (auth.currentUser && schoolId) {
+        const colRef = getUserCollection(schoolId, 'equipment');
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < updates.length; i += CHUNK_SIZE) {
+          const batch = writeBatch(db);
+          for (const upd of updates.slice(i, i + CHUNK_SIZE)) {
+            batch.update(doc(colRef, upd.id), {
+              type: upd.type,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          await batch.commit();
+        }
+      } else {
+        const { updateEquipment } = await import('../lib/api/equipment');
+        for (const upd of updates) {
+          await updateEquipment(upd.id, { type: upd.type });
+        }
+      }
+
+      await logActivity(
+        schoolId,
+        LogAction.UPDATE,
+        LogModule.EQUIPMENT,
+        `تصنيف تلقائي لـ ${updates.length} وسيلة وتجهيز حسب النوع`
+      );
+      notifyGlobal(`تم تصنيف ${updates.length} وسيلة وتجهيز حسب نوعها بنجاح!`, 'success');
+    } catch (error) {
+      console.error('Failed auto-classifying equipment types:', error);
+      notifyGlobal('حدث خطأ أثناء التصنيف التلقائي للتجهيزات.', 'error');
+    } finally {
+      setIsClassifyingTypes(false);
+    }
+  };
+
   const handleAddEquipment = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const resolvedType = newEquipment.typeManuallySet
+        ? (newEquipment.type || 'other')
+        : classifyEquipmentType({
+            name: newEquipment.name,
+            smartNameAr: newEquipment.smartNameAr,
+            smartDescriptionAr: newEquipment.smartDescriptionAr,
+            imageKeyword: newEquipment.imageKeyword,
+            rawType: newEquipment.type,
+          });
+      const payloadToSave: Partial<Equipment> = {
+        ...newEquipment,
+        type: resolvedType,
+      };
+
       if (editingEquipment) {
         const { id } = editingEquipment;
         const { updateEquipment } = await import('../lib/api/equipment');
-        await updateEquipment(id, newEquipment as Equipment);
+        await updateEquipment(id, payloadToSave as Equipment);
         await logActivity(schoolId, LogAction.UPDATE, LogModule.EQUIPMENT, `تعديل بيانات الجهاز: ${newEquipment.name}`, id);
       } else {
         const { createEquipment } = await import('../lib/api/equipment');
-        const docRef = await createEquipment(newEquipment as Equipment);
-        await logActivity(schoolId, LogAction.CREATE, LogModule.EQUIPMENT, `إضافة جهاز جديد: ${newEquipment.name}`, docRef.id);
+        const docRef = await createEquipment(payloadToSave as Equipment);
+        await logActivity(schoolId, LogAction.CREATE, LogModule.EQUIPMENT, `إضافة جهاز جديد: ${newEquipment.name}`, docRef?.id);
       }
       setIsAddModalOpen(false);
       setEditingEquipment(null);
       setNewEquipment({
         name: '',
         type: 'glassware',
+        typeManuallySet: false,
         serialNumber: '',
         status: 'functional',
         totalQuantity: 0,
@@ -192,152 +357,6 @@ export function useEquipmentLogic(isNested = false) {
     }
   };
 
-  // Helper to normalize column header strings (supports Arabic and Farsi variations)
-  const normalizeHeaderKey = (key: string): string => {
-    return String(key || '')
-      .trim()
-      .replace(/[\u200B-\u200D\uFEFF]/g, '')
-      .replace(/\s+/g, ' ')
-      .replace(/[\u06CC\u0649]/g, '\u064A') // Persian Yeh / Alef Maksura -> Arabic Yeh 'ي'
-      .replace(/\u06A9/g, '\u0643') // Persian Kaf -> Arabic Kaf 'ك'
-      .replace(/[\u0622\u0623\u0625\u0671]/g, '\u0627') // Alef variations -> bare alef 'ا'
-      .replace(/\u0629/g, '\u0647') // Teh Marbuta -> Heh
-      .replace(/[\u064B-\u065F]/g, '') // Strip tashkeel
-      .toLowerCase();
-  };
-
-  const formatTextCell = (val: any): string => {
-    if (val === undefined || val === null) return '';
-    if (typeof val === 'number') return String(val).trim();
-    if (val instanceof Date) {
-      const y = val.getFullYear();
-      const m = String(val.getMonth() + 1).padStart(2, '0');
-      const d = String(val.getDate()).padStart(2, '0');
-      return `${d}/${m}/${y}`;
-    }
-    return String(val).trim();
-  };
-
-  const formatDateCell = (val: any): string => {
-    if (val === undefined || val === null) return '';
-    if (val instanceof Date) {
-      const y = val.getFullYear();
-      const m = String(val.getMonth() + 1).padStart(2, '0');
-      const d = String(val.getDate()).padStart(2, '0');
-      return `${d}/${m}/${y}`;
-    }
-    // Only parse numbers as Excel date serial if strictly within valid date ranges
-    if (typeof val === 'number' && val > 1000 && val < 90000) {
-      const date = new Date(Math.round((val - 25569) * 86400 * 1000));
-      if (!isNaN(date.getTime())) {
-        const y = date.getFullYear();
-        const m = String(date.getMonth() + 1).padStart(2, '0');
-        const d = String(date.getDate()).padStart(2, '0');
-        return `${d}/${m}/${y}`;
-      }
-    }
-    const str = String(val).trim();
-    if (!str || str === '-' || str === '---') return '';
-    // Format YYYY-MM-DD to DD/MM/YYYY
-    const ymd = str.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
-    if (ymd) {
-      return `${ymd[3].padStart(2, '0')}/${ymd[2].padStart(2, '0')}/${ymd[1]}`;
-    }
-    return str;
-  };
-
-  const formatPriceCell = (val: any): string => {
-    if (val === undefined || val === null) return '';
-    if (typeof val === 'number') {
-      return val > 0 ? `${val.toFixed(2)} دج` : '0 دج';
-    }
-    const str = String(val).trim();
-    if (!str || str === '-' || str === '---') return '';
-    // If it's pure numbers, append currency
-    if (/^\d+(\.\d+)?$/.test(str)) {
-      return `${parseFloat(str).toFixed(2)} دج`;
-    }
-    return str;
-  };
-
-  const formatQuantityCell = (val: any): number => {
-    if (typeof val === 'number') {
-      return Math.max(1, Math.round(val));
-    }
-    const str = String(val || '').trim();
-    const digits = str.replace(/\D/g, '');
-    const parsed = parseInt(digits, 10);
-    return isNaN(parsed) || parsed < 1 ? 1 : parsed;
-  };
-
-  type FieldKey = 
-    | 'serialNumber'
-    | 'registrationDate'
-    | 'name'
-    | 'source'
-    | 'price'
-    | 'location'
-    | 'exitDate'
-    | 'notes'
-    | 'totalQuantity'
-    | 'status'
-    | 'type';
-
-  const matchHeaderToField = (headerText: string): FieldKey | null => {
-    const norm = normalizeHeaderKey(headerText);
-    if (!norm) return null;
-
-    // Disambiguation:
-    // 'تعيين الشيء' or contains 'شيء'/'جهاز'/'عتاد' -> name
-    if (norm.includes('شيء') || norm.includes('جهاز') || norm.includes('عتاد') || norm.includes('صنف') || norm.includes('اسم') || norm.includes('designation') || norm.includes('libelle')) {
-      return 'name';
-    }
-
-    if (norm.includes('تكفل') || (norm.includes('تسجيل') && norm.includes('تاريخ')) || norm.includes('اقتناء') || norm.includes('دخول') || norm.includes('حيازه')) {
-      return 'registrationDate';
-    }
-
-    if (norm.includes('خروج') || norm.includes('اسقاط') || norm.includes('شطب') || norm.includes('sortie') || norm.includes('reforme')) {
-      return 'exitDate';
-    }
-
-    if (norm.includes('قيم') || norm.includes('قیم') || norm.includes('سعر') || norm.includes('مبلغ') || norm.includes('ثمن') || norm.includes('تكلف') || norm.includes('prix') || norm.includes('valeur') || norm.includes('montant') || norm.includes('price') || norm.includes('cost')) {
-      return 'price';
-    }
-
-    if (norm.includes('كمي') || norm.includes('عدد') || norm.includes('quantite') || norm.includes('qty')) {
-      return 'totalQuantity';
-    }
-
-    if (norm.includes('مصدر') || norm.includes('مورد') || norm.includes('ممون') || norm.includes('ممول') || norm.includes('توريد') || norm.includes('source') || norm.includes('fournisseur') || norm.includes('supplier') || norm.includes('provenance')) {
-      return 'source';
-    }
-
-    if (norm.includes('ملاحظ') || norm.includes('remarque') || norm.includes('observation') || norm.includes('note') || norm.includes('تعليق')) {
-      return 'notes';
-    }
-
-    if (norm.includes('حال') || norm.includes('etat') || norm.includes('status')) {
-      return 'status';
-    }
-
-    if (norm.includes('نوع') || norm.includes('تصنيف') || norm.includes('type') || norm.includes('categorie')) {
-      return 'type';
-    }
-
-    // Location / Destination: 'التعيين' or 'مكان التواجد' or 'المخبر'
-    if (norm.includes('مكان') || norm.includes('موقع') || norm.includes('قاع') || norm.includes('مخبر') || norm.includes('مصلح') || norm.includes('حفظ') || norm.includes('تعيين') || norm.includes('affectation') || norm.includes('emplacement') || norm.includes('destination') || norm.includes('location')) {
-      return 'location';
-    }
-
-    // Serial / Registration number
-    if (norm.includes('تسجيل') || norm.includes('جرد') || norm.includes('رقم') || norm.includes('قيد') || norm.includes('تسلسل') || norm.startsWith('n') || norm.includes('serial') || norm.includes('code')) {
-      return 'serialNumber';
-    }
-
-    return null;
-  };
-
   const handleImportXLS = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -345,213 +364,59 @@ export function useEquipmentLogic(isNested = false) {
     setIsImporting(true);
     try {
       const buffer = await file.arrayBuffer();
-      const wb = XLSX.read(buffer, { type: 'array', cellDates: true });
-      if (!wb.SheetNames || wb.SheetNames.length === 0) {
-        notifyGlobal('الملف لا يحتوي على أوراق عمل صالحة.', 'warning');
-        return;
-      }
-
-      // Pick best sheet (look for inventory-related names, otherwise first non-empty)
-      let selectedSheetName = wb.SheetNames[0];
-      for (const name of wb.SheetNames) {
-        const norm = name.toLowerCase();
-        if (norm.includes('جرد') || norm.includes('عتاد') || norm.includes('تجهيز') || norm.includes('invent') || norm.includes('materiel')) {
-          selectedSheetName = name;
-          break;
-        }
-      }
-
-      const ws = wb.Sheets[selectedSheetName];
-      const rawRows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', blankrows: false }) as any[][];
-
-      if (!rawRows || rawRows.length === 0) {
-        notifyGlobal('الملف فارغ أو لا يحتوي على صفوف بيانات صالحة.', 'warning');
-        return;
-      }
-
-      // Locate Header Row by scoring the first 25 rows
-      let headerRowIndex = -1;
-      let maxMatches = 0;
-      let bestColMap: Record<number, FieldKey> = {};
-
-      for (let r = 0; r < Math.min(25, rawRows.length); r++) {
-        const row = rawRows[r];
-        if (!Array.isArray(row)) continue;
-        const currentMap: Record<number, FieldKey> = {};
-        let matches = 0;
-
-        row.forEach((cell, cIdx) => {
-          const str = String(cell || '').trim();
-          if (!str) return;
-          const matched = matchHeaderToField(str);
-          if (matched && !Object.values(currentMap).includes(matched)) {
-            currentMap[cIdx] = matched;
-            matches++;
-          }
-        });
-
-        if (matches > maxMatches) {
-          maxMatches = matches;
-          headerRowIndex = r;
-          bestColMap = currentMap;
-        }
-      }
-
-      // If no strong header row found (less than 2 matches), fallback to standard 8 Algerian General Inventory columns
-      if (maxMatches < 2) {
-        headerRowIndex = 0;
-        bestColMap = {
-          0: 'serialNumber',
-          1: 'registrationDate',
-          2: 'name',
-          3: 'source',
-          4: 'price',
-          5: 'location',
-          6: 'exitDate',
-          7: 'notes'
-        };
-      }
-
-      const dataRows = rawRows.slice(headerRowIndex + 1);
-      if (dataRows.length === 0) {
-        notifyGlobal('لم يتم العثور على صفوف بيانات بعد رأس الجدول. يرجى التأكد من محتوى الملف.', 'warning');
-        return;
-      }
-
-      const itemsToCreate: Partial<Equipment>[] = [];
-
-      for (let idx = 0; idx < dataRows.length; idx++) {
-        const rowCells = dataRows[idx];
-        if (!Array.isArray(rowCells) || rowCells.length === 0) continue;
-
-        // Skip completely empty rows
-        const hasContent = rowCells.some(c => c !== undefined && c !== null && String(c).trim() !== '');
-        if (!hasContent) continue;
-
-        // Extract cells by mapped column index
-        const rowData: Partial<Record<FieldKey, any>> = {};
-        for (const [colIdxStr, field] of Object.entries(bestColMap)) {
-          const colIdx = Number(colIdxStr);
-          if (colIdx < rowCells.length) {
-            rowData[field] = rowCells[colIdx];
-          }
-        }
-
-        // Formatted values:
-        const itemName = formatTextCell(rowData.name);
-        const regNum = formatTextCell(rowData.serialNumber) || (idx + 1).toString().padStart(2, '0');
-        const regDate = formatDateCell(rowData.registrationDate);
-        const itemSource = formatTextCell(rowData.source);
-        const itemPrice = formatPriceCell(rowData.price);
-        const itemLocation = formatTextCell(rowData.location);
-        const itemExit = formatDateCell(rowData.exitDate);
-        const itemNotes = formatTextCell(rowData.notes);
-        const totalQty = formatQuantityCell(rowData.totalQuantity);
-
-        // Skip summary or title rows if encountered in data
-        const combinedStr = Object.values(rowData).map(v => String(v || '')).join(' ');
-        if (combinedStr.includes('المجموع') || combinedStr.includes('التوقيع') || combinedStr.includes('حرر بـ') || combinedStr.startsWith('Page ')) {
-          continue;
-        }
-
-        // Must have at least a name, serial, or price
-        if (!itemName && !regNum && !itemPrice) {
-          continue;
-        }
-
-        // Exit status check
-        const hasExited = itemExit !== '' && 
-                          itemExit !== '---' && 
-                          itemExit !== '-' && 
-                          itemExit !== 'لا شيء' && 
-                          itemExit !== 'لا يوجد' &&
-                          itemExit !== 'سليم';
-
-        const statusRaw = formatTextCell(rowData.status).toLowerCase();
-        let status: Equipment['status'] = 'functional';
-        if (statusRaw.includes('إسقاط') && !statusRaw.includes('مقترح') && !statusRaw.includes('تالف')) {
-          status = 'written_off';
-        } else if (statusRaw.includes('written_off') || statusRaw.includes('written off') || statusRaw === 'اسقاط') {
-          status = 'written_off';
-        } else if (statusRaw.includes('مفقود') || statusRaw.includes('missing')) {
-          status = 'missing';
-        } else if (statusRaw.includes('فحص') || statusRaw.includes('needs_inspection') || statusRaw.includes('inspection')) {
-          status = 'needs_inspection';
-        } else if (statusRaw.includes('محجوز') || statusRaw.includes('قيد الاستخدام') || statusRaw.includes('reserved')) {
-          status = 'reserved';
-        } else if (statusRaw.includes('مخزن') || statusRaw.includes('in_storage') || statusRaw.includes('storage')) {
-          status = 'in_storage';
-        } else if (statusRaw.includes('صيانة') || statusRaw.includes('maintenance')) {
-          status = 'maintenance';
-        } else if (statusRaw.includes('تالف') || statusRaw.includes('معطل') || statusRaw.includes('مقترح') || statusRaw.includes('broken')) {
-          status = 'broken';
-        } else if (hasExited) {
-          status = 'written_off';
-        }
-
-        const availableQty = hasExited ? 0 : totalQty;
-        const brokenQty = hasExited ? totalQty : 0;
-
-        // Type auto-classification
-        const typeRaw = formatTextCell(rowData.type).toLowerCase();
-        let equipType: Equipment['type'] = 'other';
-        if (typeRaw.includes('زجاج') || typeRaw.includes('glass')) {
-          equipType = 'glassware';
-        } else if (typeRaw.includes('تقن') || typeRaw.includes('tech') || typeRaw.includes('إلكترون') || typeRaw.includes('علمي')) {
-          equipType = 'tech';
-        } else {
-          const glasswareKeywords = ['زجاج', 'بيشر', 'حوجلة', 'أنبوب', 'مخبار', 'ماصة', 'دورق', 'سحاحة', 'عدسة', 'موشور', 'قمع', 'بوتقة', 'غطاء', 'شريحة'];
-          const techKeywords = ['مجهر', 'حاسوب', 'شاشة', 'طابعة', 'مسلاط', 'راسم', 'مولد', 'مقياس', 'عداد', 'ميزان', 'مطياف', 'مضخة', 'محرك', 'كهربا', 'إلكترو', 'رقمي', 'تلسكوب'];
-          const lowerName = (itemName || '').toLowerCase();
-          if (glasswareKeywords.some(k => lowerName.includes(k))) {
-            equipType = 'glassware';
-          } else if (techKeywords.some(k => lowerName.includes(k))) {
-            equipType = 'tech';
-          }
-        }
-
-        const fallbackName = `صنف غير مسمى #${itemsToCreate.length + 1}`;
-
-        itemsToCreate.push({
-          name: itemName || fallbackName,
-          serialNumber: regNum,
-          registrationDate: regDate,
-          foundationalInventory: regDate,
-          source: itemSource,
-          supplier: itemSource,
-          price: itemPrice,
-          location: itemLocation,
-          exitDate: itemExit,
-          notes: itemNotes,
-          type: equipType,
-          status,
-          totalQuantity: totalQty,
-          availableQuantity: availableQty,
-          brokenQuantity: brokenQty
-        });
-      }
+      const itemsToCreate = parseEquipmentExcelBuffer(buffer);
 
       if (itemsToCreate.length === 0) {
-        notifyGlobal('لم يتم العثور على أي عتاد صالح للاستيراد في هذا الملف. يرجى التحقق من أعمدة سجل الجرد العام.', 'warning');
+        notifyGlobal(
+          'لم يتم العثور على أي عتاد صالح للاستيراد في هذا الملف. يرجى التحقق من أعمدة النموذج الشامل أو سجل الجرد العام.',
+          'warning'
+        );
         return;
       }
+
+      const existingIdSet = new Set(equipment.map((item) => item.id));
+      const updatedCount = itemsToCreate.filter((it) => it.id && existingIdSet.has(it.id)).length;
+      const createdCount = itemsToCreate.length - updatedCount;
 
       const { createEquipmentBulk } = await import('../lib/api/equipment');
       const savedItems = await createEquipmentBulk(itemsToCreate);
 
-      // Immediately update local UI state with the new items in exact file sequence
-      setEquipment(prev => {
-        const existingIds = new Set(prev.map(e => e.id));
-        const newOnes = (savedItems || itemsToCreate).filter((item: any) => !existingIds.has(item.id)) as Equipment[];
-        return [...prev, ...newOnes];
+      // Immediately update local UI state (updates existing items in-place and appends new items)
+      const returnedItems = (savedItems || itemsToCreate) as Equipment[];
+      setEquipment((prev) => {
+        const byId = new Map<string, Equipment>();
+        prev.forEach((item) => byId.set(item.id, item));
+        returnedItems.forEach((item) => {
+          if (item.id && byId.has(item.id)) {
+            byId.set(item.id, { ...byId.get(item.id)!, ...item });
+          } else {
+            byId.set(item.id, item);
+          }
+        });
+        return Array.from(byId.values());
       });
 
-      await logActivity(schoolId, LogAction.CREATE, LogModule.EQUIPMENT, `استيراد ${itemsToCreate.length} عتاد من سجل الجرد العام (XLS)`);
+      await logActivity(
+        schoolId,
+        LogAction.CREATE,
+        LogModule.EQUIPMENT,
+        `استيراد ملف Excel الشامل (${createdCount} إضافة جديدة، ${updatedCount} تحديث)`
+      );
 
-      notifyGlobal(`تم استيراد ${itemsToCreate.length} صنف بنجاح وبترتيب سليم وفق سجل الجرد العام!`, 'success');
+      notifyGlobal(
+        updatedCount > 0 && createdCount > 0
+          ? `تمت إضافة ${createdCount} صنف وتحديث ${updatedCount} صنف من سجل الجرد العام بنجاح!`
+          : updatedCount > 0
+          ? `تم تحديث ${updatedCount} صنف من سجل الجرد العام بنجاح دون تكرار!`
+          : `تم استيراد ${createdCount} صنف بنجاح مع حفظ كافة البيانات والحقول!`,
+        'success'
+      );
     } catch (error) {
       console.error('Error importing XLS:', error);
-      notifyGlobal(`حدث خطأ أثناء استيراد الملف: ${error instanceof Error ? error.message : 'يرجى التأكد من صيغة الملف وأعمدة سجل الجرد العام.'}`, 'error');
+      notifyGlobal(
+        `حدث خطأ أثناء استيراد الملف: ${error instanceof Error ? error.message : 'يرجى التأكد من صيغة الملف وأعمدة النموذج المعتمد.'}`,
+        'error'
+      );
     } finally {
       setIsImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -559,54 +424,26 @@ export function useEquipmentLogic(isNested = false) {
   };
 
   const handleDownloadGeneralInventoryTemplate = () => {
-    const sampleData = [
+    const workbook = buildEquipmentTemplateWorkbook(
       {
-        'رقم التسجيل': '01',
-        'تاريخ التكفل بالتسجيل': '15/09/2022',
-        'تعيين الشيء': 'مجهر ضوئي ثنائي العينية تعليمي عالي الدقة',
-        'مصدره': 'ميزانية المؤسسة (الباب 22)',
-        'قیمته': '45000.00 دج',
-        'التعيين': 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
-        'خروجه': '---',
-        'ملاحظات': 'بحالة جيدة جداً، مع الملحقات وعدسات التكبير'
+        schoolName,
+        directorate,
+        commune,
+        academicYear,
       },
-      {
-        'رقم التسجيل': '02',
-        'تاريخ التكفل بالتسجيل': '02/10/2023',
-        'تعيين الشيء': 'حوجلة عيارية زجاجية 500 مل بايركس',
-        'مصدره': 'وزارة التربية الوطنية (تجهيز أولي)',
-        'قیمته': '1200.00 دج',
-        'التعيين': 'مخبر الكيمياء والفيزياء',
-        'خروجه': '---',
-        'ملاحظات': 'سليمة مع السدادة البلاستيكية الأصلية'
-      },
-      {
-        'رقم التسجيل': '03',
-        'تاريخ التكفل بالتسجيل': '11/01/2021',
-        'تعيين الشيء': 'راسم اهتزاز مهبطي رقمي ثنائي المسار',
-        'مصدره': 'إعانة ولائية للتجهيز المخبري',
-        'قیمته': '82000.00 دج',
-        'التعيين': 'مخبر الفيزياء والتكنولوجيا',
-        'خروجه': '12/04/2024',
-        'ملاحظات': 'تم إسقاطه بمحضر شطب رسمي رقم 02/2024 لتعطل اللوحة الإلكترونية'
-      }
-    ];
+      equipment
+    );
+    XLSX.writeFile(workbook, 'نموذج_سجل_الجرد_العام_الشامل.xlsx');
+  };
 
-    const worksheet = XLSX.utils.json_to_sheet(sampleData);
-    worksheet['!cols'] = [
-      { wch: 14 },
-      { wch: 22 },
-      { wch: 42 },
-      { wch: 32 },
-      { wch: 18 },
-      { wch: 32 },
-      { wch: 16 },
-      { wch: 45 },
-    ];
-
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'سجل الجرد العام');
-    XLSX.writeFile(workbook, 'نموذج_سجل_الجرد_العام_الخاص_بالمؤسسة.xlsx');
+  const handleDownloadStarterExcelTemplate = () => {
+    const workbook = buildEquipmentStarterTemplateWorkbook({
+      schoolName,
+      directorate,
+      commune,
+      academicYear,
+    });
+    XLSX.writeFile(workbook, 'قالب_استيراد_وسائل_جديدة_الشامل.xlsx');
   };
 
   const handleExportGeneralInventoryXLS = () => {
@@ -615,32 +452,16 @@ export function useEquipmentLogic(isNested = false) {
       return;
     }
 
-    const exportData = equipment.map((e, index) => ({
-      'رقم التسجيل': e.serialNumber || (index + 1).toString().padStart(2, '0'),
-      'تاريخ التكفل بالتسجيل': e.registrationDate || e.foundationalInventory || '---',
-      'تعيين الشيء': e.smartNameAr || e.name,
-      'مصدره': e.source || e.supplier || '---',
-      'قیمته': e.price || '---',
-      'التعيين': e.location || '---',
-      'خروجه': e.exitDate || (e.status === 'broken' || e.status === 'written_off' || e.status === 'missing' ? getEquipmentStatusLabel(e.status) : '---'),
-      'ملاحظات': e.notes || '---'
-    }));
-
-    const worksheet = XLSX.utils.json_to_sheet(exportData);
-    worksheet['!cols'] = [
-      { wch: 14 },
-      { wch: 22 },
-      { wch: 42 },
-      { wch: 32 },
-      { wch: 18 },
-      { wch: 32 },
-      { wch: 16 },
-      { wch: 45 },
-    ];
-
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'سجل الجرد العام');
-    XLSX.writeFile(workbook, `سجل_الجرد_العام_الخاص_بالمؤسسة_${new Date().toISOString().split('T')[0]}.xlsx`);
+    const workbook = buildEquipmentExportWorkbook(equipment, {
+      schoolName,
+      directorate,
+      commune,
+      academicYear,
+    });
+    XLSX.writeFile(
+      workbook,
+      `سجل_الجرد_العام_الشامل_${new Date().toISOString().split('T')[0]}.xlsx`
+    );
   };
 
   const handleUpdateStatus = async (id: string, currentStatus: string, newStatus: string) => {
@@ -655,11 +476,27 @@ export function useEquipmentLogic(isNested = false) {
   };
 
   const handleInlineUpdate = async (id: string, field: keyof Equipment, value: any) => {
+    const existingItem = equipment.find((item) => item.id === id);
+    let autoResolvedType: Equipment['type'] | undefined;
+    if (
+      field === 'name' &&
+      existingItem &&
+      !existingItem.typeManuallySet &&
+      (!existingItem.type || existingItem.type === 'other')
+    ) {
+      const classified = classifyEquipmentType({ name: String(value || ''), forceReclassify: true });
+      if (classified !== 'other') {
+        autoResolvedType = classified;
+      }
+    }
+
     setEquipment(prev => prev.map(item => {
       if (item.id !== id) return item;
       const updated = { ...item, [field]: value };
       if (field === 'source') updated.supplier = value;
       if (field === 'supplier') updated.source = value;
+      if (field === 'type') updated.typeManuallySet = true;
+      if (autoResolvedType) updated.type = autoResolvedType;
       return updated;
     }));
 
@@ -668,6 +505,8 @@ export function useEquipmentLogic(isNested = false) {
       const payload: Partial<Equipment> = { [field]: value };
       if (field === 'source') payload.supplier = value;
       if (field === 'supplier') payload.source = value;
+      if (field === 'type') payload.typeManuallySet = true;
+      if (autoResolvedType) payload.type = autoResolvedType;
       await updateEquipment(id, payload);
     } catch (error) {
       console.error(`Failed to inline update equipment ${id} field ${String(field)}:`, error);
@@ -740,7 +579,7 @@ export function useEquipmentLogic(isNested = false) {
         price: item.price || '',
         location: item.location || '',
         status: item.status || 'functional',
-        type: item.type || 'glassware',
+        type: resolveEffectiveEquipmentType(item),
         exitDate: '',
         notes: item.notes || ''
       };
@@ -783,28 +622,24 @@ export function useEquipmentLogic(isNested = false) {
       return;
     }
 
-    const exportData = equipment.map(e => ({
-      'رقم الجرد': e.serialNumber || '---',
-      'تعيين الجهاز': e.name,
-      'النوع': e.type === 'glassware' ? 'زجاجيات' : e.type === 'tech' ? 'أجهزة تقنية' : 'أخرى',
-      'الكمية': e.totalQuantity,
-      'الممون': e.supplier || '---',
-      'الموقع': e.location || '---',
-      'الحالة': getEquipmentStatusLabel(e.status),
-      'الجرد التأسيسي': e.foundationalInventory || '---',
-      'المراجعة العشرية': e.decennialReview || '---',
-      'ملاحظات': e.notes || '---'
-    }));
-
-    const worksheet = XLSX.utils.json_to_sheet(exportData);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Equipment");
-    XLSX.writeFile(workbook, `جرد_العتاد_${new Date().toISOString().split('T')[0]}.xlsx`);
+    const workbook = buildEquipmentExportWorkbook(equipment, {
+      schoolName,
+      directorate,
+      commune,
+      academicYear,
+    });
+    XLSX.writeFile(workbook, `جرد_العتاد_الشامل_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
   const handlePrintList = (targetStatus?: EquipmentStatus) => {
     const today = new Date();
     const formattedDate = `${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}`;
+    const validFilteredStatus =
+      filterStatus !== 'all' && filterStatus in EQUIPMENT_STATUS_LABELS
+        ? (filterStatus as EquipmentStatus)
+        : undefined;
+    const effectiveStatusScope: EquipmentStatus | undefined =
+      targetStatus || validFilteredStatus;
     const statusMeta = targetStatus ? getEquipmentStatusPrintMeta(targetStatus) : null;
 
     const targetItems = targetStatus
@@ -815,7 +650,9 @@ export function useEquipmentLogic(isNested = false) {
     if (!targetStatus) {
       if (filterType !== 'all') {
         filterParts.push(
-          filterType === 'glassware' ? 'الزجاجيات' : filterType === 'tech' ? 'الأجهزة التقنية' : 'وسائل أخرى'
+          filterType === 'smart'
+            ? 'محدّث ذكياً'
+            : `الصنف: ${getEquipmentTypeLabel(filterType)}`
         );
       }
       if (filterStatus !== 'all') {
@@ -848,6 +685,7 @@ export function useEquipmentLogic(isNested = false) {
         documentTitleAr: statusMeta?.titleAr,
         documentTitleFr: statusMeta?.titleFr,
         documentHeaderLabel: statusMeta?.headerDocLabel,
+        targetStatus: effectiveStatusScope,
       });
 
     const headers = [
@@ -876,7 +714,7 @@ export function useEquipmentLogic(isNested = false) {
         (index + 1).toString().padStart(2, '0'),
         e.serialNumber || '-',
         e.registrationDate || e.foundationalInventory || '-',
-        e.smartNameAr || e.name,
+        resolveEquipmentArabicDesignation(e),
         resolveEquipmentFrenchDesignation(e),
         `${qtyTotal} (${qtyAvail} / ${qtyBroken})`,
         e.source || e.supplier || '-',
@@ -890,9 +728,20 @@ export function useEquipmentLogic(isNested = false) {
     });
 
     const totalQuantity = targetItems.reduce((acc, curr) => acc + (Number(curr.totalQuantity) || 0), 0);
-    const availableQuantity = targetItems.reduce((acc, curr) => acc + (Number(curr.availableQuantity) || 0), 0);
-    const brokenQuantity = targetItems.reduce((acc, curr) => acc + (Number(curr.brokenQuantity) || 0), 0);
     const functionalCount = targetItems.filter(e => e.status === 'functional').length;
+    const statusSummaryCards = effectiveStatusScope
+      ? buildEquipmentRegistryKpiCards(targetItems, effectiveStatusScope)
+          .slice(0, 4)
+          .map((card) => ({
+            label: card.label,
+            value: card.valueHtml.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(),
+          }))
+      : [
+          { label: 'إجمالي البنود المسجلة', value: targetItems.length },
+          { label: 'إجمالي القطع والتجهيزات', value: totalQuantity },
+          { label: 'الأجهزة السليمة والجاهزة', value: functionalCount },
+          { label: 'تحت الصيانة أو الإسقاط', value: targetItems.length - functionalCount }
+        ];
 
     openPrintPreview({
       title: statusMeta ? statusMeta.titleAr : 'سجل الوسائل التعليمية للمؤسسة',
@@ -903,19 +752,7 @@ export function useEquipmentLogic(isNested = false) {
       suggestedOrientation: 'landscape',
       headers,
       rows,
-      summaryCards: statusMeta
-        ? [
-            { label: 'عدد البنود في القائمة', value: targetItems.length },
-            { label: 'إجمالي الوحدات', value: totalQuantity },
-            { label: 'الوحدات الصالحة', value: availableQuantity },
-            { label: 'الوحدات التالفة', value: brokenQuantity },
-          ]
-        : [
-            { label: 'إجمالي البنود المسجلة', value: targetItems.length },
-            { label: 'إجمالي القطع والتجهيزات', value: totalQuantity },
-            { label: 'الأجهزة السليمة والجاهزة', value: functionalCount },
-            { label: 'تحت الصيانة أو الإسقاط', value: targetItems.length - functionalCount }
-          ],
+      summaryCards: statusSummaryCards,
       customHtml: renderRegistryHtml(printSettings),
       renderCustomHtml: (activeSettings) => renderRegistryHtml(activeSettings),
     });
@@ -936,7 +773,7 @@ export function useEquipmentLogic(isNested = false) {
       index + 1,
       e.serialNumber || '---',
       e.registrationDate || e.foundationalInventory || '---',
-      e.smartNameAr || e.name,
+      e.name || e.smartNameAr || '---',
       e.totalQuantity,
       e.source || e.supplier || '---',
       e.price || '---',
@@ -974,7 +811,7 @@ export function useEquipmentLogic(isNested = false) {
       index + 1,
       e.serialNumber || '---',
       e.registrationDate || e.foundationalInventory || '---',
-      e.smartNameAr || e.name,
+      e.name || e.smartNameAr || '---',
       e.totalQuantity,
       e.source || e.supplier || '---',
       e.price || '---',
@@ -1087,7 +924,7 @@ export function useEquipmentLogic(isNested = false) {
           </div>
           <div class="details">
             <div class="item"><span class="label">اسم الصنف:</span> <span class="value">${escapeEquipmentHtml(e.name)}</span></div>
-            <div class="item"><span class="label">النوع:</span> <span class="value">${e.type === 'glassware' ? 'زجاجيات' : e.type === 'tech' ? 'أجهزة تقنية' : 'أخرى'}</span></div>
+            <div class="item"><span class="label">الصنف / التصنيف:</span> <span class="value">${escapeEquipmentHtml(getEquipmentTypeLabel(resolveEffectiveEquipmentType(e)))}</span></div>
             <div class="item"><span class="label">الرقم التسلسلي:</span> <span class="value">${escapeEquipmentHtml(e.serialNumber || 'N/A')}</span></div>
             <div class="item"><span class="label">الحالة الحالية:</span> <span class="value">${escapeEquipmentHtml(getEquipmentStatusLabel(e.status))}</span></div>
             <div class="item"><span class="label">الكمية الإجمالية:</span> <span class="value">${escapeEquipmentHtml(e.totalQuantity)}</span></div>
@@ -1099,14 +936,14 @@ export function useEquipmentLogic(isNested = false) {
       </html>
     `;
     openPrintPreview({
-      title: `بطاقة تقنية - ${e.smartNameAr || e.name}`,
+      title: `بطاقة تقنية - ${e.name || e.smartNameAr || ''}`,
       subtitle: `رقم التسجيل: ${e.serialNumber || '—'} · المؤسسة: ${schoolName}`,
       type: 'cards',
       cards: [{
-        title: e.smartNameAr || e.name,
+        title: e.name || e.smartNameAr || '',
         code: e.serialNumber,
         details: [
-          { label: 'النوع والتصنيف', value: e.type === 'glassware' ? 'زجاجيات' : e.type === 'tech' ? 'أجهزة ومعدات تقنية' : 'أخرى' },
+          { label: 'الصنف / التصنيف', value: getEquipmentTypeLabel(resolveEffectiveEquipmentType(e)) },
           { label: 'الرقم التسلسلي', value: e.serialNumber || '—' },
           { label: 'الحالة الحالية', value: e.status === 'functional' ? 'سليم وجاهز' : getEquipmentStatusLabel(e.status) },
           { label: 'الكمية الإجمالية', value: e.totalQuantity },
@@ -1282,7 +1119,9 @@ export function useEquipmentLogic(isNested = false) {
         getEquipmentStatusLabel(e.status).toLowerCase().includes(s);
 
       const matchesType = filterType === 'all' ||
-        (filterType === 'smart' ? !!e.smartNameAr : e.type === filterType);
+        (filterType === 'smart'
+          ? !!e.smartNameAr
+          : resolveEffectiveEquipmentType(e) === filterType);
 
       const matchesStatus = filterStatus === 'all' || e.status === filterStatus;
 
@@ -1304,6 +1143,7 @@ export function useEquipmentLogic(isNested = false) {
   });
 
   const statusCounts = useMemo(() => countEquipmentByStatus(equipment), [equipment]);
+  const typeCounts = useMemo(() => countEquipmentByType(equipment), [equipment]);
   const totalPieces = equipment.reduce((acc, curr) => acc + (Number(curr.totalQuantity) || 0), 0);
   const totalAvailable = equipment.reduce((acc, curr) => acc + (Number(curr.availableQuantity) || 0), 0);
   const totalBroken = equipment.reduce((acc, curr) => acc + (Number(curr.brokenQuantity) || 0), 0);
@@ -1356,6 +1196,7 @@ export function useEquipmentLogic(isNested = false) {
     handleDeleteEquipment,
     handleImportXLS,
     handleDownloadGeneralInventoryTemplate,
+    handleDownloadStarterExcelTemplate,
     handleExportGeneralInventoryXLS,
     handleUpdateStatus,
     handleInlineUpdate,
@@ -1381,8 +1222,11 @@ export function useEquipmentLogic(isNested = false) {
     handleRequestSmartUpdate,
     handleApproveUpdate,
     handleBulkSmartUpdate,
+    handleAutoClassifyAll,
+    isClassifyingTypes,
     filteredEquipment,
     statusCounts,
+    typeCounts,
     rowVirtualizer,
     parentRef,
     totalPieces,

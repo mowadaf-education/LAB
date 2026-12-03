@@ -1,39 +1,33 @@
 import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { useUserRole } from '../context/UserRoleContext';
-import { onSnapshot, query, updateDoc, doc, orderBy, limit, addDoc, serverTimestamp } from 'firebase/firestore';
-import { db, getUserCollection, auth } from '../firebase';
-import { 
-  CheckCircle2, 
-  XCircle, 
-  Clock, 
-  FileCheck, 
-  Calendar, 
-  Users, 
-  BarChart3, 
-  GraduationCap, 
-  FlaskConical, 
-  Search, 
-  Check, 
-  X, 
-  MessageSquare, 
-  ChevronRight, 
-  Printer, 
+import { onSnapshot, updateDoc, doc } from 'firebase/firestore';
+import { getUserCollection, auth } from '../firebase';
+import {
+  CheckCircle2,
+  Clock,
+  FileCheck,
+  Calendar,
+  Users,
+  BarChart3,
+  GraduationCap,
+  FlaskConical,
+  Search,
+  Check,
+  X,
+  MessageSquare,
   AlertTriangle,
   FileText,
   SlidersHorizontal,
-  Eye,
   ExternalLink
 } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 import { cn, resolveActiveLabRank } from '../lib/utils';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 
 export default function CensorPortal() {
   const { schoolId, schoolName, jobTitle } = useSchool();
-  const { setRole } = useUserRole();
 
   const [activeTab, setActiveTab] = useState<'requests' | 'reports' | 'stats' | 'breakages'>('requests');
   const [requests, setRequests] = useState<any[]>([]);

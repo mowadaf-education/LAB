@@ -25,9 +25,9 @@
       "type": "object",
       "properties": {
         "name": { "type": "string" },
-        "type": { "type": "string", "enum": ["glassware", "tech", "other"] },
+        "type": { "type": "string", "enum": ["glassware", "tech", "optics", "measurement", "biology", "tools", "it_exao", "safety", "furniture", "other"] },
         "serialNumber": { "type": "string" },
-        "status": { "type": "string", "enum": ["functional", "maintenance", "broken"] },
+        "status": { "type": "string", "enum": ["functional", "maintenance", "needs_inspection", "reserved", "in_storage", "broken", "missing", "written_off"] },
         "totalQuantity": { "type": "number" },
         "availableQuantity": { "type": "number" },
         "brokenQuantity": { "type": "number" },

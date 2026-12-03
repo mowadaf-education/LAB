@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Search, X, Package, Beaker, User, FileText, ArrowRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { query, collection, getDocs, where, limit } from 'firebase/firestore';
-import { db, getUserCollection } from '../firebase';
+import { query, getDocs, limit } from 'firebase/firestore';
+import { getUserCollection } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
 import { Link } from 'react-router-dom';
-import { cn } from '../lib/utils';
 import { ROUTES } from '../config/routes';
 import { resolveNotificationLink } from '../utils/notificationRoutes';
 

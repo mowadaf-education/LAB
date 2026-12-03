@@ -1,13 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  Users,
   Search,
   Download,
   Eye,
   Ban,
   Check,
   Trash2,
-  KeyRound,
   Lock,
   ShieldCheck,
   ShieldAlert,
@@ -17,7 +15,7 @@ import {
   Save,
   Loader2,
   CheckSquare,
-  Square,
+  Square
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { doc, updateDoc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';

@@ -11,10 +11,8 @@ import { httpsCallable as firebaseHttpsCallable } from 'firebase/functions';
 import { logger } from './loggingService';
 import { auth, functions as firebaseFunctions } from '../firebase';
 import {
-  buildApiEndpointUrl,
   formatGeminiHttpError,
   isStaticHostingHostname,
-  normalizeApiBaseUrl,
   shouldAttemptExpressEndpoint,
 } from '../utils/aiEndpointUtils';
 
@@ -89,11 +87,10 @@ async function callFirebaseGenerateContentFallback(reqBody: {
 }
 
 export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
-  const configuredBase = normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
   const hostname = getRuntimeHostname();
   const isStaticHost = isStaticHostingHostname(hostname);
-  const tryExpress = shouldAttemptExpressEndpoint(configuredBase, hostname);
-  const apiUrl = buildApiEndpointUrl('/api/gemini', configuredBase);
+  const tryExpress = shouldAttemptExpressEndpoint(hostname);
+  const apiUrl = '/api/gemini';
 
   let token = '';
   try {
@@ -156,7 +153,7 @@ export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
     throw new Error('خدمة الذكاء الاصطناعي تشهد ضغطاً حالياً، يرجى المحاولة لاحقاً.');
   }
 
-  // Static-only host without VITE_API_BASE_URL: try Firebase Cloud Functions if authenticated
+  // Static-only host: try Firebase Cloud Functions if authenticated
   try {
     const fbRes = await callFirebaseGenerateContentFallback(reqBody);
     if (fbRes.text) {
@@ -1210,11 +1207,10 @@ export async function identifyGlasswareWithAI(params: {
   mimeType?: 'image/jpeg' | 'image/png' | 'image/webp';
   catalogSummary?: GlasswareCatalogSummaryHint[];
 }): Promise<any> {
-  const configuredBase = normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL);
   const hostname = getRuntimeHostname();
   const isStaticHost = isStaticHostingHostname(hostname);
-  const tryExpress = shouldAttemptExpressEndpoint(configuredBase, hostname);
-  const apiUrl = buildApiEndpointUrl('/api/gemini/glassware-identify', configuredBase);
+  const tryExpress = shouldAttemptExpressEndpoint(hostname);
+  const apiUrl = '/api/gemini/glassware-identify';
 
   const sanitizedQuery = params.query ? sanitizeInput(params.query, 900) : '';
   const safeImageBase64 = params.imageBase64 || '';
@@ -1286,7 +1282,7 @@ export async function identifyGlasswareWithAI(params: {
     throw new Error(formatGeminiHttpError(res.status, payload?.error, isStaticHost));
   }
 
-  // Static host (e.g. github.io) without VITE_API_BASE_URL: try Firebase Cloud Functions first
+  // Static host (e.g. github.io): try Firebase Cloud Functions first
   const fallbackResult = await tryFirebaseFallback();
   if (fallbackResult && fallbackResult.nameAr) {
     return fallbackResult;

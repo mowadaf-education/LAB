@@ -1,31 +1,22 @@
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Printer, 
-  X, 
-  ZoomIn, 
-  ZoomOut, 
-  RotateCcw, 
-  QrCode, 
-  Sliders, 
-  Layers, 
-  Check, 
-  Search, 
-  Sparkles,
+import {
+  Printer,
+  X,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  Sliders,
+  Layers,
+  Search,
   ExternalLink,
-  ShieldCheck,
-  Tag,
-  Copy,
-  Info
+  Tag
 } from 'lucide-react';
 import { Equipment } from '../types/equipment';
-import { 
-  EquipmentStickerItem, 
-  StickerPreset, 
-  generateEquipmentStickersHtml,
-  renderQrCodeSvg,
-  renderBarcodeSvg,
-  getEquipmentCategory
+import {
+  EquipmentStickerItem,
+  StickerPreset,
+  generateEquipmentStickersHtml
 } from '../services/equipmentStickerService';
 import { PrintService } from '../services/printService';
 import { formatSchoolWithCommune } from '../lib/utils';
@@ -362,7 +353,7 @@ export default function EquipmentStickerModal({
                     >
                       {equipment.map(e => (
                         <option key={e.id} value={e.id}>
-                          {e.serialNumber ? `[${e.serialNumber}] ` : ''}{e.smartNameAr || e.name}
+                          {e.serialNumber ? `[${e.serialNumber}] ` : ''}{e.name || e.smartNameAr}
                         </option>
                       ))}
                     </select>

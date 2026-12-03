@@ -8,6 +8,18 @@ export type EquipmentStatus =
   | 'missing'
   | 'written_off';
 
+export type EquipmentType =
+  | 'glassware'
+  | 'tech'
+  | 'optics'
+  | 'measurement'
+  | 'biology'
+  | 'tools'
+  | 'it_exao'
+  | 'safety'
+  | 'furniture'
+  | 'other';
+
 export const EQUIPMENT_STATUS_LABELS: Record<EquipmentStatus, string> = {
   functional: 'سليم',
   maintenance: 'صيانة',
@@ -30,15 +42,59 @@ export const EQUIPMENT_STATUS_OPTIONS: Array<{ value: EquipmentStatus; label: st
   { value: 'written_off', label: 'إسقاط' },
 ];
 
+export const EQUIPMENT_TYPE_LABELS: Record<EquipmentType, string> = {
+  glassware: 'زجاجيات مخبرية',
+  tech: 'أجهزة تقنية وكهربائية',
+  optics: 'أجهزة ومعدات بصرية',
+  measurement: 'أجهزة القياس والموازين',
+  biology: 'عتاد علوم الطبيعة والتشريح',
+  tools: 'أدوات ومستلزمات مخبرية',
+  it_exao: 'عتاد ExAO والإعلام الآلي',
+  safety: 'تجهيزات الأمن والسلامة',
+  furniture: 'أثاث وتجهيزات القاعة',
+  other: 'أدوات ووسائل أخرى',
+};
+
+export const EQUIPMENT_TYPE_OPTIONS: Array<{ value: EquipmentType; label: string }> = [
+  { value: 'glassware', label: EQUIPMENT_TYPE_LABELS.glassware },
+  { value: 'tech', label: EQUIPMENT_TYPE_LABELS.tech },
+  { value: 'optics', label: EQUIPMENT_TYPE_LABELS.optics },
+  { value: 'measurement', label: EQUIPMENT_TYPE_LABELS.measurement },
+  { value: 'biology', label: EQUIPMENT_TYPE_LABELS.biology },
+  { value: 'tools', label: EQUIPMENT_TYPE_LABELS.tools },
+  { value: 'it_exao', label: EQUIPMENT_TYPE_LABELS.it_exao },
+  { value: 'safety', label: EQUIPMENT_TYPE_LABELS.safety },
+  { value: 'furniture', label: EQUIPMENT_TYPE_LABELS.furniture },
+  { value: 'other', label: EQUIPMENT_TYPE_LABELS.other },
+];
+
+export const TECHNICAL_EQUIPMENT_TYPES: readonly EquipmentType[] = [
+  'tech',
+  'optics',
+  'measurement',
+  'it_exao',
+];
+
+export function isTechnicalEquipmentType(type?: string): boolean {
+  if (!type) return false;
+  return (TECHNICAL_EQUIPMENT_TYPES as readonly string[]).includes(type);
+}
+
 export function getEquipmentStatusLabel(status?: string): string {
   if (!status) return EQUIPMENT_STATUS_LABELS.functional;
   return EQUIPMENT_STATUS_LABELS[status as EquipmentStatus] || status;
 }
 
+export function getEquipmentTypeLabel(type?: string): string {
+  if (!type) return EQUIPMENT_TYPE_LABELS.other;
+  return EQUIPMENT_TYPE_LABELS[type as EquipmentType] || type;
+}
+
 export interface Equipment {
   id: string;
   name: string;
-  type: 'glassware' | 'tech' | 'other';
+  type: EquipmentType;
+  typeManuallySet?: boolean;
   serialNumber: string;
   status: EquipmentStatus;
   totalQuantity: number;

@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
-import { useMotionPrefs, presets } from '../lib/animations';
+import { useMotionPrefs } from '../lib/animations';
 import { cn } from '../lib/utils';
-import { Check, X } from 'lucide-react';
 
 export default function DesignSystem() {
   const animations = useMotionPrefs();

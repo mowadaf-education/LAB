@@ -128,10 +128,6 @@ export default function VirtualLab() {
     setSelectedContainerId(null);
   };
 
-  const getContainerIcon = (type: 'beaker' | 'flask') => {
-    return type === 'beaker' ? Beaker : FlaskConical;
-  };
-
   return (
     <div className="flex flex-col h-screen bg-surface rtl font-sans" dir="rtl">
       {/* Header */}
@@ -276,7 +272,6 @@ export default function VirtualLab() {
                 )}
 
                 {containers.map((container, index) => {
-                  const Icon = getContainerIcon(container.type);
                   const isSelected = selectedContainerId === container.id;
                   
                   return (
