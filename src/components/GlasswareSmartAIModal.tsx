@@ -24,6 +24,8 @@ import {
 } from '../data/glasswareCatalog';
 import { GlasswareItem } from '../lib/api/glassware';
 import { identifyGlasswareWithAI } from '../services/geminiService';
+import { AiServiceError } from '../utils/aiEndpointUtils';
+import UserAiKeyQuickPrompt from './UserAiKeyQuickPrompt';
 import {
   AIGlasswareIdentificationResult,
   aiIdentificationToCatalogTemplate,
@@ -90,6 +92,7 @@ export default function GlasswareSmartAIModal({
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | undefined>(undefined);
 
   // Review state
   const [aiConfidenceNote, setAiConfidenceNote] = useState<string>('');
@@ -123,6 +126,7 @@ export default function GlasswareSmartAIModal({
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg(null);
+    setErrorCode(undefined);
     setHasDraft(false);
     setUploadedPreviewUrl(null);
     setUploadedBase64('');
@@ -197,6 +201,7 @@ export default function GlasswareSmartAIModal({
     }
 
     setErrorMsg(null);
+    setErrorCode(undefined);
     setIsAnalyzing(true);
     try {
       const catalogSummary = fullCatalog.slice(0, 80).map(c => ({
@@ -258,6 +263,7 @@ export default function GlasswareSmartAIModal({
       );
       setHasDraft(true);
     } catch (err: any) {
+      setErrorCode(err instanceof AiServiceError ? err.code : undefined);
       setErrorMsg(err?.message || 'حدث خطأ أثناء التحليل بالذكاء الاصطناعي.');
     } finally {
       setIsAnalyzing(false);
@@ -409,6 +415,14 @@ export default function GlasswareSmartAIModal({
 
         {/* Scrollable Body */}
         <div className="p-6 overflow-y-auto space-y-5 flex-1">
+          <UserAiKeyQuickPrompt
+            errorCode={errorCode}
+            onKeyReady={() => {
+              setErrorMsg(null);
+              setErrorCode(undefined);
+            }}
+          />
+
           {errorMsg && (
             <div
               role="alert"

@@ -11,10 +11,13 @@ import { httpsCallable as firebaseHttpsCallable } from 'firebase/functions';
 import { logger } from './loggingService';
 import { auth, functions as firebaseFunctions } from '../firebase';
 import {
+  AiServiceError,
   formatGeminiHttpError,
   isStaticHostingHostname,
   shouldAttemptExpressEndpoint,
+  shouldDelegateExpressToCloudFunctions,
 } from '../utils/aiEndpointUtils';
+import { getCachedUserHasPersonalKey } from './userAiKeyService';
 
 // ── اسم الموديل في مكان واحد — غيّره هنا فقط إذا احتجت ─────────────────────
 const GEMINI_MODEL = "gemini-4-hydrogen";
@@ -86,28 +89,79 @@ async function callFirebaseGenerateContentFallback(reqBody: {
   model?: string;
   contents: any;
   config?: Record<string, any>;
-}): Promise<{ text: string }> {
+}): Promise<{ text: string; keySource?: 'personal' | 'shared' }> {
   if (!auth?.currentUser) {
-    throw new Error('UNAUTHENTICATED_FOR_CLOUD_FUNCTIONS');
+    throw new AiServiceError('UNAUTHENTICATED_FOR_CLOUD_FUNCTIONS', {
+      code: 'UNAUTHENTICATED',
+      statusCode: 401,
+    });
   }
-  const callable = firebaseHttpsCallable<any, { text?: string }>(firebaseFunctions, 'generateContent');
+  const callable = firebaseHttpsCallable<any, { text?: string; keySource?: 'personal' | 'shared' }>(
+    firebaseFunctions,
+    'generateContent'
+  );
   const result = await callable(reqBody);
-  return { text: String(result?.data?.text || '') };
+  return {
+    text: String(result?.data?.text || ''),
+    keySource: result?.data?.keySource,
+  };
 }
 
-function mapFirebaseFallbackError(err: unknown, isStaticHost: boolean): Error {
-  const msg = err instanceof Error ? err.message : String(err || '');
-  const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as any).code || '') : '';
-  if (msg === 'UNAUTHENTICATED_FOR_CLOUD_FUNCTIONS' || code.includes('unauthenticated')) {
-    return new Error(formatGeminiHttpError(401, '', isStaticHost));
+function mapFirebaseFallbackError(err: unknown, isStaticHost: boolean): AiServiceError {
+  if (err instanceof AiServiceError && err.message === 'UNAUTHENTICATED_FOR_CLOUD_FUNCTIONS') {
+    return new AiServiceError(formatGeminiHttpError(401, '', isStaticHost), {
+      code: 'UNAUTHENTICATED',
+      statusCode: 401,
+    });
   }
-  if (code.includes('resource-exhausted')) {
-    return new Error(formatGeminiHttpError(429, '', isStaticHost));
+  const anyErr = err as {
+    code?: string;
+    message?: string;
+    details?: { code?: string; keySource?: 'personal' | 'shared' | 'none' };
+  } | null;
+  const msg = anyErr?.message ? String(anyErr.message).replace(/^FirebaseError:\s*/i, '').trim() : '';
+  const fbCode = String(anyErr?.code || '').toLowerCase();
+  const detailCode = anyErr?.details?.code;
+  const keySource = anyErr?.details?.keySource;
+
+  if (msg === 'UNAUTHENTICATED_FOR_CLOUD_FUNCTIONS' || fbCode.includes('unauthenticated')) {
+    return new AiServiceError(formatGeminiHttpError(401, '', isStaticHost), {
+      code: 'UNAUTHENTICATED',
+      statusCode: 401,
+    });
   }
-  if (code.includes('permission-denied')) {
-    return new Error(formatGeminiHttpError(403, '', isStaticHost));
+  if (fbCode.includes('invalid-argument')) {
+    return new AiServiceError(formatGeminiHttpError(400, msg, isStaticHost, detailCode), {
+      code: detailCode || 'USER_KEY_INVALID',
+      keySource,
+      statusCode: 400,
+    });
   }
-  return new Error(formatGeminiHttpError(405, '', isStaticHost));
+  if (fbCode.includes('resource-exhausted')) {
+    return new AiServiceError(formatGeminiHttpError(429, msg, isStaticHost, detailCode), {
+      code: detailCode || 'KEY_QUOTA_EXCEEDED',
+      keySource,
+      statusCode: 429,
+    });
+  }
+  if (fbCode.includes('permission-denied')) {
+    return new AiServiceError(formatGeminiHttpError(403, msg, isStaticHost, detailCode), {
+      code: detailCode || 'USER_KEY_INVALID',
+      keySource,
+      statusCode: 403,
+    });
+  }
+  if (fbCode.includes('failed-precondition')) {
+    return new AiServiceError(formatGeminiHttpError(503, msg, isStaticHost, detailCode), {
+      code: detailCode || 'SHARED_KEY_MISSING',
+      keySource,
+      statusCode: 503,
+    });
+  }
+  return new AiServiceError(formatGeminiHttpError(405, '', isStaticHost), {
+    code: detailCode || 'FUNCTIONS_UNAVAILABLE',
+    statusCode: 405,
+  });
 }
 
 export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
@@ -115,6 +169,7 @@ export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
   const isStaticHost = isStaticHostingHostname(hostname);
   const tryExpress = shouldAttemptExpressEndpoint(hostname);
   const apiUrl = '/api/gemini';
+  const preferPersonalKey = getCachedUserHasPersonalKey();
 
   let token = '';
   try {
@@ -138,34 +193,53 @@ export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
         const res = await fetch(apiUrl, {
           method: 'POST',
           headers,
-          body: JSON.stringify(reqBody)
+          body: JSON.stringify({
+            ...reqBody,
+            ...(preferPersonalKey ? { preferPersonalKey: true } : {}),
+          })
         });
+        const contentType = res.headers.get('content-type') || '';
+        const isJson = contentType.includes('application/json');
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
+          const err = isJson ? await res.json().catch(() => ({})) : {};
           const errMsg = err.error || '';
+          const errCode = err.code || '';
 
-          if (res.status === 405 || res.status === 404) {
+          if (shouldDelegateExpressToCloudFunctions(res.status, errCode, isJson)) {
             try {
               const fbRes = await callFirebaseGenerateContentFallback(reqBody);
               if (fbRes.text) {
-                return { data: { text: fbRes.text } };
+                return { data: { text: fbRes.text, keySource: fbRes.keySource } };
               }
-            } catch {
-              // Fall through to structured error
+            } catch (fbErr) {
+              if (res.status === 503 && errCode === 'VAULT_DELEGATE_TO_FUNCTIONS') {
+                throw mapFirebaseFallbackError(fbErr, isStaticHost);
+              }
             }
-            throw new Error(formatGeminiHttpError(res.status, errMsg, isStaticHost));
+            throw new AiServiceError(formatGeminiHttpError(res.status, errMsg, isStaticHost, errCode), {
+              code: errCode,
+              keySource: err.keySource,
+              statusCode: res.status,
+            });
           }
 
-          const isTransient = res.status === 503 || res.status === 429 || errMsg.includes('503') || errMsg.includes('high demand');
+          const isTransient = (res.status === 503 || errMsg.includes('503') || errMsg.includes('high demand')) && errCode !== 'VAULT_DELEGATE_TO_FUNCTIONS';
           if (isTransient && attempt < retries) {
             await new Promise(r => setTimeout(r, delay * (attempt + 1)));
             continue;
           }
-          throw new Error(formatGeminiHttpError(res.status, errMsg, isStaticHost));
+          throw new AiServiceError(formatGeminiHttpError(res.status, errMsg, isStaticHost, errCode), {
+            code: errCode,
+            keySource: err.keySource,
+            statusCode: res.status,
+          });
         }
         const data = await res.json();
-        return { data: { text: data.text } };
+        return { data: { text: data.text, keySource: data.keySource } };
       } catch (err: any) {
+        if (err instanceof AiServiceError) {
+          throw err;
+        }
         const isTransient = err?.message?.includes('503') || err?.message?.includes('high demand') || err?.message?.includes('fetch');
         if (isTransient && attempt < retries) {
           await new Promise(r => setTimeout(r, delay * (attempt + 1)));
@@ -174,19 +248,25 @@ export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
         throw err;
       }
     }
-    throw new Error('خدمة الذكاء الاصطناعي تشهد ضغطاً حالياً، يرجى المحاولة لاحقاً.');
+    throw new AiServiceError('خدمة الذكاء الاصطناعي تشهد ضغطاً حالياً، يرجى المحاولة لاحقاً.', {
+      code: 'AI_SERVICE_BUSY',
+      statusCode: 503,
+    });
   }
 
   // Static-only host: try Firebase Cloud Functions if authenticated
   try {
     const fbRes = await callFirebaseGenerateContentFallback(reqBody);
     if (fbRes.text) {
-      return { data: { text: fbRes.text } };
+      return { data: { text: fbRes.text, keySource: fbRes.keySource } };
     }
   } catch (fbErr) {
     throw mapFirebaseFallbackError(fbErr, isStaticHost);
   }
-  throw new Error(formatGeminiHttpError(405, '', isStaticHost));
+  throw new AiServiceError(formatGeminiHttpError(405, '', isStaticHost), {
+    code: 'FUNCTIONS_UNAVAILABLE',
+    statusCode: 405,
+  });
 }
 
 const functions = null as any;
@@ -525,6 +605,9 @@ For each chemical mentioned, infer accurate chemistry metadata and return a JSON
     const parsed = JSON.parse(text.trim());
     return Array.isArray(parsed) ? (parsed as ParsedChemicalDraft[]) : null;
   } catch (error) {
+    if (error instanceof AiServiceError) {
+      throw error;
+    }
     logger.error("Error parsing chemicals from text:", error);
     return null;
   }
@@ -620,6 +703,9 @@ export async function analyzeChemicalStorage(inventory: any[], retries = 3, dela
     if ((error?.status === 'RESOURCE_EXHAUSTED' || error?.code === 429) && retries > 0) {
       await new Promise(resolve => setTimeout(resolve, delay));
       return analyzeChemicalStorage(inventory, retries - 1, delay * 1.5);
+    }
+    if (error instanceof AiServiceError) {
+      throw error;
     }
     logger.error("Error analyzing chemical storage:", error);
     return null;
@@ -1269,6 +1355,7 @@ export async function identifyGlasswareWithAI(params: {
   };
 
   if (tryExpress) {
+    const preferPersonalKey = getCachedUserHasPersonalKey();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
@@ -1284,6 +1371,7 @@ export async function identifyGlasswareWithAI(params: {
         imageBase64: safeImageBase64,
         mimeType: safeMimeType,
         catalogSummary: safeCatalogSummary,
+        ...(preferPersonalKey ? { preferPersonalKey: true } : {}),
       }),
     });
 
@@ -1295,7 +1383,7 @@ export async function identifyGlasswareWithAI(params: {
       return payload;
     }
 
-    if (res.status === 405 || res.status === 404 || !isJsonResponse) {
+    if (shouldDelegateExpressToCloudFunctions(res.status, payload?.code, isJsonResponse)) {
       const fallback = await tryFirebaseFallback();
       if (fallback.result && fallback.result.nameAr) {
         return fallback.result;
@@ -1303,10 +1391,16 @@ export async function identifyGlasswareWithAI(params: {
       if (fallback.error) {
         throw mapFirebaseFallbackError(fallback.error, isStaticHost);
       }
-      throw new Error(formatGeminiHttpError(res.status, payload?.error, isStaticHost));
+      throw new AiServiceError(
+        formatGeminiHttpError(res.status, payload?.error, isStaticHost, payload?.code),
+        { code: payload?.code, keySource: payload?.keySource, statusCode: res.status }
+      );
     }
 
-    throw new Error(formatGeminiHttpError(res.status, payload?.error, isStaticHost));
+    throw new AiServiceError(
+      formatGeminiHttpError(res.status, payload?.error, isStaticHost, payload?.code),
+      { code: payload?.code, keySource: payload?.keySource, statusCode: res.status }
+    );
   }
 
   // Static host (e.g. github.io): try Firebase Cloud Functions first
@@ -1318,5 +1412,8 @@ export async function identifyGlasswareWithAI(params: {
     throw mapFirebaseFallbackError(fallback.error, true);
   }
 
-  throw new Error(formatGeminiHttpError(405, '', true));
+  throw new AiServiceError(formatGeminiHttpError(405, '', true), {
+    code: 'FUNCTIONS_UNAVAILABLE',
+    statusCode: 405,
+  });
 }

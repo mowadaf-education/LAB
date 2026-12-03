@@ -4,6 +4,8 @@ import { ShieldAlert, Sparkles, AlertTriangle, CheckCircle2, X, Search } from 'l
 import { analyzeChemicalStorage, StorageAnalysisResult } from '../services/geminiService';
 import { Chemical } from '../types/chemicals';
 import { cn } from '../lib/utils';
+import { AiServiceError } from '../utils/aiEndpointUtils';
+import UserAiKeyQuickPrompt from './UserAiKeyQuickPrompt';
 
 interface ChemicalSafetyAuditModalProps {
   isOpen: boolean;
@@ -21,11 +23,13 @@ export function ChemicalSafetyAuditModal({
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [result, setResult] = useState<StorageAnalysisResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | undefined>(undefined);
 
   if (!isOpen) return null;
 
   const handleRunAudit = async () => {
     setErrorMsg(null);
+    setErrorCode(undefined);
     setIsAnalyzing(true);
     try {
       const res = await analyzeChemicalStorage(chemicals);
@@ -34,8 +38,9 @@ export function ChemicalSafetyAuditModal({
       } else {
         setResult(res);
       }
-    } catch {
-      setErrorMsg('حدث خطأ أثناء تحليل التوافق الكيميائي.');
+    } catch (err: any) {
+      setErrorCode(err instanceof AiServiceError ? err.code : undefined);
+      setErrorMsg(err?.message || 'حدث خطأ أثناء تحليل التوافق الكيميائي.');
     } finally {
       setIsAnalyzing(false);
     }
@@ -79,6 +84,14 @@ export function ChemicalSafetyAuditModal({
               <X size={18} />
             </button>
           </div>
+
+          <UserAiKeyQuickPrompt
+            errorCode={errorCode}
+            onKeyReady={() => {
+              setErrorMsg(null);
+              setErrorCode(undefined);
+            }}
+          />
 
           {!result && (
             <div className="p-6 rounded-2xl bg-surface-container-low border border-outline/10 flex flex-col sm:flex-row items-center justify-between gap-4">

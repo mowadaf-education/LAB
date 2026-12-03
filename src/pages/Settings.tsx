@@ -42,6 +42,7 @@ import ministryLogo from '/ministry-logo.png';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
 import PrintSettingsTab from '../components/settings/PrintSettingsTab';
+import UserAiKeySection from '../components/settings/UserAiKeySection';
 import { auth, db, storage, handleFirestoreError, OperationType, getUserCollection, ensureFraudDefenseInitialized } from '../firebase';
 import { getFraudDefenseAuthErrorMessage } from '../utils/fraudDefense';
 import { formatNormalizedPhoneE164, validatePhoneNumber, validateUsername } from '../utils/authIdentifier';
@@ -1441,6 +1442,7 @@ export default function SettingsPage() {
     { id: 'profile', name: 'الملف الشخصي', icon: User },
     { id: 'institution', name: 'المؤسسة والتعليم', icon: School },
     { id: 'printing', name: 'إعدادات الطباعة والوثائق', icon: Printer },
+    { id: 'ai', name: 'الذكاء الاصطناعي والمفتاح', icon: Sparkles },
     { id: 'database', name: 'إدارة البيانات', icon: Database },
     { id: 'system', name: 'النظام والأمان', icon: Shield },
   ];
@@ -2801,6 +2803,10 @@ export default function SettingsPage() {
 
             {activeTab === 'printing' && (
               <PrintSettingsTab profileRank={jobTitle} />
+            )}
+
+            {activeTab === 'ai' && (
+              <UserAiKeySection onToast={showToast} />
             )}
           </motion.div>
 

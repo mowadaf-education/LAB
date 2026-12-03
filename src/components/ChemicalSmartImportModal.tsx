@@ -3,6 +3,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles, Trash2, X, FileText, Plus } from 'lucide-react';
 import { parseChemicalsFromText, ParsedChemicalDraft } from '../services/geminiService';
 import { Chemical } from '../types/chemicals';
+import { AiServiceError } from '../utils/aiEndpointUtils';
+import UserAiKeyQuickPrompt from './UserAiKeyQuickPrompt';
 
 interface ChemicalSmartImportModalProps {
   isOpen: boolean;
@@ -20,12 +22,14 @@ export function ChemicalSmartImportModal({
   const [isSaving, setIsSaving] = useState(false);
   const [drafts, setDrafts] = useState<ParsedChemicalDraft[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | undefined>(undefined);
 
   if (!isOpen) return null;
 
   const handleAnalyze = async () => {
     if (!rawText.trim()) return;
     setErrorMsg(null);
+    setErrorCode(undefined);
     setIsParsing(true);
     try {
       const parsed = await parseChemicalsFromText(rawText);
@@ -34,8 +38,9 @@ export function ChemicalSmartImportModal({
       } else {
         setDrafts(parsed);
       }
-    } catch {
-      setErrorMsg('تعذر تحليل النص حالياً. حاول مرة أخرى بعد قليل.');
+    } catch (err: any) {
+      setErrorCode(err instanceof AiServiceError ? err.code : undefined);
+      setErrorMsg(err?.message || 'تعذر تحليل النص حالياً. حاول مرة أخرى بعد قليل.');
     } finally {
       setIsParsing(false);
     }
@@ -111,6 +116,14 @@ export function ChemicalSmartImportModal({
               <X size={18} />
             </button>
           </div>
+
+          <UserAiKeyQuickPrompt
+            errorCode={errorCode}
+            onKeyReady={() => {
+              setErrorMsg(null);
+              setErrorCode(undefined);
+            }}
+          />
 
           <div className="space-y-2">
             <textarea

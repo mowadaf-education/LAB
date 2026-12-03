@@ -5,6 +5,7 @@ import {
   isCorsOriginAllowed,
   isStaticHostingHostname,
   shouldAttemptExpressEndpoint,
+  shouldDelegateExpressToCloudFunctions,
 } from './aiEndpointUtils';
 
 test('detects static GitHub Pages hostnames accurately', () => {
@@ -23,13 +24,25 @@ test('shouldAttemptExpressEndpoint skips same-origin /api on GitHub Pages static
   );
 });
 
-test('formatGeminiHttpError provides actionable Arabic diagnostics for 405 and 401', () => {
+test('shouldDelegateExpressToCloudFunctions handles 404/405, non-JSON responses, and 503 vault delegation', () => {
+  assert.equal(shouldDelegateExpressToCloudFunctions(405, '', true), true);
+  assert.equal(shouldDelegateExpressToCloudFunctions(404, '', true), true);
+  assert.equal(shouldDelegateExpressToCloudFunctions(200, '', false), true);
+  assert.equal(shouldDelegateExpressToCloudFunctions(503, 'VAULT_DELEGATE_TO_FUNCTIONS', true), true);
+  assert.equal(shouldDelegateExpressToCloudFunctions(503, 'AI_SERVICE_BUSY', true), false);
+  assert.equal(shouldDelegateExpressToCloudFunctions(401, '', true), false);
+});
+
+test('formatGeminiHttpError provides actionable Arabic diagnostics for 405, 401, and invalid personal key', () => {
   const err405 = formatGeminiHttpError(405, '', true);
   assert.match(err405, /GitHub Pages/);
   assert.match(err405, /تسجيل الدخول لتفعيل التحليل السحابي/);
 
   const err401 = formatGeminiHttpError(401, 'Unauthorized', false);
   assert.match(err401, /تسجيل الدخول/);
+
+  const errUserKey = formatGeminiHttpError(400, '', false, 'USER_KEY_INVALID');
+  assert.match(errUserKey, /مفتاح Gemini الشخصي/);
 });
 
 test('isCorsOriginAllowed permits GitHub Pages, Cloud Run, localhost, and configured APP_URL', () => {

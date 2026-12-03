@@ -375,5 +375,10 @@ service cloud.firestore {
     match /safety_incidents/{id} {
       allow read, write: if isSchoolMember(id) || isProjectOwner();
     }
+
+    // --- Server-Only Encrypted Per-User Gemini API Keys (Admin SDK / Cloud Functions Only) ---
+    match /user_ai_secrets/{userId} {
+      allow read, write: if false;
+    }
   }
 }

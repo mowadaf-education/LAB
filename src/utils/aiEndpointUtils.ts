@@ -4,6 +4,27 @@ export const STATIC_ONLY_HOST_SUFFIXES = [
   '.bitbucket.io',
 ];
 
+export class AiServiceError extends Error {
+  code?: string;
+  keySource?: 'personal' | 'shared' | 'none';
+  statusCode?: number;
+
+  constructor(
+    message: string,
+    options?: {
+      code?: string;
+      keySource?: 'personal' | 'shared' | 'none';
+      statusCode?: number;
+    }
+  ) {
+    super(message);
+    this.name = 'AiServiceError';
+    this.code = options?.code;
+    this.keySource = options?.keySource;
+    this.statusCode = options?.statusCode;
+  }
+}
+
 export function isStaticHostingHostname(hostname?: string | null): boolean {
   if (!hostname || typeof hostname !== 'string') return false;
   const normalized = hostname.trim().toLowerCase();
@@ -14,12 +35,41 @@ export function shouldAttemptExpressEndpoint(hostname?: string | null): boolean 
   return !isStaticHostingHostname(hostname);
 }
 
+export function shouldDelegateExpressToCloudFunctions(
+  status: number,
+  errorCode?: string | null,
+  isJsonResponse = true
+): boolean {
+  if (!isJsonResponse) return true;
+  if (status === 404 || status === 405) return true;
+  if (status === 503 && errorCode === 'VAULT_DELEGATE_TO_FUNCTIONS') return true;
+  return false;
+}
+
 export function formatGeminiHttpError(
   status: number,
   serverMessage?: string | null,
-  isStaticHost = false
+  isStaticHost = false,
+  errorCode?: string | null
 ): string {
   const cleanMsg = (serverMessage || '').trim();
+
+  if (errorCode === 'USER_KEY_INVALID') {
+    return (
+      cleanMsg ||
+      'مفتاح Gemini الشخصي غير صالح أو منتهي الصلاحية. يرجى تحديثه أو إزالته للعودة إلى الخادم المشترك.'
+    );
+  }
+  if (errorCode === 'KEY_QUOTA_EXCEEDED' || status === 429) {
+    return cleanMsg || 'تم تجاوز الحد المسموح من طلبات الذكاء الاصطناعي حالياً. يرجى المحاولة بعد قليل أو ربط مفتاحك الشخصي.';
+  }
+  if (errorCode === 'SHARED_KEY_MISSING' || errorCode === 'SHARED_KEY_INVALID') {
+    return cleanMsg || 'مفتاح الخادم المشترك غير متاح حالياً. يمكنك ربط مفتاح Gemini الشخصي للمتابعة فوراً.';
+  }
+  if (errorCode === 'ENCRYPTION_NOT_CONFIGURED' || errorCode === 'VAULT_DECRYPT_FAILED') {
+    return cleanMsg || 'تعذر التحقق من المفتاح المشفر على الخادم. يرجى مراجعة الإعدادات.';
+  }
+
   if (status === 405 || (isStaticHost && (status === 404 || status === 405))) {
     return (
       'تعذر الاتصال بخادم الذكاء الاصطناعي لأن الموقع مستضاف كصفحة ثابتة (GitHub Pages) ولا يضم خادم API خلفي (HTTP 405). ' +
@@ -27,13 +77,10 @@ export function formatGeminiHttpError(
     );
   }
   if (status === 401) {
-    return 'يرجى تسجيل الدخول بحساب Firebase الرسمي لتفعيل التحليل بالذكاء الاصطناعي (أو استخدم التعبئة اليدوية أدناه).';
+    return 'يرجى تسجيل الدخول بحساب Google أو حسابك المعتمد في المنصة لتفعيل التحليل بالذكاء الاصطناعي والمفاتيح المشفرة.';
   }
   if (status === 403) {
-    return cleanMsg || 'تعذر التحليل بالذكاء الاصطناعي (HTTP 403): يرجى التحقق من صلاحيات الحساب.';
-  }
-  if (status === 429) {
-    return cleanMsg || 'تم تجاوز الحد المسموح من طلبات الذكاء الاصطناعي حالياً. يرجى المحاولة بعد قليل.';
+    return cleanMsg || 'تعذر التحليل بالذكاء الاصطناعي (HTTP 403): يرجى التحقق من صلاحيات الحساب أو مفتاح API.';
   }
   return cleanMsg || `تعذر التحليل بالذكاء الاصطناعي (HTTP ${status})`;
 }

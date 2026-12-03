@@ -5,6 +5,15 @@ import path from 'path';
 import { GoogleGenAI, Type } from '@google/genai';
 import { requireAuth, AuthRequest } from './src/middleware/auth.ts';
 import { isCorsOriginAllowed } from './src/utils/aiEndpointUtils.ts';
+import { classifyGeminiApiError } from './src/lib/aiKeyCrypto.ts';
+import {
+  deleteUserAiKey,
+  getUserAiKeyStatus,
+  resolveGeminiKeyForUser,
+  saveUserAiKey,
+  testUserAiKey,
+  VaultHttpError,
+} from './src/lib/userAiKeyVault.ts';
 
 // ─── Rate Limiter الأمني ──────────────────────────────────────────────────
 // تم تصميم هذا النظام ليكون "جاهزاً للسحاب". حالياً يعمل في الذاكرة (MemoryStore)،
@@ -110,23 +119,79 @@ async function startServer() {
     return res.status(200).send('fbvthxxtta2cr1lkxsr1x7syknal90');
   });
 
-  // 2. API Gemini proxy — يتطلب مصادقة Firebase + Rate Limiting لكل مستخدم + فحص المدخلات
-  app.post('/api/gemini', requireAuth, userGeminiLimiter, async (req: AuthRequest, res: Response) => {
+  const sendVaultError = (res: Response, error: unknown) => {
+    if (error instanceof VaultHttpError) {
+      return res.status(error.statusCode).json({
+        error: error.message,
+        code: error.code,
+        ...(error.keySource ? { keySource: error.keySource } : {}),
+      });
+    }
+    const isDev = process.env.NODE_ENV !== 'production';
+    if (isDev) console.error('Vault error:', error);
+    return res.status(500).json({
+      error: isDev && error instanceof Error ? error.message : 'تعذر الوصول إلى إعدادات مفتاح الذكاء الاصطناعي.',
+    });
+  };
+
+  // 1a. Per-user encrypted Gemini API key management routes
+  app.get('/api/user/ai-key', requireAuth, async (req: AuthRequest, res: Response) => {
     try {
-      const apiKey = process.env.API_KEY || process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        return res.status(500).json({ error: 'Server is missing Gemini API key configuration.' });
-      }
+      const status = await getUserAiKeyStatus(req.user!.uid);
+      return res.status(200).json(status);
+    } catch (error) {
+      return sendVaultError(res, error);
+    }
+  });
+
+  app.put('/api/user/ai-key', requireAuth, userGeminiLimiter, async (req: AuthRequest, res: Response) => {
+    try {
+      const apiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey : '';
+      const status = await saveUserAiKey(req.user!.uid, apiKey);
+      return res.status(200).json(status);
+    } catch (error) {
+      return sendVaultError(res, error);
+    }
+  });
+
+  app.post('/api/user/ai-key/test', requireAuth, userGeminiLimiter, async (req: AuthRequest, res: Response) => {
+    try {
+      const candidateApiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey : undefined;
+      const result = await testUserAiKey(req.user!.uid, candidateApiKey);
+      return res.status(200).json(result);
+    } catch (error) {
+      return sendVaultError(res, error);
+    }
+  });
+
+  app.delete('/api/user/ai-key', requireAuth, userGeminiLimiter, async (req: AuthRequest, res: Response) => {
+    try {
+      const status = await deleteUserAiKey(req.user!.uid);
+      return res.status(200).json(status);
+    } catch (error) {
+      return sendVaultError(res, error);
+    }
+  });
+
+  // 2. API Gemini proxy — يتطلب مصادقة Firebase + Rate Limiting لكل مستخدم + مفتاح شخصي مشفر أو مشترك
+  app.post('/api/gemini', requireAuth, userGeminiLimiter, async (req: AuthRequest, res: Response) => {
+    let resolvedKeySource: 'personal' | 'shared' = 'shared';
+    try {
+      const preferPersonalKey = Boolean(req.body?.preferPersonalKey);
+      const resolvedKey = await resolveGeminiKeyForUser(req.user?.uid, { preferPersonalKey });
+      resolvedKeySource = resolvedKey.keySource;
+      const apiKey = resolvedKey.apiKey;
 
       let { model, contents, config } = req.body;
       if (!contents) {
         return res.status(400).json({ error: 'Missing contents field.' });
       }
 
-      // Input length limit (25,000 characters)
+      // Input length limit (allow up to 4 MB for multimodal inlineData images, 25 KB for text-only)
       const contentStr = typeof contents === 'string' ? contents : JSON.stringify(contents);
-      if (contentStr.length > 25000) {
-        return res.status(400).json({ error: 'حجم الطلب يتجاوز الحد المسموح به (25000 حرف).' });
+      const maxLen = contentStr.includes('inlineData') ? 4_000_000 : 25_000;
+      if (contentStr.length > maxLen) {
+        return res.status(400).json({ error: 'حجم الطلب يتجاوز الحد المسموح به.' });
       }
 
       // Model allowlist
@@ -167,21 +232,18 @@ async function startServer() {
       for (const currentModel of modelsToTry) {
         try {
           const response = await ai.models.generateContent({ model: currentModel, contents, config: safeConfig });
-          return res.status(200).json({ text: response.text });
+          res.setHeader('X-AI-Key-Source', resolvedKeySource);
+          return res.status(200).json({ text: response.text, keySource: resolvedKeySource });
         } catch (err: any) {
           lastError = err;
-          const status = err?.status || err?.code;
-          const msg = err?.message || String(err);
-          const isDemandError = status === 503 || 
-            status === 429 || 
-            msg.includes('503') || 
-            msg.includes('429') || 
-            msg.includes('high demand') || 
-            msg.includes('UNAVAILABLE') || 
-            msg.includes('RESOURCE_EXHAUSTED');
+          const classified = classifyGeminiApiError(err, resolvedKeySource);
+          if (classified.code === 'USER_KEY_INVALID' || classified.code === 'SHARED_KEY_INVALID') {
+            break;
+          }
+          const isDemandError = classified.code === 'AI_SERVICE_BUSY' || classified.code === 'KEY_QUOTA_EXCEEDED';
 
           if (isDemandError) {
-            console.warn(`Model ${currentModel} returned 503/high demand, trying fallback model...`);
+            console.warn(`Model ${currentModel} returned 503/429, trying fallback model...`);
             await new Promise(resolve => setTimeout(resolve, 600));
             continue;
           }
@@ -191,19 +253,28 @@ async function startServer() {
 
       throw lastError;
     } catch (error: any) {
+      if (error instanceof VaultHttpError) {
+        return sendVaultError(res, error);
+      }
       const isDev = process.env.NODE_ENV !== 'production';
       if (isDev) console.error('Gemini error:', error);
-      res.status(500).json({ error: isDev ? (error.message || 'Failed') : 'خطأ في خادم الذكاء الاصطناعي.' });
+      const classified = classifyGeminiApiError(error, resolvedKeySource);
+      return res.status(classified.statusCode).json({
+        error: classified.code === 'AI_REQUEST_FAILED' && isDev && error?.message ? error.message : classified.messageAr,
+        code: classified.code,
+        keySource: resolvedKeySource,
+      });
     }
   });
 
   // 2a. Multimodal Glassware Identification Endpoint (Text + Image Upload)
   app.post('/api/gemini/glassware-identify', requireAuth, userGeminiLimiter, async (req: AuthRequest, res: Response) => {
+    let resolvedKeySource: 'personal' | 'shared' = 'shared';
     try {
-      const apiKey = process.env.API_KEY || process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        return res.status(500).json({ error: 'مفتاح الذكاء الاصطناعي غير مهيأ على الخادم.' });
-      }
+      const preferPersonalKey = Boolean(req.body?.preferPersonalKey);
+      const resolvedKey = await resolveGeminiKeyForUser(req.user?.uid, { preferPersonalKey });
+      resolvedKeySource = resolvedKey.keySource;
+      const apiKey = resolvedKey.apiKey;
 
       const rawQuery = typeof req.body?.query === 'string' ? req.body.query.trim().slice(0, 1000) : '';
       const rawImageBase64 = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
@@ -388,20 +459,15 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
 
           const rawText = (response.text ?? '{}').trim();
           const parsed = JSON.parse(rawText);
+          res.setHeader('X-AI-Key-Source', resolvedKeySource);
           return res.status(200).json(parsed);
         } catch (err: any) {
           lastError = err;
-          const status = err?.status || err?.code;
-          const msg = err?.message || String(err);
-          const isDemandError =
-            status === 503 ||
-            status === 429 ||
-            msg.includes('503') ||
-            msg.includes('429') ||
-            msg.includes('high demand') ||
-            msg.includes('UNAVAILABLE') ||
-            msg.includes('RESOURCE_EXHAUSTED');
-          if (isDemandError) {
+          const classified = classifyGeminiApiError(err, resolvedKeySource);
+          if (classified.code === 'USER_KEY_INVALID' || classified.code === 'SHARED_KEY_INVALID') {
+            break;
+          }
+          if (classified.code === 'AI_SERVICE_BUSY' || classified.code === 'KEY_QUOTA_EXCEEDED') {
             await new Promise(resolve => setTimeout(resolve, 600));
             continue;
           }
@@ -411,12 +477,16 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
 
       throw lastError;
     } catch (error: any) {
+      if (error instanceof VaultHttpError) {
+        return sendVaultError(res, error);
+      }
       const isDev = process.env.NODE_ENV !== 'production';
       if (isDev) console.error('Glassware identify error:', error);
-      return res.status(500).json({
-        error: isDev
-          ? error?.message || 'فشل تحليل الزجاجية بالذكاء الاصطناعي.'
-          : 'تعذر تحليل الزجاجية بالذكاء الاصطناعي حالياً. يرجى المحاولة مجدداً.',
+      const classified = classifyGeminiApiError(error, resolvedKeySource);
+      return res.status(classified.statusCode).json({
+        error: classified.code === 'AI_REQUEST_FAILED' && isDev && error?.message ? error.message : classified.messageAr,
+        code: classified.code,
+        keySource: resolvedKeySource,
       });
     }
   });

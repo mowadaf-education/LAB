@@ -8,6 +8,7 @@ import React, { useEffect, useState, Suspense } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { HelmetProvider } from 'react-helmet-async';
 import { auth, testFirestoreConnection } from './firebase';
+import { getUserAiKeyStatus, resetCachedUserAiKeyStatus } from './services/userAiKeyService';
 
 import { ROUTES } from './config/routes';
 import Login from './pages/Login';
@@ -264,7 +265,12 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
-      if (!currentUser) setSetupComplete(true);
+      if (!currentUser) {
+        setSetupComplete(true);
+        resetCachedUserAiKeyStatus();
+      } else {
+        getUserAiKeyStatus().catch(() => null);
+      }
       setLoading(false);
 
       setTimeout(() => {

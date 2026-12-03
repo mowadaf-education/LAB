@@ -369,6 +369,22 @@
       },
       "required": ["userId"]
     },
+    "user_ai_secret": {
+      "title": "Encrypted Per-User AI Key Secret Entity",
+      "description": "Server-only AES-256-GCM encrypted Gemini API key envelope stored per authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "encryptedKey": { "type": "string" },
+        "iv": { "type": "string" },
+        "authTag": { "type": "string" },
+        "keyLast4": { "type": "string", "maxLength": 8 },
+        "keyVersion": { "type": "number" },
+        "verifiedAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["uid", "encryptedKey", "iv", "authTag", "keyLast4", "keyVersion", "updatedAt"]
+    },
     "generic_school_record": {
       "title": "School Operational Record Entity",
       "description": "School-scoped operational records for reports, maintenance, schedules, classes, and usage logs.",
@@ -511,6 +527,10 @@
     "diagnostics_log/{diagnosticId}": {
       "schema": "diagnostic_log",
       "description": "Client diagnostic test records readable across all entries only by the project owner."
+    },
+    "user_ai_secrets/{userId}": {
+      "schema": "user_ai_secret",
+      "description": "Server-locked per-user encrypted Gemini API key vault (denied for all client SDK reads and writes)."
     }
   }
 }

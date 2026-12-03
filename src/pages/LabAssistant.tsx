@@ -15,6 +15,7 @@ import {
 import { motion } from 'motion/react';
 import { cn } from '../lib/utils';
 import { chatWithLabAssistant, analyzeLabImage } from '../services/geminiService';
+import UserAiKeyQuickPrompt from '../components/UserAiKeyQuickPrompt';
 
 
 interface Message {
@@ -119,6 +120,10 @@ export default function LabAssistant() {
           <RefreshCw size={20} />
         </button>
       </header>
+
+      <div className="mb-4 shrink-0">
+        <UserAiKeyQuickPrompt />
+      </div>
 
       <main className="flex-1 overflow-hidden bg-surface rounded-[40px] border border-outline/10 shadow-sm flex flex-col relative">
         {/* Messages Stage */}
