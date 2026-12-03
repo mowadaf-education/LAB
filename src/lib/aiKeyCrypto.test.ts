@@ -8,14 +8,18 @@ import {
   validateGeminiApiKeyFormat,
 } from './aiKeyCrypto';
 
-test('validateGeminiApiKeyFormat validates Google AI Studio key format cleanly', () => {
+test('validateGeminiApiKeyFormat accepts arbitrary unpredictable API key formats cleanly', () => {
   assert.equal(validateGeminiApiKeyFormat('').valid, false);
-  assert.equal(validateGeminiApiKeyFormat('AIzaSyWith SpaceInside1234567890').valid, false);
-  assert.equal(validateGeminiApiKeyFormat('sk-not-a-gemini-key-123456789012345').valid, false);
+  assert.equal(validateGeminiApiKeyFormat('short-key').valid, false);
+  assert.equal(validateGeminiApiKeyFormat('keyWith SpaceInside1234567890').valid, false);
 
-  const valid = validateGeminiApiKeyFormat('  AIzaSyDemoTestKey_1234567890ABCDEFGHIJ  ');
+  const nonAiza = validateGeminiApiKeyFormat('sk-custom-random-token_1234567890+ABC/=');
+  assert.equal(nonAiza.valid, true);
+  assert.equal(nonAiza.cleaned, 'sk-custom-random-token_1234567890+ABC/=');
+
+  const valid = validateGeminiApiKeyFormat('  rnd_9f8e7d6c5b4a3210_customKey  ');
   assert.equal(valid.valid, true);
-  assert.equal(valid.cleaned, 'AIzaSyDemoTestKey_1234567890ABCDEFGHIJ');
+  assert.equal(valid.cleaned, 'rnd_9f8e7d6c5b4a3210_customKey');
 });
 
 test('encryptApiKey and decryptApiKey round-trip AES-256-GCM envelope securely', () => {

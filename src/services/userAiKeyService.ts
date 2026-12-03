@@ -100,14 +100,14 @@ export function validateGeminiApiKeyFormatClient(rawKey: string): {
     return {
       valid: false,
       cleaned,
-      error: 'يجب ألا يحتوي مفتاح Gemini على مسافات أو أسطر جديدة.',
+      error: 'يجب ألا يحتوي مفتاح API على مسافات أو أسطر جديدة.',
     };
   }
-  if (!/^AIza[A-Za-z0-9_\-]{20,196}$/.test(cleaned)) {
+  if (!/^[\x21-\x7E]{12,512}$/.test(cleaned)) {
     return {
       valid: false,
       cleaned,
-      error: 'صيغة المفتاح غير صالحة (يجب أن يبدأ بـ AIza ويتكون من أحرف وأرقام صالحة).',
+      error: 'صيغة مفتاح API غير صالحة: يجب أن يتكون المفتاح من 12 محرفاً على الأقل بدون رموز غير صالحة.',
     };
   }
   return { valid: true, cleaned };

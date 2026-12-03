@@ -339,7 +339,7 @@ export default function UserAiKeySection({ onToast }: UserAiKeySectionProps) {
               disabled={!authUser || isSaving || isDeleting}
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
-              placeholder="AIzaSy..."
+              placeholder="أدخل مفتاح API هنا..."
               className="w-full bg-surface-container-low/60 border border-outline-variant/40 rounded-xl pl-11 pr-4 py-3 text-sm font-mono text-left text-primary focus:border-primary focus:outline-none disabled:opacity-50"
             />
             <button

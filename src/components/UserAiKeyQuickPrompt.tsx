@@ -249,7 +249,7 @@ export default function UserAiKeyQuickPrompt({
               spellCheck={false}
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
-              placeholder="AIzaSy... (يُحفظ مشفراً على الخادم)"
+              placeholder="أدخل مفتاح API (يُحفظ مشفراً على الخادم)"
               className="w-full bg-surface border border-outline/20 rounded-xl pl-9 pr-3 py-2 text-xs font-mono text-left text-primary focus:border-primary focus:outline-none"
             />
             <button
