@@ -135,7 +135,7 @@ export default function SafetyGuide() {
       Ensure the terminology matches Algerian school laboratory standards.`;
 
       const result = await callGeminiAPI({
-        model: "gemini-3.8-flash",
+        model: "gemini-4-hydrogen",
         contents: prompt
       });
       setAiResponse(result.data.text || "لم يتم الحصول على رد. يرجى المحاولة لاحقاً.");

@@ -58,7 +58,7 @@ export default function LocationCard({
       const prompt = `ما هي المتوسطات والثانويات القريبة أو المتواجدة في ${communeName ? `بلدية ${communeName}` : 'المنطقة'}؟ يرجى تقديم قائمة بأسماء المؤسسات فقط (متوسطات وثانويات فقط) مع تفاصيلها (المديرية، البلدية، الطور) بتنسيق JSON فقط: [{"name": "...", "directorate": "...", "commune": "...", "cycle": "..."}]`;
       
       const response = await callGeminiAPI({
-        model: "gemini-3.1-flash-lite",
+        model: "gemini-4-hydrogen",
         contents: prompt
       });
 

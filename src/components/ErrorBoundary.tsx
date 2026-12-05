@@ -1,5 +1,9 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
-import { AlertTriangle, RefreshCcw, ExternalLink } from 'lucide-react';
+import { AlertTriangle, RefreshCcw, ExternalLink, LogOut } from 'lucide-react';
+import { signOut } from 'firebase/auth';
+import { auth } from '../firebase';
+import { clearUserScopedStorage, syncActiveAuthStorageUid } from '../utils/authSessionBootstrap';
+import { queryClient } from '../lib/queryClient';
 
 interface Props {
   children: ReactNode;
@@ -28,6 +32,20 @@ class ErrorBoundary extends Component<Props, State> {
 
   private handleReset = () => {
     this.setState({ hasError: false, error: null, errorInfo: null });
+    window.location.reload();
+  };
+
+  private handleSignOutReset = async () => {
+    try {
+      clearUserScopedStorage();
+      syncActiveAuthStorageUid(null);
+      queryClient.clear();
+      await signOut(auth).catch(() => {});
+    } catch {
+      // ignore cleanup failures
+    }
+    this.setState({ hasError: false, error: null, errorInfo: null });
+    window.location.hash = '#/login';
     window.location.reload();
   };
 
@@ -63,7 +81,7 @@ class ErrorBoundary extends Component<Props, State> {
                 <p className="text-gray-600 leading-relaxed">
                   {isFirestoreError 
                     ? (firestoreDetails?.error || 'فشل الاتصال بقاعدة البيانات. يرجى التأكد من إعداد Firestore بشكل صحيح.')
-                    : 'نعتذر عن هذا الخلل. يرجى محاولة تحديث الصفحة أو العودة لاحقاً.'}
+                    : 'نعتذر عن هذا الخلل. يرجى محاولة تحديث الصفحة أو إعادة تسجيل الدخول.'}
                 </p>
               </div>
 
@@ -81,6 +99,14 @@ class ErrorBoundary extends Component<Props, State> {
                 >
                   <RefreshCcw className="w-5 h-5" />
                   تحديث الصفحة
+                </button>
+
+                <button
+                  onClick={this.handleSignOutReset}
+                  className="w-full py-3.5 bg-surface text-error border border-error/20 rounded-2xl font-semibold hover:bg-error/5 transition-all flex items-center justify-center gap-2"
+                >
+                  <LogOut className="w-4 h-4" />
+                  إعادة تعيين الجلسة وتسجيل الدخول
                 </button>
                 
                 {isFirestoreError && (

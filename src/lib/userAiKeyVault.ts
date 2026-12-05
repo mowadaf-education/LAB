@@ -309,7 +309,7 @@ async function runGeminiConnectivityProbe(apiKey: string): Promise<{ modelUsed: 
     },
   });
 
-  const probeModels = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+  const probeModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
   const startedAt = Date.now();
   let lastError: unknown = null;
 

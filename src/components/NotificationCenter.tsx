@@ -1,8 +1,9 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Bell, ShieldAlert, Package, Wrench, Check, Activity, FileText } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { onSnapshot, query, where, collection } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
 import { db, getUserCollection, auth } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
@@ -24,10 +25,22 @@ interface Notification {
 export default function NotificationCenter() {
   const { schoolId } = useSchool();
   const { currentRole, userProfile } = useUserRole();
+  const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isOpen, setIsOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setAuthUid(u?.uid || null);
+    });
+    return () => unsub();
+  }, []);
 
   // Close when clicking outside
   useEffect(() => {
@@ -44,8 +57,19 @@ export default function NotificationCenter() {
     };
   }, [isOpen]);
 
+  const updateNotifications = useCallback((newNotifs: Notification[], prefix: string) => {
+    setNotifications(prev => {
+      const filtered = prev.filter(n => !n.id.startsWith(prefix));
+      return [...filtered, ...newNotifs]
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    });
+  }, []);
+
   useEffect(() => {
-    if (!auth.currentUser) return;
+    if (!authUid || !schoolId || schoolId === 'school_001') {
+      setNotifications([]);
+      return;
+    }
 
     // Listen to low-stock chemicals
     const chemQ = query(getUserCollection(schoolId, 'chemicals'), where('quantity', '<=', 5));
@@ -218,31 +242,14 @@ export default function NotificationCenter() {
       unsubCal();
       unsubAnn();
     };
-  }, [schoolId, currentRole, userProfile?.wilaya, userProfile?.directorate, userProfile?.educationLevel, auth.currentUser?.uid]);
-
-  const updateNotifications = (newNotifs: Notification[], prefix: string) => {
-    setNotifications(prev => {
-      // Remove old notifs of this prefix, add new ones
-      const filtered = prev.filter(n => !n.id.startsWith(prefix));
-      const combined = [...filtered, ...newNotifs]
-        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-      
-      setUnreadCount(combined.filter(n => !n.read).length);
-      return combined;
-    });
-  };
+  }, [schoolId, currentRole, userProfile?.wilaya, userProfile?.directorate, userProfile?.educationLevel, authUid, updateNotifications]);
 
   const markAsRead = (id: string) => {
-    setNotifications(prev => {
-      const updated = prev.map(n => n.id === id ? { ...n, read: true } : n);
-      setUnreadCount(updated.filter(n => !n.read).length);
-      return updated;
-    });
+    setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
   };
 
   const markAllAsRead = () => {
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-    setUnreadCount(0);
   };
 
   return (

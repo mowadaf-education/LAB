@@ -18,7 +18,7 @@ const aiKeyEncryptionSecret = defineString("AI_KEY_ENCRYPTION_SECRET", { default
 
 const FIRESTORE_DATABASE_ID = "ai-studio-labeducationdz-1f681c2a-3337-4272-85c5-58963eeb5292";
 const USER_AI_SECRETS_COLLECTION = "user_ai_secrets";
-const ALLOWED_MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"];
+const ALLOWED_MODELS = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
 
 function getDb() {
   const app = getApps().length ? getApps()[0] : initializeApp();
@@ -93,7 +93,7 @@ async function runConnectivityProbe(apiKey: string): Promise<{ modelUsed: string
     },
   });
 
-  const probeModels = ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
+  const probeModels = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
   const startedAt = Date.now();
   let lastError: unknown = null;
 

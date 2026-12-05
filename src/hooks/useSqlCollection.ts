@@ -4,6 +4,7 @@ import { queryClient } from '../lib/queryClient';
 import { auth, getUserCollection } from '../firebase';
 import { getDocs } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
+import { useSchool } from '../context/SchoolContext';
 
 /**
  * Clears offline cache entries from localStorage.
@@ -31,24 +32,15 @@ if (typeof window !== 'undefined') {
   onAuthStateChanged(auth, (user) => {
     if (!user) {
       clearOfflineCache();
+      queryClient.clear();
     }
   });
 }
 
-function getCacheKey(key: string): string | null {
-  const user = auth.currentUser;
-  if (!user) return null;
-  return `offline_cache_${user.uid}_${key}`;
-}
-
-function getActiveSchoolId(): string | null {
-  if (typeof window !== 'undefined') {
-    const stored = localStorage.getItem('algeria_lab_school_id');
-    if (stored && stored !== 'school_001' && stored.trim() !== '') {
-      return stored.trim();
-    }
-  }
-  return auth.currentUser?.uid || null;
+function getCacheKey(key: string, uid?: string | null): string | null {
+  const activeUid = uid || auth.currentUser?.uid;
+  if (!activeUid) return null;
+  return `offline_cache_${activeUid}_${key}`;
 }
 
 const EMPTY_ARRAY: any[] = [];
@@ -57,9 +49,18 @@ const EMPTY_ARRAY: any[] = [];
  * Firestore-only collection hook (retaining signature compatibility while removing legacy SQL/REST calls).
  */
 export function useSqlCollection<T>(key: string, _endpoint?: string) {
+  const { schoolId, loadedUid } = useSchool();
+  const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
   const [isOffline, setIsOffline] = useState<boolean>(
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setAuthUid(u?.uid || null);
+    });
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     const handleOnline = () => setIsOffline(false);
@@ -72,16 +73,21 @@ export function useSqlCollection<T>(key: string, _endpoint?: string) {
     };
   }, []);
 
+  const effectiveSchoolId =
+    schoolId && schoolId !== 'school_001' ? schoolId : authUid;
+  const isReady = Boolean(authUid) && loadedUid === authUid && Boolean(effectiveSchoolId);
+
   const { data, isLoading, error, refetch } = useQuery<T[]>({
-    queryKey: [key, auth.currentUser?.uid],
+    queryKey: [key, authUid, effectiveSchoolId],
+    enabled: isReady,
     queryFn: async () => {
-      const cacheKey = getCacheKey(key);
+      if (!authUid || !effectiveSchoolId) return [];
+      const cacheKey = getCacheKey(key, authUid);
       let firestoreResponded = false;
 
       try {
         if (auth.currentUser) {
-          const activeSchoolId = getActiveSchoolId() || auth.currentUser.uid;
-          const colRef = getUserCollection(activeSchoolId, key);
+          const colRef = getUserCollection(effectiveSchoolId, key);
           const snap = await getDocs(colRef);
           firestoreResponded = true;
 
@@ -97,7 +103,7 @@ export function useSqlCollection<T>(key: string, _endpoint?: string) {
             return firestoreItems;
           }
 
-          if (activeSchoolId !== auth.currentUser.uid) {
+          if (effectiveSchoolId !== auth.currentUser.uid) {
             const uidSnap = await getDocs(getUserCollection(auth.currentUser.uid, key));
             if (!uidSnap.empty) {
               const uidItems = uidSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as T[];
@@ -144,7 +150,8 @@ export function useSqlCollection<T>(key: string, _endpoint?: string) {
       return [];
     },
     placeholderData: () => {
-      const cacheKey = getCacheKey(key);
+      if (!isReady) return undefined;
+      const cacheKey = getCacheKey(key, authUid);
       if (!cacheKey) return undefined;
       try {
         const cached = localStorage.getItem(cacheKey);

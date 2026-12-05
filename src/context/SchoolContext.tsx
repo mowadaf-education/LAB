@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { auth, db } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
@@ -13,6 +13,7 @@ import {
   resolveActiveAcademicYear,
   resolveActiveFiscalYear,
 } from '../lib/utils';
+import { isAuthTransactionActive, waitForAuthTransaction } from '../utils/authSessionBootstrap';
 
 interface SchoolContextType {
   schoolId: string;
@@ -34,6 +35,7 @@ interface SchoolContextType {
   hasCompletedSchoolSetup: boolean;
   refreshSchoolData: () => Promise<void>;
   loading: boolean;
+  loadedUid: string | null;
 }
 
 const DEFAULT_SCHOOL_ID = 'school_001';
@@ -144,10 +146,17 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
   });
 
   const [loading, setLoading] = useState(true);
+  const [loadedUid, setLoadedUid] = useState<string | null>(null);
+  const [activeAuthUid, setActiveAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
+  const schoolIdRef = useRef<string>(schoolId);
+  schoolIdRef.current = schoolId;
+  const loadedUidRef = useRef<string | null>(null);
+  const inFlightLoadRef = useRef<Map<string, Promise<void>>>(new Map());
 
   const syncStateFromData = useCallback((data: any, resolvedId?: string, options?: { syncPersonalRank?: boolean }) => {
     if (!data) return;
-    if (resolvedId && resolvedId !== schoolId) {
+    if (resolvedId && resolvedId !== schoolIdRef.current) {
+      schoolIdRef.current = resolvedId;
       setSchoolIdState(resolvedId);
       if (typeof window !== 'undefined') {
         localStorage.setItem(SCHOOL_ID_KEY, resolvedId);
@@ -207,15 +216,26 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
         localStorage.removeItem('algeria_lab_school_logo');
       }
     }
-  }, [schoolId]);
+  }, []);
 
-  const loadSchoolData = useCallback(async (user: any) => {
+  const loadSchoolData = useCallback((user: any, force: boolean = false): Promise<void> => {
     if (!user) {
+      loadedUidRef.current = null;
+      setLoadedUid(null);
       setLoading(false);
-      return;
+      return Promise.resolve();
     }
 
-    try {
+    const uid = user.uid as string;
+    if (!force && inFlightLoadRef.current.has(uid)) {
+      return inFlightLoadRef.current.get(uid)!;
+    }
+
+    const loadPromise = (async () => {
+      if (loadedUidRef.current !== uid) {
+        setLoading(true);
+      }
+      try {
       // 1. Fetch user document to read schoolId or institution info
       let userData: any = null;
       try {
@@ -343,18 +363,53 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
       } catch (usErr) {
         console.warn('Notice reading user settings doc:', usErr);
       }
+      if (auth.currentUser && auth.currentUser.uid !== uid) return;
+
+      loadedUidRef.current = uid;
+      setLoadedUid(uid);
     } catch (err) {
       console.warn('Non-fatal notice in loadSchoolData:', err);
+      if (auth.currentUser?.uid === uid) {
+        loadedUidRef.current = uid;
+        setLoadedUid(uid);
+      }
     } finally {
-      setLoading(false);
+      inFlightLoadRef.current.delete(uid);
+      if (!auth.currentUser || auth.currentUser.uid === uid) {
+        setLoading(false);
+      }
     }
+    })();
+
+    inFlightLoadRef.current.set(uid, loadPromise);
+    return loadPromise;
   }, [syncStateFromData]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
+        setActiveAuthUid(user.uid);
+        if (loadedUidRef.current !== user.uid) {
+          setLoading(true);
+        }
+        await waitForAuthTransaction();
+        if (auth.currentUser?.uid !== user.uid) {
+          return;
+        }
         await loadSchoolData(user);
       } else {
+        setActiveAuthUid(null);
+        loadedUidRef.current = null;
+        setLoadedUid(null);
+        schoolIdRef.current = DEFAULT_SCHOOL_ID;
+        setSchoolIdState(DEFAULT_SCHOOL_ID);
+        setSchoolName('المؤسسة التعليمية');
+        setDirectorate('مديرية التربية');
+        setCommune('');
+        setJobTitle('ملحق بالمخابر');
+        setEducationLevel('CEM');
+        setHasCompletedSchoolSetup(true);
+        setSchoolLogoState('');
         setLoading(false);
       }
     });
@@ -365,8 +420,8 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
   }, [loadSchoolData]);
 
   useEffect(() => {
-    if (!auth.currentUser || !schoolId || schoolId === DEFAULT_SCHOOL_ID) return;
-    const isPersonalSettings = schoolId === auth.currentUser.uid;
+    if (!activeAuthUid || !schoolId || schoolId === DEFAULT_SCHOOL_ID) return;
+    const isPersonalSettings = schoolId === activeAuthUid;
     const unsubSnapshot = onSnapshot(
       doc(db, 'settings', schoolId),
       (snap) => {
@@ -379,7 +434,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
       }
     );
     return () => unsubSnapshot();
-  }, [schoolId, syncStateFromData]);
+  }, [activeAuthUid, schoolId, syncStateFromData]);
 
   useEffect(() => {
     const syncLocalFallback = () => {
@@ -404,18 +459,20 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
 
     const handleSchoolChanged = () => {
       syncLocalFallback();
-      if (auth.currentUser) {
-        loadSchoolData(auth.currentUser);
+      if (auth.currentUser && !isAuthTransactionActive()) {
+        loadSchoolData(auth.currentUser, true);
       }
     };
 
+    const handleRoleChanged = () => {
+      syncLocalFallback();
+    };
+
     window.addEventListener('school_changed', handleSchoolChanged);
-    window.addEventListener('role_changed', handleSchoolChanged);
-    window.addEventListener('storage', handleSchoolChanged);
+    window.addEventListener('role_changed', handleRoleChanged);
     return () => {
       window.removeEventListener('school_changed', handleSchoolChanged);
-      window.removeEventListener('role_changed', handleSchoolChanged);
-      window.removeEventListener('storage', handleSchoolChanged);
+      window.removeEventListener('role_changed', handleRoleChanged);
     };
   }, [loadSchoolData]);
 
@@ -483,11 +540,11 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const refreshSchoolData = async () => {
+  const refreshSchoolData = useCallback(async () => {
     if (auth.currentUser) {
-      await loadSchoolData(auth.currentUser);
+      await loadSchoolData(auth.currentUser, true);
     }
-  };
+  }, [loadSchoolData]);
 
   return (
     <SchoolContext.Provider value={{ 
@@ -509,18 +566,10 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
       educationLevel,
       hasCompletedSchoolSetup,
       refreshSchoolData,
-      loading
+      loading,
+      loadedUid
     }}>
-      {loading ? (
-        <div className="min-h-screen bg-background flex items-center justify-center">
-          <div className="animate-pulse flex flex-col items-center gap-4">
-            <div className="w-16 h-16 bg-primary rounded-2xl flex items-center justify-center shadow-lg">
-              <div className="w-8 h-8 border-4 border-white border-t-transparent rounded-full animate-spin"></div>
-            </div>
-            <div className="text-primary font-bold">جاري تحميل بيانات المؤسسة...</div>
-          </div>
-        </div>
-      ) : children}
+      {children}
     </SchoolContext.Provider>
   );
 }

@@ -145,7 +145,7 @@ export default function ArchivePage() {
 
   // Firestore real-time listeners
   useEffect(() => {
-    if (!auth.currentUser || !schoolId) {
+    if (!auth.currentUser || !schoolId || schoolId === 'school_001') {
       setLoadingPeriodic(false);
       setLoadingDaily(false);
       return;
@@ -177,7 +177,7 @@ export default function ArchivePage() {
         setLoadingPeriodic(false);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'reports');
+        console.warn('Archive periodic reports listener notice:', error?.code || error?.message);
         setLoadingPeriodic(false);
       }
     );
@@ -199,7 +199,7 @@ export default function ArchivePage() {
         setLoadingDaily(false);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'daily_reports');
+        console.warn('Archive daily reports listener notice:', error?.code || error?.message);
         setLoadingDaily(false);
       }
     );

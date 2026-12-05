@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   signInWithEmailAndPassword,
@@ -21,6 +21,7 @@ import {
 } from '../utils/fraudDefense';
 import { parseLoginIdentifier } from '../utils/authIdentifier';
 import { resolveEmailForLogin } from '../services/authIdentifierService';
+import { beginAuthTransaction, isInIframeSession } from '../utils/authSessionBootstrap';
 import {
   Lock as LockIcon,
   User,
@@ -56,6 +57,7 @@ import labReagentShelvesImg from '../assets/images/lab_reagent_shelves_179614083
 import { cn } from '../lib/utils';
 import { useTheme } from '../context/ThemeContext';
 import { useUserRole, ROLE_CONFIGS } from '../context/UserRoleContext';
+import { useSchool } from '../context/SchoolContext';
 import { ROUTES } from '../config/routes';
 import { normalizeTeacherCode } from '../lib/api/teachers';
 
@@ -88,6 +90,16 @@ function maskEmailHint(emailValue?: string | null): string {
 export default function Login({ onRoleLogin }: LoginProps) {
   const navigate = useNavigate();
   const { syncUserRoleFromAuth } = useUserRole();
+  const { refreshSchoolData } = useSchool();
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const [loginTab, setLoginTab] = useState<'email' | 'teacher'>('email');
   const [functionalCode, setFunctionalCode] = useState('');
   const [verifiedClaim, setVerifiedClaim] = useState<VerifiedTeacherClaim | null>(null);
@@ -125,18 +137,29 @@ export default function Login({ onRoleLogin }: LoginProps) {
       try {
         const result = await getRedirectResult(auth);
         if (result && result.user) {
-          setLoading(true);
-          await handlePostLoginUserSync(result.user);
-          const resolvedRole = await syncUserRoleFromAuth(result.user.uid, result.user.email);
+          if (isMountedRef.current) setLoading(true);
+          const releaseTx = beginAuthTransaction();
+          let resolvedRole: keyof typeof ROLE_CONFIGS = 'lab_manager';
+          try {
+            await handlePostLoginUserSync(result.user);
+            resolvedRole = await syncUserRoleFromAuth(result.user.uid, result.user.email);
+            await refreshSchoolData();
+          } finally {
+            releaseTx();
+          }
           onRoleLogin?.();
-          const targetPath = ROLE_CONFIGS[resolvedRole]?.defaultPath || ROUTES.HOME;
-          navigate(targetPath, { replace: true });
+          if (isMountedRef.current) {
+            const targetPath = ROLE_CONFIGS[resolvedRole]?.defaultPath || ROUTES.HOME;
+            navigate(targetPath, { replace: true });
+          }
         }
       } catch (err: any) {
         console.warn('Redirect result warning:', err?.code || err?.message);
-        handleAuthError(err, 'google');
+        if (isMountedRef.current) {
+          handleAuthError(err, 'google');
+        }
       } finally {
-        setLoading(false);
+        if (isMountedRef.current) setLoading(false);
       }
     };
     checkRedirect();
@@ -231,11 +254,11 @@ export default function Login({ onRoleLogin }: LoginProps) {
     }
 
     await syncUserRoleFromAuth(loggedUser.uid, loggedUser.email);
+    await refreshSchoolData();
     onRoleLogin?.();
-    setSuccessInfo(`مرحباً بك ${claim.name}. تم تأكيد الجلسة الآمنة بنجاح...`);
-    setTimeout(() => {
-      navigate(ROUTES.TEACHER_PORTAL, { replace: true });
-    }, 350);
+    if (isMountedRef.current) {
+      setSuccessInfo(`مرحباً بك ${claim.name}. تم تأكيد الجلسة الآمنة بنجاح...`);
+    }
   };
 
   const handleTeacherGoogleVerify = async () => {
@@ -245,18 +268,28 @@ export default function Login({ onRoleLogin }: LoginProps) {
     setLoading(true);
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
+    const releaseTx = beginAuthTransaction();
 
     try {
+      await ensureFraudDefenseInitialized();
       const result = await signInWithPopup(auth, provider);
       await finalizeVerifiedTeacherSession(result.user, verifiedClaim);
     } catch (err: any) {
-      if (err?.code) {
-        handleAuthError(err, 'google');
-      } else {
-        setError(err?.message || 'تعذر تأكيد حساب الأستاذ عبر Google.');
+      if (isMountedRef.current) {
+        if (err?.code) {
+          handleAuthError(err, 'google');
+        } else {
+          setError(err?.message || 'تعذر تأكيد حساب الأستاذ عبر Google.');
+        }
       }
     } finally {
-      setLoading(false);
+      releaseTx();
+      if (isMountedRef.current) {
+        setLoading(false);
+        if (auth.currentUser) {
+          navigate(ROUTES.TEACHER_PORTAL, { replace: true });
+        }
+      }
     }
   };
 
@@ -273,6 +306,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
     setError('');
     setSuccessInfo(null);
     setLoading(true);
+    const releaseTx = beginAuthTransaction();
 
     try {
       await ensureFraudDefenseInitialized();
@@ -284,22 +318,30 @@ export default function Login({ onRoleLogin }: LoginProps) {
       }
       await finalizeVerifiedTeacherSession(cred.user, verifiedClaim);
     } catch (err: any) {
-      const code = extractAuthErrorCode(err);
-      if (code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
-        setError('بيانات الدخول غير صحيحة. إذا كانت هذه أول مرة تربط فيها رمزك الوظيفي، يمكنك اختيار "تفعيل حساب جديد بهذا البريد" أو المتابعة عبر Google.');
-      } else if (code === 'auth/email-already-in-use') {
-        setError('هذا البريد الإلكتروني مسجل مسبقاً. يرجى اختيار "تسجيل الدخول بحسابي" وإدخال كلمة المرور.');
-      } else if (code === 'auth/weak-password') {
-        setError('كلمة المرور ضعيفة جداً. يجب أن تتكون من 6 أحرف على الأقل.');
-      } else {
-        const fraudMsg = getFraudDefenseAuthErrorMessage(
-          err,
-          typeof window !== 'undefined' ? window.location.hostname : undefined
-        );
-        setError(fraudMsg || err?.message || 'تعذر التحقق من حساب الأستاذ.');
+      if (isMountedRef.current) {
+        const code = extractAuthErrorCode(err);
+        if (code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
+          setError('بيانات الدخول غير صحيحة. إذا كانت هذه أول مرة تربط فيها رمزك الوظيفي، يمكنك اختيار "تفعيل حساب جديد بهذا البريد" أو المتابعة عبر Google.');
+        } else if (code === 'auth/email-already-in-use') {
+          setError('هذا البريد الإلكتروني مسجل مسبقاً. يرجى اختيار "تسجيل الدخول بحسابي" وإدخال كلمة المرور.');
+        } else if (code === 'auth/weak-password') {
+          setError('كلمة المرور ضعيفة جداً. يجب أن تتكون من 6 أحرف على الأقل.');
+        } else {
+          const fraudMsg = getFraudDefenseAuthErrorMessage(
+            err,
+            typeof window !== 'undefined' ? window.location.hostname : undefined
+          );
+          setError(fraudMsg || err?.message || 'تعذر التحقق من حساب الأستاذ.');
+        }
       }
     } finally {
-      setLoading(false);
+      releaseTx();
+      if (isMountedRef.current) {
+        setLoading(false);
+        if (auth.currentUser) {
+          navigate(ROUTES.TEACHER_PORTAL, { replace: true });
+        }
+      }
     }
   };
 
@@ -366,6 +408,8 @@ export default function Login({ onRoleLogin }: LoginProps) {
     }
 
     setLoading(true);
+    const releaseTx = beginAuthTransaction();
+    let targetPathToNavigate: string | null = null;
 
     try {
       await ensureFraudDefenseInitialized();
@@ -375,13 +419,13 @@ export default function Login({ onRoleLogin }: LoginProps) {
         const loggedUser = userCredential.user;
         await handlePostLoginUserSync(loggedUser);
         const resolvedRole = await syncUserRoleFromAuth(loggedUser.uid, loggedUser.email);
+        await refreshSchoolData();
         onRoleLogin?.();
         const roleLabel = ROLE_CONFIGS[resolvedRole]?.label || 'النظام';
-        setSuccessInfo(`تم تسجيل الدخول بنجاح بصفتك (${roleLabel}). جاري التوجيه...`);
-        const targetPath = ROLE_CONFIGS[resolvedRole]?.defaultPath || ROUTES.HOME;
-        setTimeout(() => {
-          navigate(targetPath, { replace: true });
-        }, 350);
+        if (isMountedRef.current) {
+          setSuccessInfo(`تم تسجيل الدخول بنجاح بصفتك (${roleLabel}). جاري التوجيه...`);
+        }
+        targetPathToNavigate = ROLE_CONFIGS[resolvedRole]?.defaultPath || ROUTES.HOME;
       } else {
         const userCredential = await createUserWithEmailAndPassword(auth, parsedIdentifier.normalized, password);
         const newUser = userCredential.user;
@@ -398,9 +442,9 @@ export default function Login({ onRoleLogin }: LoginProps) {
         }, { merge: true });
 
         const resolvedRole = await syncUserRoleFromAuth(newUser.uid, newUser.email);
+        await refreshSchoolData();
         onRoleLogin?.();
-        const targetPath = ROLE_CONFIGS[resolvedRole]?.defaultPath || ROUTES.HOME;
-        navigate(targetPath, { replace: true });
+        targetPathToNavigate = ROLE_CONFIGS[resolvedRole]?.defaultPath || ROUTES.HOME;
       }
     } catch (err: any) {
       const code = extractAuthErrorCode(err);
@@ -504,7 +548,13 @@ export default function Login({ onRoleLogin }: LoginProps) {
         }
       }
     } finally {
-      setLoading(false);
+      releaseTx();
+      if (isMountedRef.current) {
+        setLoading(false);
+        if (targetPathToNavigate) {
+          navigate(targetPathToNavigate, { replace: true });
+        }
+      }
     }
   };
 
@@ -596,6 +646,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
         </div>
       );
     } else if (code === 'auth/popup-blocked') {
+      const inIframe = isInIframeSession();
       setError(
         <div className="text-right p-4 bg-amber-500/10 rounded-2xl border border-amber-500/30 space-y-3">
           <p className="font-black text-amber-600 dark:text-amber-400 text-xs flex items-center gap-2">
@@ -603,14 +654,20 @@ export default function Login({ onRoleLogin }: LoginProps) {
             <span>قام المتصفح بحظر نافذة تسجيل الدخول المنبثقة</span>
           </p>
           <p className="text-[11px] text-on-surface/80 leading-relaxed">
-            يرجى السماح بالنوافذ المنبثقة في متصفحك، أو الضغط على الزر أدناه للمتابعة عبر صفحة الدخول المباشرة:
+            {inIframe
+              ? 'يرجى السماح بالنوافذ المنبثقة (Pop-ups) لهذا الموقع في المتصفح ثم الضغط على إعادة المحاولة أدناه، أو تسجيل الدخول بالبريد الإلكتروني وكلمة المرور.'
+              : 'يرجى السماح بالنوافذ المنبثقة في متصفحك، أو الضغط على الزر أدناه للمتابعة عبر صفحة الدخول المباشرة:'}
           </p>
           <button
             type="button"
-            onClick={() => handleGoogleLogin(true)}
+            onClick={() =>
+              providerType === 'facebook'
+                ? handleFacebookLogin(!inIframe)
+                : handleGoogleLogin(!inIframe)
+            }
             className="w-full bg-amber-500 hover:bg-amber-600 text-white py-2.5 rounded-xl text-xs font-black transition-colors"
           >
-            المتابعة عبر إعادة التوجيه
+            {inIframe ? 'إعادة فتح نافذة تسجيل الدخول' : 'المتابعة عبر إعادة التوجيه'}
           </button>
         </div>
       );
@@ -635,11 +692,14 @@ export default function Login({ onRoleLogin }: LoginProps) {
     setLoading(true);
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
+    const releaseTx = beginAuthTransaction();
+    let targetPathToNavigate: string | null = null;
 
     try {
+      await ensureFraudDefenseInitialized();
       let loggedUser: any = null;
 
-      if (forceRedirect) {
+      if (forceRedirect && !isInIframeSession()) {
         await signInWithRedirect(auth, provider);
         return;
       }
@@ -648,7 +708,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
         const result = await signInWithPopup(auth, provider);
         loggedUser = result.user;
       } catch (popupErr: any) {
-        if (popupErr.code === 'auth/popup-blocked') {
+        if (popupErr.code === 'auth/popup-blocked' && !isInIframeSession()) {
           console.warn('Popup blocked by browser, falling back to redirect...');
           await signInWithRedirect(auth, provider);
           return;
@@ -659,18 +719,26 @@ export default function Login({ onRoleLogin }: LoginProps) {
       if (loggedUser) {
         await handlePostLoginUserSync(loggedUser);
         const resolvedRole = await syncUserRoleFromAuth(loggedUser.uid, loggedUser.email);
+        await refreshSchoolData();
         onRoleLogin?.();
         const roleLabel = ROLE_CONFIGS[resolvedRole]?.label || 'النظام';
-        setSuccessInfo(`تم تسجيل الدخول بنجاح بصفتك (${roleLabel}). جاري التوجيه...`);
-        const targetPath = ROLE_CONFIGS[resolvedRole]?.defaultPath || ROUTES.HOME;
-        setTimeout(() => {
-          navigate(targetPath, { replace: true });
-        }, 350);
+        if (isMountedRef.current) {
+          setSuccessInfo(`تم تسجيل الدخول بنجاح بصفتك (${roleLabel}). جاري التوجيه...`);
+        }
+        targetPathToNavigate = ROLE_CONFIGS[resolvedRole]?.defaultPath || ROUTES.HOME;
       }
     } catch (err: any) {
-      handleAuthError(err, 'google');
+      if (isMountedRef.current) {
+        handleAuthError(err, 'google');
+      }
     } finally {
-      setLoading(false);
+      releaseTx();
+      if (isMountedRef.current) {
+        setLoading(false);
+        if (targetPathToNavigate) {
+          navigate(targetPathToNavigate, { replace: true });
+        }
+      }
     }
   };
 
@@ -679,11 +747,14 @@ export default function Login({ onRoleLogin }: LoginProps) {
     setSuccessInfo(null);
     setLoading(true);
     const provider = new FacebookAuthProvider();
+    const releaseTx = beginAuthTransaction();
+    let targetPathToNavigate: string | null = null;
 
     try {
+      await ensureFraudDefenseInitialized();
       let loggedUser: any = null;
 
-      if (forceRedirect) {
+      if (forceRedirect && !isInIframeSession()) {
         await signInWithRedirect(auth, provider);
         return;
       }
@@ -692,7 +763,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
         const result = await signInWithPopup(auth, provider);
         loggedUser = result.user;
       } catch (popupErr: any) {
-        if (popupErr.code === 'auth/popup-blocked') {
+        if (popupErr.code === 'auth/popup-blocked' && !isInIframeSession()) {
           console.warn('Popup blocked, falling back to redirect...');
           await signInWithRedirect(auth, provider);
           return;
@@ -703,18 +774,26 @@ export default function Login({ onRoleLogin }: LoginProps) {
       if (loggedUser) {
         await handlePostLoginUserSync(loggedUser);
         const resolvedRole = await syncUserRoleFromAuth(loggedUser.uid, loggedUser.email);
+        await refreshSchoolData();
         onRoleLogin?.();
         const roleLabel = ROLE_CONFIGS[resolvedRole]?.label || 'النظام';
-        setSuccessInfo(`تم تسجيل الدخول بنجاح بصفتك (${roleLabel}). جاري التوجيه...`);
-        const targetPath = ROLE_CONFIGS[resolvedRole]?.defaultPath || ROUTES.HOME;
-        setTimeout(() => {
-          navigate(targetPath, { replace: true });
-        }, 350);
+        if (isMountedRef.current) {
+          setSuccessInfo(`تم تسجيل الدخول بنجاح بصفتك (${roleLabel}). جاري التوجيه...`);
+        }
+        targetPathToNavigate = ROLE_CONFIGS[resolvedRole]?.defaultPath || ROUTES.HOME;
       }
     } catch (err: any) {
-      handleAuthError(err, 'facebook');
+      if (isMountedRef.current) {
+        handleAuthError(err, 'facebook');
+      }
     } finally {
-      setLoading(false);
+      releaseTx();
+      if (isMountedRef.current) {
+        setLoading(false);
+        if (targetPathToNavigate) {
+          navigate(targetPathToNavigate, { replace: true });
+        }
+      }
     }
   };
 

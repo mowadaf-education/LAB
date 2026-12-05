@@ -30,6 +30,8 @@ import {
   shouldDelegateExpressToCloudFunctions,
 } from '../utils/aiEndpointUtils';
 import { getFraudDefenseAuthErrorMessage } from '../utils/fraudDefense';
+import { isInIframeSession } from '../utils/authSessionBootstrap';
+import { isInIframeSession } from '../utils/authSessionBootstrap';
 
 export type AiKeySource = 'personal' | 'shared' | 'none';
 export type AiVaultStorageMode = 'server' | 'client_firestore';
@@ -621,7 +623,7 @@ export async function signInWithGoogleForAI(forceRedirect = false): Promise<User
   provider.setCustomParameters({ prompt: 'select_account' });
 
   try {
-    if (forceRedirect) {
+    if (forceRedirect && !isInIframeSession()) {
       await signInWithRedirect(auth, provider);
       return null;
     }
@@ -631,6 +633,9 @@ export async function signInWithGoogleForAI(forceRedirect = false): Promise<User
       return cred.user;
     } catch (popupErr: any) {
       if (popupErr?.code === 'auth/popup-blocked') {
+        if (isInIframeSession()) {
+          throw new Error('قام المتصفح بحظر النافذة المنبثقة. يرجى السماح بالنوافذ المنبثقة ثم إعادة المحاولة.');
+        }
         await signInWithRedirect(auth, provider);
         return null;
       }

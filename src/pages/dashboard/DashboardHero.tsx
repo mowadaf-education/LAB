@@ -1,13 +1,16 @@
 import React from 'react';
 import {
   Database,
-  FileDown,
+  FileJson,
+  FileSpreadsheet,
+  FileText,
   FileUp,
   FlaskConical,
   RefreshCw,
-  Sparkles,
+  Wand2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { ROUTES } from '../../config/routes';
 
 export interface DashboardQuickAction {
   title: string;
@@ -19,9 +22,12 @@ interface DashboardHeroProps {
   currentDateAr: string;
   currentTime: string;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
-  onImportXLS: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onImportData: (e: React.ChangeEvent<HTMLInputElement>) => void;
   isImporting: boolean;
-  onExportTemplate: () => void;
+  onExportExcel: () => void;
+  isExportingExcel: boolean;
+  onExportJson: () => void;
+  isExportingJson: boolean;
   onSmartUpdate: () => void;
   isSmartUpdating: boolean;
   activeLabRank: string;
@@ -37,9 +43,12 @@ export const DashboardHero: React.FC<DashboardHeroProps> = ({
   currentDateAr,
   currentTime,
   fileInputRef,
-  onImportXLS,
+  onImportData,
   isImporting,
-  onExportTemplate,
+  onExportExcel,
+  isExportingExcel,
+  onExportJson,
+  isExportingJson,
   onSmartUpdate,
   isSmartUpdating,
   activeLabRank,
@@ -55,19 +64,21 @@ export const DashboardHero: React.FC<DashboardHeroProps> = ({
     (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_school_name') : null) ||
     'المؤسسة التعليمية';
 
+  const anyTransferBusy = isImporting || isExportingExcel || isExportingJson;
+
   return (
     <>
       <input
         type="file"
         ref={fileInputRef}
-        onChange={onImportXLS}
+        onChange={onImportData}
         className="hidden"
-        accept=".xls,.xlsx"
+        accept=".xls,.xlsx,.json"
       />
 
       {/* ── 1. Top Header & Live Status Bar ──────────────────────────────── */}
       <header className="pt-2 pb-1 border-b border-outline/10">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-6">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-bold text-primary">
               <span>الأرضية الرقمية للمخابر التعليمية</span>
@@ -76,7 +87,7 @@ export const DashboardHero: React.FC<DashboardHeroProps> = ({
               <span aria-hidden="true">·</span>
               <span className="text-on-surface/60 font-mono tabular-nums">{currentTime}</span>
             </div>
-            <h1 className="text-3xl sm:text-4xl font-black text-primary tracking-tight font-sans">
+            <h1 className="text-3xl sm:text-4xl font-black text-primary tracking-tight font-sans text-balance">
               مركز القيادة والتحكم للمخابر
             </h1>
             <p className="text-sm font-medium text-on-surface/70">
@@ -84,31 +95,89 @@ export const DashboardHero: React.FC<DashboardHeroProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div
+            role="toolbar"
+            aria-label="أدوات البيانات والإجراءات السريعة"
+            className="flex flex-wrap items-center justify-start lg:justify-end gap-2 self-start lg:self-center shrink-0"
+          >
             <button
+              type="button"
               onClick={() => fileInputRef.current?.click()}
-              disabled={isImporting}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-surface-container-low text-primary text-xs font-bold border border-outline/10 hover:bg-surface-container hover:border-primary/20 transition-colors disabled:opacity-50 whitespace-nowrap"
+              disabled={anyTransferBusy}
+              title="استيراد ملف Excel (.xlsx/.xls) أو JSON شامل لكافة بيانات المشروع"
+              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl bg-surface-container-low border border-outline/15 text-primary text-xs font-bold hover:bg-surface-container transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {isImporting ? <RefreshCw size={14} className="animate-spin" /> : <FileUp size={14} />}
-              استيراد سجلات Excel
+              {isImporting ? (
+                <RefreshCw size={15} className="animate-spin text-primary shrink-0" />
+              ) : (
+                <FileUp size={15} className="text-primary shrink-0" />
+              )}
+              <span>{isImporting ? 'جاري الاستيراد...' : 'استيراد شامل'}</span>
             </button>
 
             <button
-              onClick={onExportTemplate}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-surface-container-low text-primary text-xs font-bold border border-outline/10 hover:bg-surface-container hover:border-primary/20 transition-colors whitespace-nowrap"
+              type="button"
+              onClick={onExportExcel}
+              disabled={anyTransferBusy}
+              title="تصدير كافة سجلات وأقسام المشروع بدون استثناء في مصنف Excel"
+              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl bg-surface-container-low border border-outline/15 text-primary text-xs font-bold hover:bg-surface-container transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <FileDown size={14} />
-              تصدير الهيكل المرجعي
+              {isExportingExcel ? (
+                <RefreshCw size={15} className="animate-spin text-emerald-700 dark:text-emerald-400 shrink-0" />
+              ) : (
+                <FileSpreadsheet size={15} className="text-emerald-700 dark:text-emerald-400 shrink-0" />
+              )}
+              <span>{isExportingExcel ? 'جاري التصدير...' : 'تصدير Excel شامل'}</span>
             </button>
 
             <button
+              type="button"
+              onClick={onExportJson}
+              disabled={anyTransferBusy}
+              title="تنزيل نسخة احتياطية كاملة بصيغة JSON تشمل كل البيانات والإعدادات والمرفقات"
+              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl bg-surface-container-low border border-outline/15 text-primary text-xs font-bold hover:bg-surface-container transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {isExportingJson ? (
+                <RefreshCw size={15} className="animate-spin text-primary shrink-0" />
+              ) : (
+                <FileJson size={15} className="text-primary shrink-0" />
+              )}
+              <span>{isExportingJson ? 'جاري الحفظ...' : 'نسخة JSON كاملة'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate(ROUTES.BACKUP_CENTER)}
+              title="إدارة النسخ الاحتياطي الانتقائي وفحص سلامة البيانات"
+              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl bg-surface-container-low border border-outline/15 text-primary text-xs font-bold hover:bg-surface-container transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Database size={15} className="text-primary shrink-0" />
+              <span>مركز النسخ</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate(ROUTES.DAILY_REPORT)}
+              title="تحرير أو معاينة التقرير اليومي للمخبر"
+              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl bg-surface-container-low border border-outline/15 text-primary text-xs font-bold hover:bg-surface-container transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileText size={15} className="text-primary shrink-0" />
+              <span>تقرير يومي</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onSmartUpdate}
               disabled={isSmartUpdating}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-50 whitespace-nowrap"
+              title="إثراء وتصنيف بطاقات التجهيزات والمواد الكيميائية بالذكاء الاصطناعي"
+              className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-primary/90 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 shadow-xs disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {isSmartUpdating ? <RefreshCw size={14} className="animate-spin" /> : <Sparkles size={14} />}
-              تحديث المعرفات الذكي
+              {isSmartUpdating ? (
+                <RefreshCw size={15} className="animate-spin shrink-0" />
+              ) : (
+                <Wand2 size={15} className="shrink-0" />
+              )}
+              <span>{isSmartUpdating ? 'جاري التحديث...' : 'تحديث بالذكاء'}</span>
             </button>
           </div>
         </div>

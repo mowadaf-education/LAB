@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { 
   createUserWithEmailAndPassword, 
@@ -10,6 +10,7 @@ import { normalizeTeacherCode } from '../lib/api/teachers';
 import { getFraudDefenseAuthErrorMessage, isFraudDefenseAuthError } from '../utils/fraudDefense';
 import { validatePhoneNumber } from '../utils/authIdentifier';
 import { checkIdentifierAvailability, syncUserLoginAliases } from '../services/authIdentifierService';
+import { beginAuthTransaction } from '../utils/authSessionBootstrap';
 import {
   Building2,
   FileCheck,
@@ -40,6 +41,7 @@ import logo from '/ministry-logo.png';
 import { cn, resolveActiveLabRank } from '../lib/utils';
 import { useSystemConfig } from '../context/SystemConfigContext';
 import { useUserRole, UserRole, UserProfileData, ROLE_CONFIGS } from '../context/UserRoleContext';
+import { useSchool } from '../context/SchoolContext';
 import { ROUTES } from '../config/routes';
 import { Helmet } from 'react-helmet-async';
 import { Teacher } from '../types/teachers';
@@ -61,8 +63,17 @@ import {
 
 export default function Signup() {
   const navigate = useNavigate();
-  const { setRole } = useUserRole();
+  const { setRole, syncUserRoleFromAuth } = useUserRole();
+  const { refreshSchoolData } = useSchool();
   const { config: systemConfig } = useSystemConfig();
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Selected Decree 25-54 Category - starts null, user chooses
   const [selectedCategoryTitle, setSelectedCategoryTitle] = useState<PersonnelCategoryType | null>(null);
@@ -287,6 +298,8 @@ export default function Signup() {
     const normalizedPhone = phoneValidation.e164;
 
     setLoading(true);
+    const releaseTx = beginAuthTransaction();
+    let targetPathToNavigate: string | null = null;
 
     try {
       if (normalizedPhone) {
@@ -514,22 +527,30 @@ export default function Signup() {
         window.dispatchEvent(new Event('school_changed'));
       }
 
-      // 4. Update UserRoleContext and localStorage for Instant Activation
+      // 4. Update UserRoleContext + SchoolContext cleanly while still in transaction
       setRole(selectedRole, teacherObject, userProfile);
+      await syncUserRoleFromAuth(uid, email.trim());
+      await refreshSchoolData();
 
-      setSuccessMessage(`تم ربط وتفعيل حسابك (${finalGradeName}) بقاعدة بيانات مؤسسة ${finalSchoolName} بنجاح! جاري التوجيه...`);
+      if (isMountedRef.current) {
+        setSuccessMessage(`تم ربط وتفعيل حسابك (${finalGradeName}) بقاعدة بيانات مؤسسة ${finalSchoolName} بنجاح! جاري التوجيه...`);
+      }
 
-      // 5. Redirect immediately to the role's default portal
-      setTimeout(() => {
-        const targetPath = ROLE_CONFIGS[selectedRole].defaultPath || ROUTES.HOME;
-        navigate(targetPath, { replace: true });
-      }, 1200);
+      targetPathToNavigate = ROLE_CONFIGS[selectedRole].defaultPath || ROUTES.HOME;
 
     } catch (err: any) {
       console.error('Signup error:', err);
-      setError(err.message || 'حدث خطأ أثناء إنشاء الحساب. يرجى المحاولة مرة أخرى.');
+      if (isMountedRef.current) {
+        setError(err.message || 'حدث خطأ أثناء إنشاء الحساب. يرجى المحاولة مرة أخرى.');
+      }
     } finally {
-      setLoading(false);
+      releaseTx();
+      if (isMountedRef.current) {
+        setLoading(false);
+        if (targetPathToNavigate) {
+          navigate(targetPathToNavigate, { replace: true });
+        }
+      }
     }
   };
 

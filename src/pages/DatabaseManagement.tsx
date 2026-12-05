@@ -27,6 +27,12 @@ import {
 } from 'firebase/firestore';
 import { cn } from '../lib/utils';
 import { useFeedback } from '../context/FeedbackContext';
+import { BACKUP_COLLECTIONS } from '../utils/backupWorkbook';
+import {
+  exportComprehensiveProjectExcel,
+  exportComprehensiveProjectJson,
+  importComprehensiveProjectFile,
+} from '../services/comprehensiveDataTransferService';
 
 interface CollectionStats {
   name: string;
@@ -36,7 +42,7 @@ interface CollectionStats {
 }
 
 export default function DatabaseManagement() {
-  const { schoolId } = useSchool();
+  const { schoolId, schoolName, directorate, academicYear } = useSchool();
   const { notify } = useFeedback();
   const [stats, setStats] = useState<CollectionStats[]>([
     { name: 'chemicals', count: 0, label: 'المواد الكيميائية', icon: Database },
@@ -90,24 +96,34 @@ export default function DatabaseManagement() {
 
   const handleExportJSON = async () => {
     try {
-      const allData: any = {};
-      await Promise.all(stats.map(async (stat) => {
-        const snapshot = await getDocs(getUserCollection(schoolId, stat.name));
-        allData[stat.name] = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      }));
-
-      const blob = new Blob([JSON.stringify(allData, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `lab_database_backup_${new Date().toISOString().split('T')[0]}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      const res = await exportComprehensiveProjectJson({
+        schoolId,
+        schoolName,
+        directorate,
+        academicYear,
+      });
+      notify(`تم تصدير النسخة الشاملة (${res.totalRecords} سجل) بصيغة JSON بنجاح.`, 'success');
     } catch (error) {
       console.error('Error exporting data:', error);
       notify('حدث خطأ أثناء تصدير البيانات.', 'error');
+    }
+  };
+
+  const handleExportExcel = async () => {
+    try {
+      const res = await exportComprehensiveProjectExcel(
+        {
+          schoolId,
+          schoolName,
+          directorate,
+          academicYear,
+        },
+        { includeEmptySheets: true }
+      );
+      notify(`تم تصدير مصنف Excel الشامل (${res.exportedSheetsCount} ورقة · ${res.totalRows} سجل) بنجاح.`, 'success');
+    } catch (error) {
+      console.error('Error exporting Excel data:', error);
+      notify('حدث خطأ أثناء تصدير مصنف Excel.', 'error');
     }
   };
 
@@ -115,43 +131,18 @@ export default function DatabaseManagement() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.type !== 'application/json' && !file.name.endsWith('.json')) {
-      notify('يرجى اختيار ملف JSON صحيح.', 'warning');
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.json') && !lower.endsWith('.xlsx') && !lower.endsWith('.xls')) {
+      notify('يرجى اختيار ملف JSON أو Excel (.xlsx / .xls) صحيح.', 'warning');
       return;
     }
 
     setIsImporting(true);
     try {
-      const text = await file.text();
-      const importedData = JSON.parse(text);
-
-      let batch = writeBatch(db);
-      let operationCount = 0;
-
-      for (const stat of stats) {
-        if (importedData[stat.name] && Array.isArray(importedData[stat.name])) {
-          for (const item of importedData[stat.name]) {
-            const { id, ...data } = item;
-            if (id) {
-              const docRef = doc(getUserCollection(schoolId, stat.name), id);
-              batch.set(docRef, data, { merge: true });
-              operationCount++;
-              
-              if (operationCount >= 450) {
-                await batch.commit();
-                batch = writeBatch(db);
-                operationCount = 0;
-              }
-            }
-          }
-        }
-      }
-
-      if (operationCount > 0) {
-        await batch.commit();
-      }
-
-      notify('تم استيراد البيانات بنجاح!', 'success');
+      const summary = await importComprehensiveProjectFile(file, schoolId, {
+        strategy: 'merge_by_id',
+      });
+      notify(`تم استيراد ${summary.totalWritten} سجل عبر ${summary.sectionsUpdated} قسماً بنجاح!`, 'success');
       fetchStats();
     } catch (error) {
       console.error('Error importing data:', error);
@@ -168,9 +159,9 @@ export default function DatabaseManagement() {
     try {
       let batch = writeBatch(db);
       let operationCount = 0;
-      
-      for (const stat of stats) {
-        const snapshot = await getDocs(getUserCollection(schoolId, stat.name));
+
+      for (const colMeta of BACKUP_COLLECTIONS) {
+        const snapshot = await getDocs(getUserCollection(schoolId, colMeta.id));
         for (const d of snapshot.docs) {
           batch.delete(d.ref);
           operationCount++;
@@ -181,11 +172,11 @@ export default function DatabaseManagement() {
           }
         }
       }
-      
+
       if (operationCount > 0) {
         await batch.commit();
       }
-      
+
       setResetSuccess(true);
       setShowResetConfirm(false);
       fetchStats();
@@ -307,7 +298,7 @@ export default function DatabaseManagement() {
             
             <button 
               onClick={handleExportJSON}
-              className="w-full flex items-center justify-between p-5 bg-surface-container-low hover:bg-primary/5 rounded-2xl border border-outline/5 transition-all group"
+              className="w-full flex items-center justify-between p-5 bg-surface-container-low hover:bg-primary/5 rounded-2xl border border-outline/5 transition-all group cursor-pointer"
             >
               <div className="flex items-center gap-4">
                 <div className="p-3 bg-surface rounded-xl text-primary shadow-sm group-hover:scale-110 transition-transform">
@@ -315,7 +306,22 @@ export default function DatabaseManagement() {
                 </div>
                 <div className="text-right">
                   <p className="font-bold text-secondary">تصدير كامل (JSON)</p>
-                  <p className="text-[10px] text-secondary/40">نسخة احتياطية شاملة</p>
+                  <p className="text-[10px] text-secondary/40">نسخة احتياطية شاملة لكل أقسام المشروع</p>
+                </div>
+              </div>
+            </button>
+
+            <button 
+              onClick={handleExportExcel}
+              className="w-full flex items-center justify-between p-5 bg-surface-container-low hover:bg-primary/5 rounded-2xl border border-outline/5 transition-all group cursor-pointer"
+            >
+              <div className="flex items-center gap-4">
+                <div className="p-3 bg-surface rounded-xl text-primary shadow-sm group-hover:scale-110 transition-transform">
+                  <FileJson size={20} />
+                </div>
+                <div className="text-right">
+                  <p className="font-bold text-secondary">تصدير شامل (Excel)</p>
+                  <p className="text-[10px] text-secondary/40">كافة الجداول والإعدادات في ملف واحد</p>
                 </div>
               </div>
             </button>
@@ -323,7 +329,7 @@ export default function DatabaseManagement() {
             <input
               type="file"
               ref={fileInputRef}
-              accept=".json,application/json"
+              accept=".json,.xlsx,.xls,application/json"
               className="hidden"
               onChange={handleImportJSON}
             />
@@ -331,7 +337,7 @@ export default function DatabaseManagement() {
               onClick={() => fileInputRef.current?.click()}
               disabled={isImporting}
               className={cn(
-                "w-full flex items-center justify-between p-5 bg-surface-container-low hover:bg-primary/5 rounded-2xl border border-outline/5 transition-all group",
+                "w-full flex items-center justify-between p-5 bg-surface-container-low hover:bg-primary/5 rounded-2xl border border-outline/5 transition-all group cursor-pointer",
                 isImporting && "opacity-50 cursor-not-allowed"
               )}
             >
@@ -340,8 +346,8 @@ export default function DatabaseManagement() {
                   {isImporting ? <RefreshCw size={20} className="animate-spin" /> : <Upload size={20} />}
                 </div>
                 <div className="text-right">
-                  <p className="font-bold text-secondary">{isImporting ? 'جاري الاستيراد...' : 'استيراد بيانات'}</p>
-                  <p className="text-[10px] text-secondary/40">دمج سجلات من ملف خارجي</p>
+                  <p className="font-bold text-secondary">{isImporting ? 'جاري الاستيراد...' : 'استيراد شامل (JSON / Excel)'}</p>
+                  <p className="text-[10px] text-secondary/40">دمج كافة السجلات والإعدادات من ملف خارجي</p>
                 </div>
               </div>
             </button>

@@ -1,5 +1,7 @@
 import * as XLSX from 'xlsx';
 import { resolveActiveLabRank } from '../lib/utils';
+import { classifyEquipmentType } from './equipmentCategory';
+import { getEquipmentTypeLabel } from '../types/equipment';
 
 export type BackupCategory = 'inventory' | 'pedagogy' | 'finance' | 'system';
 
@@ -11,6 +13,7 @@ export interface BackupCollectionMeta {
   description: string;
   coreModule?: boolean;
   annualResetTarget?: boolean;
+  scope?: 'school' | 'user_top' | 'singleton' | 'local';
 }
 
 export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
@@ -22,6 +25,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'سجل الوسائل التعليمية والأجهزة والزجاجيات والكميات والمواقع',
     coreModule: true,
     annualResetTarget: false,
+    scope: 'school',
   },
   {
     id: 'glassware_inventory',
@@ -31,6 +35,17 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'بطاقات الزجاجيات المخبرية والمقاسات والحالة والمواقع',
     coreModule: true,
     annualResetTarget: false,
+    scope: 'school',
+  },
+  {
+    id: 'glassware_models',
+    label: 'نماذج الزجاجيات المخصصة',
+    sheetName: 'نماذج_الزجاجيات',
+    category: 'inventory',
+    description: 'دليل نماذج الزجاجيات المضافة يدوياً وبالذكاء الاصطناعي',
+    coreModule: false,
+    annualResetTarget: false,
+    scope: 'school',
   },
   {
     id: 'chemicals',
@@ -40,6 +55,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'بطاقات المواد الكيميائية والتراكيز والصلاحية والأخطار',
     coreModule: true,
     annualResetTarget: false,
+    scope: 'school',
   },
   {
     id: 'teachers',
@@ -49,6 +65,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'قائمة أساتذة المادة والأقسام المسندة والرتب',
     coreModule: true,
     annualResetTarget: false,
+    scope: 'school',
   },
   {
     id: 'maintenance',
@@ -58,6 +75,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'سجلات الأعطاب وعمليات صيانة الأجهزة والمعدات',
     coreModule: false,
     annualResetTarget: true,
+    scope: 'school',
   },
   {
     id: 'daily_reports',
@@ -67,6 +85,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'دفاتر التقارير اليومية وتأشيرات الناظر والمدير',
     coreModule: true,
     annualResetTarget: true,
+    scope: 'school',
   },
   {
     id: 'experiment_logs',
@@ -76,6 +95,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'التجارب المنجزة والمواد والأدوات المستهلكة فيها',
     coreModule: true,
     annualResetTarget: true,
+    scope: 'school',
   },
   {
     id: 'lab_sessions',
@@ -85,6 +105,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'بطاقات متابعة الحصص المخبرية والتجارب المجدولة',
     coreModule: false,
     annualResetTarget: true,
+    scope: 'school',
   },
   {
     id: 'lab_usage_logs',
@@ -94,6 +115,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'دفتر الاستهلاك الوزاري للمواد والأدوات خلال الحصص',
     coreModule: false,
     annualResetTarget: true,
+    scope: 'school',
   },
   {
     id: 'activity_requests',
@@ -103,6 +125,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'طلبات الأساتذة لتحضير الحصص والتجارب التطبيقية',
     coreModule: true,
     annualResetTarget: true,
+    scope: 'school',
   },
   {
     id: 'loan_requests',
@@ -112,6 +135,17 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'متابعة استعارة وإرجاع الأجهزة المخبرية',
     coreModule: false,
     annualResetTarget: true,
+    scope: 'school',
+  },
+  {
+    id: 'safety_equipment',
+    label: 'معدات الأمن والسلامة',
+    sheetName: 'معدات_السلامة',
+    category: 'inventory',
+    description: 'طفايات الحريق، علب الإسعافات، دوش الطوارئ وتجهيزات الحماية',
+    coreModule: true,
+    annualResetTarget: false,
+    scope: 'school',
   },
   {
     id: 'safety_incidents',
@@ -121,6 +155,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'سجل الكسر والإتلاف وحوادث السلامة المخبرية',
     coreModule: true,
     annualResetTarget: true,
+    scope: 'school',
   },
   {
     id: 'incident_logs',
@@ -130,6 +165,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'سجلات الحوادث والأعطاب المسجلة تاريخياً',
     coreModule: false,
     annualResetTarget: true,
+    scope: 'school',
   },
   {
     id: 'reports',
@@ -139,6 +175,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'التقارير الدورية الفصلية والسنوية المحفوظة',
     coreModule: false,
     annualResetTarget: true,
+    scope: 'school',
   },
   {
     id: 'purchase_orders',
@@ -148,6 +185,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'طلبيات الشراء والفواتير المرتبطة بالمخبر',
     coreModule: false,
     annualResetTarget: false,
+    scope: 'school',
   },
   {
     id: 'budget_purchases',
@@ -157,6 +195,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'اعتمادات الميزانية والمقتنيات المصادق عليها',
     coreModule: false,
     annualResetTarget: false,
+    scope: 'school',
   },
   {
     id: 'budget_config',
@@ -166,6 +205,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'توزيع الاعتمادات المالية للمخبر',
     coreModule: false,
     annualResetTarget: false,
+    scope: 'school',
   },
   {
     id: 'suppliers',
@@ -175,6 +215,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'بيانات الموردين والشركات المعتمدة للتوريد',
     coreModule: false,
     annualResetTarget: false,
+    scope: 'school',
   },
   {
     id: 'equipment_scrapping',
@@ -184,6 +225,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'قوائم العتاد المقترح للإسقاط من الجرد',
     coreModule: false,
     annualResetTarget: false,
+    scope: 'school',
   },
   {
     id: 'student_classes',
@@ -193,6 +235,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'الأقسام التربوية المسندة وتعداد التلاميذ',
     coreModule: false,
     annualResetTarget: true,
+    scope: 'school',
   },
   {
     id: 'student_groups',
@@ -202,6 +245,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'الأفواج المخبرية المسجلة',
     coreModule: false,
     annualResetTarget: true,
+    scope: 'school',
   },
   {
     id: 'lab_schedule',
@@ -211,6 +255,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'برمجة القاعات والتجارب الأسبوعية',
     coreModule: false,
     annualResetTarget: true,
+    scope: 'school',
   },
   {
     id: 'timetable',
@@ -220,6 +265,7 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'توزيع الحصص الأسبوعية للمخبر',
     coreModule: false,
     annualResetTarget: true,
+    scope: 'school',
   },
   {
     id: 'legislation',
@@ -229,15 +275,17 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'المناشير والقرارات الوزارية الخاصة بالمؤسسة',
     coreModule: false,
     annualResetTarget: false,
+    scope: 'school',
   },
   {
     id: 'user_documents',
     label: 'مكتبة الوثائق والملفات',
     sheetName: 'مكتبة_الوثائق',
     category: 'system',
-    description: 'الوثائق المرفوعة والملفات الإدارية',
+    description: 'الوثائق المرفوعة والملفات الإدارية للمخبر',
     coreModule: false,
     annualResetTarget: false,
+    scope: 'school',
   },
   {
     id: 'logs',
@@ -247,10 +295,73 @@ export const BACKUP_COLLECTIONS: BackupCollectionMeta[] = [
     description: 'سجلات العمليات والتعديلات في قاعدة المؤسسة',
     coreModule: false,
     annualResetTarget: true,
+    scope: 'school',
   },
 ];
 
+/**
+ * Additional top-level Firestore & local settings sections so comprehensive export/import
+ * covers every single data layer of the application without exception.
+ */
+export const EXTRA_PROJECT_SECTIONS: BackupCollectionMeta[] = [
+  {
+    id: 'user_admin_documents',
+    label: 'الوثائق والمراسلات الإدارية',
+    sheetName: 'الوثائق_الإدارية',
+    category: 'system',
+    description: 'المراسلات والتقارير الإدارية المحفوظة في محرر الوثائق',
+    scope: 'user_top',
+  },
+  {
+    id: 'support_tickets',
+    label: 'تذاكر الدعم الفني',
+    sheetName: 'تذاكر_الدعم',
+    category: 'system',
+    description: 'طلبات الدعم والمساعدة التقنية المسجلة للحساب',
+    scope: 'user_top',
+  },
+  {
+    id: 'purchase_requests',
+    label: 'طلبات الشراء الإدارية',
+    sheetName: 'طلبات_الشراء',
+    category: 'finance',
+    description: 'طلبات تزويد المخبر المرسلة عبر منصة الدعم',
+    scope: 'user_top',
+  },
+  {
+    id: 'stored_blobs',
+    label: 'فهرس المرفقات السحابية',
+    sheetName: 'المرفقات_السحابية',
+    category: 'system',
+    description: 'بيانات الملفات المرفوعة بصيغة PDF ومرفقاتها السحابية',
+    scope: 'user_top',
+  },
+  {
+    id: 'settings_records',
+    label: 'إعدادات المؤسسة والحساب',
+    sheetName: 'إعدادات_النظام',
+    category: 'system',
+    description: 'ملفات الإعدادات السحابية والخريطة التربوية وأوقات الحصص',
+    scope: 'singleton',
+  },
+  {
+    id: 'local_preferences',
+    label: 'تفضيلات الطباعة والتخزين المحلي',
+    sheetName: 'تفضيلات_التخزين_المحلي',
+    category: 'system',
+    description: 'تفضيلات الطباعة والإعدادات المحلية المحفوظة في المتصفح',
+    scope: 'local',
+  },
+];
+
+export const ALL_PROJECT_SECTIONS: BackupCollectionMeta[] = [
+  ...BACKUP_COLLECTIONS,
+  ...EXTRA_PROJECT_SECTIONS,
+];
+
 export const SUMMARY_SHEET_NAME = 'ملخص_النسخة';
+const EXCEL_CELL_CHUNK_LIMIT = 31500;
+const CHUNK_COL_REGEX = /^__chunk__(.+)__(\d+)$/;
 
 export function sanitizeSheetName(raw: string): string {
   const cleaned = raw.replace(/[\\/?*[\]:]/g, '_').trim();
@@ -308,19 +419,46 @@ export function normalizeFirestoreValue(value: any): any {
   return value;
 }
 
-function toExcelCellValue(value: any): string | number | boolean {
+function serializeToCellSegments(value: any): (string | number | boolean)[] {
   const norm = normalizeFirestoreValue(value);
-  if (norm === null || norm === undefined) return '';
-  if (typeof norm === 'number' || typeof norm === 'boolean') return norm;
+  if (norm === null || norm === undefined) return [''];
+  if (typeof norm === 'number' || typeof norm === 'boolean') return [norm];
+
+  let strValue: string;
   if (typeof norm === 'string') {
-    return norm.length > 32000 ? norm.slice(0, 32000) : norm;
+    strValue = norm;
+  } else {
+    try {
+      strValue = JSON.stringify(norm);
+    } catch {
+      strValue = String(norm);
+    }
   }
-  try {
-    const serialized = JSON.stringify(norm);
-    return serialized.length > 32000 ? serialized.slice(0, 32000) : serialized;
-  } catch {
-    return String(norm);
+
+  if (strValue.length <= EXCEL_CELL_CHUNK_LIMIT) {
+    return [strValue];
   }
+
+  const segments: string[] = [];
+  for (let i = 0; i < strValue.length; i += EXCEL_CELL_CHUNK_LIMIT) {
+    segments.push(strValue.slice(i, i + EXCEL_CELL_CHUNK_LIMIT));
+  }
+  return segments;
+}
+
+function flattenRowForExcel(item: Record<string, any>): Record<string, any> {
+  const { id, ...rest } = item;
+  const flat: Record<string, any> = {
+    _doc_id: id || '',
+  };
+  for (const [key, val] of Object.entries(rest)) {
+    const segments = serializeToCellSegments(val);
+    flat[key] = segments[0] ?? '';
+    for (let idx = 1; idx < segments.length; idx++) {
+      flat[`__chunk__${key}__${idx}`] = segments[idx];
+    }
+  }
+  return flat;
 }
 
 const PRIORITY_COLUMNS = [
@@ -392,10 +530,15 @@ export interface BackupSchoolMetadata {
   exportedBy?: string;
 }
 
+export interface BuildWorkbookOptions {
+  includeEmptySheets?: boolean;
+}
+
 export function buildExcelWorkbook(
   dataByCollection: Record<string, Record<string, any>[]>,
   meta: BackupSchoolMetadata,
-  collectionsMeta: BackupCollectionMeta[] = BACKUP_COLLECTIONS
+  collectionsMeta: BackupCollectionMeta[] = ALL_PROJECT_SECTIONS,
+  options: BuildWorkbookOptions = {}
 ): { workbook: XLSX.WorkBook; exportedSheetsCount: number; totalRows: number } {
   const wb = XLSX.utils.book_new();
   const exportedAt = new Date().toISOString();
@@ -403,11 +546,25 @@ export function buildExcelWorkbook(
   let totalRows = 0;
   let exportedSheetsCount = 0;
   const usedSheetNames = new Set<string>([SUMMARY_SHEET_NAME]);
-
   const summaryRows: Record<string, any>[] = [];
 
-  for (const colMeta of collectionsMeta) {
-    const items = dataByCollection[colMeta.id];
+  // Preserve deterministic order from collectionsMeta, plus any dynamic collections present in dataByCollection
+  const knownIds = new Set(collectionsMeta.map((c) => c.id));
+  const dynamicMetas: BackupCollectionMeta[] = Object.keys(dataByCollection)
+    .filter((id) => !knownIds.has(id) && Array.isArray(dataByCollection[id]))
+    .map((id) => ({
+      id,
+      label: id,
+      sheetName: sanitizeSheetName(id),
+      category: 'system',
+      description: `قسم بيانات إضافي (${id})`,
+      scope: 'school',
+    }));
+
+  const effectiveMetas = [...collectionsMeta, ...dynamicMetas];
+
+  for (const colMeta of effectiveMetas) {
+    const items = dataByCollection[colMeta.id] ?? (options.includeEmptySheets ? [] : undefined);
     if (!items) continue;
 
     totalRows += items.length;
@@ -417,10 +574,12 @@ export function buildExcelWorkbook(
       sheetName = sanitizeSheetName(`${colMeta.sheetName.slice(0, 27)}_${suffix++}`);
     }
 
+    const shouldCreateSheet = items.length > 0 || Boolean(options.includeEmptySheets);
+
     summaryRows.push({
       'القسم': colMeta.label,
       'المعرف التقني': colMeta.id,
-      'اسم ورقة العمل': items.length > 0 ? sheetName : 'لا توجد سجلات',
+      'اسم ورقة العمل': shouldCreateSheet ? sheetName : 'لا توجد سجلات',
       'عدد السجلات': items.length,
       'الفئة':
         colMeta.category === 'inventory'
@@ -430,24 +589,16 @@ export function buildExcelWorkbook(
           : colMeta.category === 'finance'
           ? 'المالية والإدارة'
           : 'النظام والوثائق',
-      'الحالة': items.length > 0 ? 'مُصدّر' : 'فارغ',
+      'الحالة': items.length > 0 ? 'مُصدّر' : shouldCreateSheet ? 'فارغ (قالب)' : 'فارغ',
     });
 
-    if (items.length === 0) continue;
+    if (!shouldCreateSheet) continue;
 
     usedSheetNames.add(sheetName);
     exportedSheetsCount++;
 
-    const flatRows = items.map((item) => {
-      const { id, ...rest } = item;
-      const flat: Record<string, any> = {
-        _doc_id: id || '',
-      };
-      for (const [key, val] of Object.entries(rest)) {
-        flat[key] = toExcelCellValue(val);
-      }
-      return flat;
-    });
+    const flatRows =
+      items.length > 0 ? items.map(flattenRowForExcel) : [{ _doc_id: '' }];
 
     const headers = computeOrderedKeys(flatRows);
     const ws = XLSX.utils.json_to_sheet(flatRows, { header: headers });
@@ -456,7 +607,7 @@ export function buildExcelWorkbook(
   }
 
   const metaHeaderRows: any[][] = [
-    ['الجمهورية الجزائرية الديمقراطية الشعبية — نظام مخبري للنسخ الاحتياطي'],
+    ['الجمهورية الجزائرية الديمقراطية الشعبية — نظام مخبري للنسخ الاحتياطي الشامل'],
     ['المؤسسة التعليمية', meta.schoolName || 'غير محددة', 'معرف المؤسسة', meta.schoolId],
     ['مديرية التربية', meta.directorate || 'غير محددة', 'السنة الدراسية', meta.academicYear || '2026/2027'],
     ['تاريخ التصدير', exportedAt, 'بواسطة', meta.exportedBy || resolveActiveLabRank()],
@@ -472,7 +623,7 @@ export function buildExcelWorkbook(
     { wch: 26 },
     { wch: 16 },
     { wch: 22 },
-    { wch: 14 },
+    { wch: 16 },
   ];
   summarySheet['!views'] = [{ rightToLeft: true }];
 
@@ -488,14 +639,7 @@ export function exportSingleCollectionExcel(
   schoolName: string
 ) {
   const wb = XLSX.utils.book_new();
-  const flatRows = items.map((item) => {
-    const { id, ...rest } = item;
-    const flat: Record<string, any> = { _doc_id: id || '' };
-    for (const [key, val] of Object.entries(rest)) {
-      flat[key] = toExcelCellValue(val);
-    }
-    return flat;
-  });
+  const flatRows = items.map(flattenRowForExcel);
 
   const headers = computeOrderedKeys(flatRows);
   const ws = XLSX.utils.json_to_sheet(flatRows, { header: headers });
@@ -525,60 +669,168 @@ function tryRestoreJsonCell(value: any): any {
   return value;
 }
 
+function formatLegacyDateValue(val: any): string {
+  if (!val) return '';
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return val.toISOString().split('T')[0];
+  }
+  const str = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+  const parsed = new Date(str);
+  if (!isNaN(parsed.getTime())) return parsed.toISOString().split('T')[0];
+  return str;
+}
+
+/**
+ * Supports legacy 3-sheet Dashboard Excel templates (`Chemicals`, `Equipment`, `Teachers` with Arabic labels)
+ * so both historical templates and new comprehensive multi-sheet exports import seamlessly.
+ */
+function detectAndConvertLegacyRow(
+  sheetName: string,
+  row: Record<string, any>
+): { collectionId: string; doc: Record<string, any> } | null {
+  const lowerSheet = sheetName.toLowerCase();
+
+  const looksLikeLegacyTeacher =
+    ('الاسم' in row && 'المادة' in row) ||
+    ('الرتبة' in row && 'الرمز الوظيفي' in row) ||
+    (lowerSheet.includes('teach') && ('الاسم' in row || 'المادة' in row));
+
+  if (looksLikeLegacyTeacher) {
+    const rawLevels = row['الأطوار'];
+    const levels = Array.isArray(rawLevels)
+      ? rawLevels
+      : rawLevels
+      ? String(rawLevels)
+          .split(';')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+    return {
+      collectionId: 'teachers',
+      doc: stripUndefined({
+        name: String(row['الاسم'] || 'أستاذ غير مسمى').trim(),
+        subject: String(row['المادة'] || 'مادة غير محددة').trim(),
+        rank: row['الرتبة'] ? String(row['الرتبة']) : '',
+        functionalCode: row['الرمز الوظيفي'] ? String(row['الرمز الوظيفي']) : '',
+        birthDate: formatLegacyDateValue(row['تاريخ الازدياد']),
+        grade: row['الدرجة'] ? String(row['الدرجة']) : '',
+        effectiveDate: formatLegacyDateValue(row['تاريخ السريان']),
+        email: row['البريد'] ? String(row['البريد']) : '',
+        levels,
+      }),
+    };
+  }
+
+  const looksLikeLegacyEquipment =
+    'تعيين الجهاز' in row ||
+    'رقم الجرد' in row ||
+    'الكمية الإجمالية' in row ||
+    (lowerSheet.includes('equip') && 'الرقم التسلسلي' in row);
+
+  if (looksLikeLegacyEquipment) {
+    const nameStr = String(row['تعيين الجهاز'] || row['name'] || 'جهاز غير مسمى').trim();
+    const typeRaw = String(row['النوع'] || '').toLowerCase();
+    const statusRaw = String(row['الحالة'] || '').toLowerCase();
+    const quantity = Number(row['الكمية الإجمالية'] ?? row['quantity'] ?? 0);
+    const safeQty = Number.isNaN(quantity) ? 0 : quantity;
+    return {
+      collectionId: 'equipment',
+      doc: stripUndefined({
+        name: nameStr,
+        type: classifyEquipmentType({
+          name: nameStr,
+          rawType: typeRaw,
+        }),
+        serialNumber: String(row['رقم الجرد'] || row['الرقم التسلسلي'] || ''),
+        status: statusRaw.includes('سليم')
+          ? 'functional'
+          : statusRaw.includes('صيانة')
+          ? 'maintenance'
+          : 'broken',
+        totalQuantity: safeQty,
+        availableQuantity: safeQty,
+        brokenQuantity: 0,
+        supplier: String(row['الممون'] || ''),
+        location: String(row['الموقع'] || ''),
+        notes: String(row['ملاحظات'] || ''),
+        foundationalInventory: String(row['الجرد التأسيسي'] || ''),
+        decennialReview: String(row['المراجعة العشرية'] || ''),
+      }),
+    };
+  }
+
+  const looksLikeLegacyChemical =
+    ('الاسم' in row && ('الصيغة' in row || 'CAS' in row || 'الكمية' in row || 'الوحدة' in row)) ||
+    (lowerSheet.includes('chem') && 'الاسم' in row);
+
+  if (looksLikeLegacyChemical) {
+    const quantity = Number(row['الكمية'] ?? 0);
+    return {
+      collectionId: 'chemicals',
+      doc: stripUndefined({
+        nameAr: String(row['الاسم'] || 'مادة غير مسمى').trim(),
+        nameEn: String(row['Name'] || row['الاسم'] || 'Unnamed Chemical').trim(),
+        formula: String(row['الصيغة'] || ''),
+        casNumber: String(row['CAS'] || ''),
+        storageTemp: String(row['درجة التخزين'] || ''),
+        expiryDate: formatLegacyDateValue(row['تاريخ الانتهاء']),
+        quantity: Number.isNaN(quantity) ? 0 : quantity,
+        unit: String(row['الوحدة'] || 'ml'),
+        state: String(row['الحالة'] || 'solid'),
+        hazardClass: String(row['الخطورة'] || '').toLowerCase() === 'danger' ? 'danger' : 'safe',
+        shelf: String(row['الموقع'] || ''),
+        ghs: [],
+        notes: String(row['ملاحظات'] || ''),
+      }),
+    };
+  }
+
+  return null;
+}
+
 export interface ParsedBackupPayload {
   format: 'json' | 'excel';
   fileName: string;
   fileSizeBytes: number;
   collections: Record<string, Record<string, any>[]>;
+  extraSections: Record<string, Record<string, any>[]>;
+  blobChunks?: Record<string, Record<string, any>[]>;
+  localFiles?: Array<{
+    id: string;
+    name: string;
+    type: string;
+    size: number;
+    updatedAt?: number;
+    dataUrl: string;
+  }>;
   unknownSheets: string[];
   totalRecords: number;
   exportedAt?: string;
   schoolName?: string;
 }
 
-export async function parseBackupFile(file: File): Promise<ParsedBackupPayload> {
-  const lowerName = file.name.toLowerCase();
-  const isExcel = lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls');
+const EXTRA_SECTION_ID_SET = new Set(EXTRA_PROJECT_SECTIONS.map((s) => s.id));
+const SCHOOL_SECTION_ID_SET = new Set(BACKUP_COLLECTIONS.map((s) => s.id));
 
-  if (!isExcel) {
-    const text = await file.text();
-    const raw = JSON.parse(text);
-    const collections: Record<string, Record<string, any>[]> = {};
-    const unknownSheets: string[] = [];
-    let totalRecords = 0;
-
-    const sourceObj = raw?.collections && typeof raw.collections === 'object'
-      ? raw.collections
-      : raw?.data && typeof raw.data === 'object'
-      ? raw.data
-      : raw;
-
-    const validIds = new Set(BACKUP_COLLECTIONS.map((c) => c.id));
-
-    for (const [key, value] of Object.entries(sourceObj || {})) {
-      if (key.startsWith('_')) continue;
-      if (validIds.has(key) && Array.isArray(value)) {
-        collections[key] = value.map((item) => stripUndefined(item));
-        totalRecords += value.length;
-      } else if (Array.isArray(value)) {
-        unknownSheets.push(key);
-      }
-    }
-
-    return {
-      format: 'json',
-      fileName: file.name,
-      fileSizeBytes: file.size,
-      collections,
-      unknownSheets,
-      totalRecords,
-      exportedAt: raw?._meta?.exportedAt,
-      schoolName: raw?._meta?.schoolName,
-    };
+function classifyParsedSection(
+  sectionId: string,
+  rows: Record<string, any>[],
+  collections: Record<string, Record<string, any>[]>,
+  extraSections: Record<string, Record<string, any>[]>
+) {
+  if (EXTRA_SECTION_ID_SET.has(sectionId)) {
+    extraSections[sectionId] = rows;
+  } else {
+    collections[sectionId] = rows;
   }
+}
 
-  const buffer = await file.arrayBuffer();
-  const wb = XLSX.read(buffer, { type: 'array' });
+export function parseBackupArrayBuffer(
+  buffer: ArrayBuffer,
+  fileMeta: { fileName: string; fileSizeBytes: number }
+): ParsedBackupPayload {
+  const wb = XLSX.read(buffer, { type: 'array', cellDates: true });
 
   const sheetToCollectionMap = new Map<string, string>();
   let exportedAt: string | undefined;
@@ -604,68 +856,227 @@ export async function parseBackupFile(file: File): Promise<ParsedBackupPayload> 
   }
 
   const metaLookup = new Map<string, string>();
-  for (const c of BACKUP_COLLECTIONS) {
+  for (const c of ALL_PROJECT_SECTIONS) {
     metaLookup.set(c.id.toLowerCase(), c.id);
     metaLookup.set(c.sheetName, c.id);
     metaLookup.set(sanitizeSheetName(c.sheetName), c.id);
     metaLookup.set(c.label, c.id);
   }
+  // Legacy sheet name aliases
+  metaLookup.set('chemicals', 'chemicals');
+  metaLookup.set('equipment', 'equipment');
+  metaLookup.set('teachers', 'teachers');
 
   const collections: Record<string, Record<string, any>[]> = {};
+  const extraSections: Record<string, Record<string, any>[]> = {};
   const unknownSheets: string[] = [];
   let totalRecords = 0;
 
   for (const sheetName of wb.SheetNames) {
     if (sheetName === SUMMARY_SHEET_NAME) continue;
 
-    const targetCollectionId =
+    const ws = wb.Sheets[sheetName];
+    const rawRows = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { defval: '' });
+    if (rawRows.length === 0) continue;
+
+    const mappedTargetId =
       sheetToCollectionMap.get(sheetName.trim()) ||
       metaLookup.get(sheetName.trim()) ||
       metaLookup.get(sheetName.trim().toLowerCase());
 
-    if (!targetCollectionId) {
-      unknownSheets.push(sheetName);
-      continue;
-    }
-
-    const ws = wb.Sheets[sheetName];
-    const rawRows = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { defval: '' });
-    const cleanedRows: Record<string, any>[] = [];
+    const groupedRows: Record<string, Record<string, any>[]> = {};
 
     for (const row of rawRows) {
-      const docObj: Record<string, any> = {};
-      const docId = row['_doc_id'] || row['id'] || '';
+      // Reassemble any __chunk__<key>__<n> overflow segments first
+      const chunkMap = new Map<string, { idx: number; val: string }[]>();
+      const baseRow: Record<string, any> = {};
 
       for (const [colKey, cellVal] of Object.entries(row)) {
+        const chunkMatch = CHUNK_COL_REGEX.exec(colKey);
+        if (chunkMatch) {
+          const origKey = chunkMatch[1];
+          const chunkIdx = Number(chunkMatch[2]);
+          if (cellVal !== '' && cellVal !== undefined && cellVal !== null) {
+            const list = chunkMap.get(origKey) || [];
+            list.push({ idx: chunkIdx, val: String(cellVal) });
+            chunkMap.set(origKey, list);
+          }
+          continue;
+        }
+        baseRow[colKey] = cellVal;
+      }
+
+      for (const [origKey, chunks] of chunkMap.entries()) {
+        chunks.sort((a, b) => a.idx - b.idx);
+        const head = baseRow[origKey] !== undefined && baseRow[origKey] !== null ? String(baseRow[origKey]) : '';
+        baseRow[origKey] = head + chunks.map((c) => c.val).join('');
+      }
+
+      // Check for legacy Arabic column format first when applicable
+      const legacy = detectAndConvertLegacyRow(sheetName, baseRow);
+      if (legacy) {
+        const targetCol = legacy.collectionId;
+        const docId = baseRow['_doc_id'] || baseRow['id'] || '';
+        const payload = docId ? { ...legacy.doc, id: String(docId).trim() } : legacy.doc;
+        groupedRows[targetCol] = groupedRows[targetCol] || [];
+        groupedRows[targetCol].push(payload);
+        continue;
+      }
+
+      if (!mappedTargetId) continue;
+
+      const docObj: Record<string, any> = {};
+      const docId = baseRow['_doc_id'] || baseRow['id'] || '';
+
+      for (const [colKey, cellVal] of Object.entries(baseRow)) {
         if (colKey === '_doc_id') continue;
         if (cellVal === '') continue;
-        docObj[colKey] = tryRestoreJsonCell(cellVal);
+        if (cellVal instanceof Date && !isNaN(cellVal.getTime())) {
+          docObj[colKey] = cellVal.toISOString();
+        } else {
+          docObj[colKey] = tryRestoreJsonCell(cellVal);
+        }
       }
 
       if (docId) {
         docObj.id = String(docId).trim();
       }
       if (Object.keys(docObj).length > 0) {
-        cleanedRows.push(stripUndefined(docObj));
+        groupedRows[mappedTargetId] = groupedRows[mappedTargetId] || [];
+        groupedRows[mappedTargetId].push(stripUndefined(docObj));
       }
     }
 
-    if (cleanedRows.length > 0) {
-      collections[targetCollectionId] = cleanedRows;
-      totalRecords += cleanedRows.length;
+    const groupedEntries = Object.entries(groupedRows);
+    if (groupedEntries.length === 0 && !mappedTargetId) {
+      unknownSheets.push(sheetName);
+      continue;
+    }
+
+    for (const [secId, rows] of groupedEntries) {
+      if (rows.length === 0) continue;
+      classifyParsedSection(secId, rows, collections, extraSections);
+      totalRecords += rows.length;
     }
   }
 
   return {
     format: 'excel',
-    fileName: file.name,
-    fileSizeBytes: file.size,
+    fileName: fileMeta.fileName,
+    fileSizeBytes: fileMeta.fileSizeBytes,
     collections,
+    extraSections,
     unknownSheets,
     totalRecords,
     exportedAt,
     schoolName,
   };
+}
+
+export function parseBackupJsonText(
+  text: string,
+  fileMeta: { fileName: string; fileSizeBytes: number }
+): ParsedBackupPayload {
+  const raw = JSON.parse(text);
+  const collections: Record<string, Record<string, any>[]> = {};
+  const extraSections: Record<string, Record<string, any>[]> = {};
+  const unknownSheets: string[] = [];
+  let totalRecords = 0;
+
+  const sourceCollections =
+    raw?.collections && typeof raw.collections === 'object'
+      ? raw.collections
+      : raw?.data && typeof raw.data === 'object'
+      ? raw.data
+      : raw;
+
+  for (const [key, value] of Object.entries(sourceCollections || {})) {
+    if (key.startsWith('_')) continue;
+    if (!Array.isArray(value)) continue;
+    const cleanRows = value.map((item) => stripUndefined(item));
+    if (EXTRA_SECTION_ID_SET.has(key)) {
+      extraSections[key] = cleanRows;
+    } else if (SCHOOL_SECTION_ID_SET.has(key) || /^[a-z0-9_]+$/i.test(key)) {
+      collections[key] = cleanRows;
+    } else {
+      unknownSheets.push(key);
+      continue;
+    }
+    totalRecords += cleanRows.length;
+  }
+
+  // Also check explicit top-level extraSections / settings / localPreferences in v3+ comprehensive JSON
+  if (raw?.extraSections && typeof raw.extraSections === 'object') {
+    for (const [key, value] of Object.entries(raw.extraSections)) {
+      if (!Array.isArray(value)) continue;
+      const cleanRows = value.map((item) => stripUndefined(item));
+      extraSections[key] = cleanRows;
+      totalRecords += cleanRows.length;
+    }
+  }
+
+  if (raw?.settings && typeof raw.settings === 'object' && !extraSections.settings_records) {
+    const settingsRows: Record<string, any>[] = [];
+    for (const [targetKey, docData] of Object.entries(raw.settings)) {
+      if (docData && typeof docData === 'object') {
+        settingsRows.push(stripUndefined({ id: targetKey, ...(docData as Record<string, any>) }));
+      }
+    }
+    if (settingsRows.length > 0) {
+      extraSections.settings_records = settingsRows;
+      totalRecords += settingsRows.length;
+    }
+  }
+
+  if (raw?.localPreferences && typeof raw.localPreferences === 'object' && !extraSections.local_preferences) {
+    const prefRows = Object.entries(raw.localPreferences)
+      .filter(([, val]) => val !== undefined && val !== null)
+      .map(([key, value]) => ({ id: key, key, value }));
+    if (prefRows.length > 0) {
+      extraSections.local_preferences = prefRows;
+      totalRecords += prefRows.length;
+    }
+  }
+
+  const blobChunks =
+    raw?.blobChunks && typeof raw.blobChunks === 'object'
+      ? (raw.blobChunks as Record<string, Record<string, any>[]>)
+      : undefined;
+
+  const localFiles = Array.isArray(raw?._localFiles) ? raw._localFiles : undefined;
+
+  return {
+    format: 'json',
+    fileName: fileMeta.fileName,
+    fileSizeBytes: fileMeta.fileSizeBytes,
+    collections,
+    extraSections,
+    blobChunks,
+    localFiles,
+    unknownSheets,
+    totalRecords,
+    exportedAt: raw?._meta?.exportedAt,
+    schoolName: raw?._meta?.schoolName,
+  };
+}
+
+export async function parseBackupFile(file: File): Promise<ParsedBackupPayload> {
+  const lowerName = file.name.toLowerCase();
+  const isExcel = lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls');
+
+  if (!isExcel) {
+    const text = await file.text();
+    return parseBackupJsonText(text, {
+      fileName: file.name,
+      fileSizeBytes: file.size,
+    });
+  }
+
+  const buffer = await file.arrayBuffer();
+  return parseBackupArrayBuffer(buffer, {
+    fileName: file.name,
+    fileSizeBytes: file.size,
+  });
 }
 
 export interface DataHealthReport {
@@ -762,3 +1173,6 @@ export function runDataHealthScan(
     totalFindings,
   };
 }
+
+// Re-export legacy helper reference cleanly
+export { getEquipmentTypeLabel };

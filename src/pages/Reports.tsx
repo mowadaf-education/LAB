@@ -73,11 +73,12 @@ export default function Reports() {
   const [isGenerating, setIsGenerating] = useState(false);
 
   useEffect(() => {
-    if (!auth.currentUser || !schoolId) {
+    if (!auth.currentUser || !schoolId || schoolId === 'school_001') {
       setLoading(false);
       return;
     }
 
+    let cancelled = false;
     const fetchData = async () => {
       try {
         const [chemSnap, equipSnap, teacherSnap, incidentSnap, expSnap, dailySnap] =
@@ -90,6 +91,7 @@ export default function Reports() {
             getDocs(getUserCollection(schoolId, 'daily_reports')),
           ]);
 
+        if (cancelled) return;
         const equipItems = equipSnap.docs.map((d) => d.data() as { status?: string });
         const brokenEquip = equipItems.filter((item) =>
           ['broken', 'maintenance'].includes(item.status || '')
@@ -118,10 +120,14 @@ export default function Reports() {
           sessionsCount: dailySummary.totalSessions,
         });
       } catch (error) {
-        handleFirestoreError(error, OperationType.LIST, 'reports');
-        notify('تعذر تحميل إحصائيات التقارير.', 'error');
+        if (!cancelled) {
+          console.warn('Reports: failed to load summary stats', error);
+          notify('تعذر تحميل إحصائيات التقارير.', 'error');
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
@@ -141,10 +147,15 @@ export default function Reports() {
         })) as PeriodicReportRecord[];
         setArchivedPeriodic(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'reports')
+      (err) => {
+        console.warn('Reports: archive listener error', err);
+      }
     );
 
-    return () => unsubArchive();
+    return () => {
+      cancelled = true;
+      unsubArchive();
+    };
   }, [schoolId, notify]);
 
   const subjectBreakdown = useMemo(

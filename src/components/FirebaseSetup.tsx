@@ -1,74 +1,90 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
 import { db, auth } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
+import { useUserRole } from '../context/UserRoleContext';
 
 export default function FirebaseSetup({ onComplete }: { onComplete?: () => void }) {
-  const { schoolId } = useSchool();
+  const { schoolId, loadedUid } = useSchool();
+  const { currentRole, syncedUid } = useUserRole();
+  const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setAuthUid(u?.uid || null);
+    });
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
-    
+
+    const completeSetup = () => {
+      if (isMounted && onCompleteRef.current) {
+        onCompleteRef.current();
+      }
+    };
+
     const setupData = async () => {
-      if (!auth.currentUser || !schoolId) {
-        if (onComplete) onComplete();
+      const currentUser = auth.currentUser;
+      if (!currentUser || !authUid) {
+        completeSetup();
         return;
       }
-      
-      console.log('FirebaseSetup: Starting setup for user', auth.currentUser.uid, 'at schoolId', schoolId);
-      
+
+      // Wait until SchoolContext and UserRoleContext have resolved for this UID
+      if (loadedUid !== authUid || syncedUid !== authUid) {
+        return;
+      }
+
+      if (!schoolId || schoolId === 'school_001') {
+        completeSetup();
+        return;
+      }
+
       try {
-        // 1. Bootstrap: Ensure user is a school member as 'director'
-        try {
-          const memberRef = doc(db, 'schools', schoolId, 'members', auth.currentUser.uid);
-          const memberSnap = await getDoc(memberRef);
-          
-          if (!memberSnap.exists()) {
-            console.log('FirebaseSetup: Bootstrapping member');
-            await setDoc(memberRef, {
-              uid: auth.currentUser.uid,
-              email: auth.currentUser.email,
-              role: 'director',
-              displayName: auth.currentUser.phoneNumber || auth.currentUser.email?.split('@')[0] || 'Admin',
-              joinedAt: new Date().toISOString()
-            }, { merge: true });
-          }
-        } catch (error: any) {
-          console.error('FirebaseSetup: Bootstrap member error:', error);
-          // If it's a domain error, don't just log it, potentially show it if we can
-          if (error.message && error.message.includes('auth/unauthorized-domain')) {
-            console.error('CRITICAL: Domain not authorized in Firebase Console');
-          }
+        const memberRef = doc(db, 'schools', schoolId, 'members', currentUser.uid);
+        const memberSnap = await getDoc(memberRef);
+
+        if (!memberSnap.exists()) {
+          await setDoc(
+            memberRef,
+            {
+              uid: currentUser.uid,
+              email: currentUser.email,
+              role: currentRole || 'lab_manager',
+              displayName:
+                currentUser.displayName ||
+                currentUser.phoneNumber ||
+                currentUser.email?.split('@')[0] ||
+                'Member',
+              joinedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          );
         }
-
-        // New users should start with empty lists and records as requested. 
-        // We removed the code that was seeding default chemicals and equipment.
-
-      } catch (err) {
-        console.error('FirebaseSetup: Global error in setupData:', err);
+      } catch (error: any) {
+        console.warn('FirebaseSetup: Bootstrap member notice:', error?.code || error?.message);
       } finally {
-        if (isMounted) {
-          console.log('FirebaseSetup: Setup finished');
-          if (onComplete) onComplete();
-        }
+        completeSetup();
       }
     };
 
     setupData();
 
-    // Safety timeout: If setup takes longer than 8 seconds, force complete
+    // Safety timeout: If setup takes longer than 6 seconds, force complete
     const timeout = setTimeout(() => {
-      if (isMounted) {
-        console.warn('FirebaseSetup: Setup timed out, forcing complete');
-        if (onComplete) onComplete();
-      }
-    }, 8000);
+      completeSetup();
+    }, 6000);
 
     return () => {
       isMounted = false;
       clearTimeout(timeout);
     };
-  }, [onComplete, schoolId]);
+  }, [authUid, schoolId, loadedUid, syncedUid, currentRole]);
 
   return null;
 }

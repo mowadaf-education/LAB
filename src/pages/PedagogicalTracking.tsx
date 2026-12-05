@@ -7,7 +7,7 @@ import { ROUTES } from '../config/routes';
 import { cn } from '../lib/utils';
 import { CURRICULUM_DB } from '../data/curriculumData';
 import { onSnapshot, query } from 'firebase/firestore';
-import { getUserCollection, handleFirestoreError, OperationType } from '../firebase';
+import { getUserCollection, auth } from '../firebase';
 import TimeSlotManager from '../components/TimeSlotManager';
 import { Clock } from 'lucide-react';
 import { analyzePedagogicalTracking, PedagogicalInsight } from '../services/geminiService';
@@ -92,6 +92,9 @@ export default function PedagogicalTracking() {
   };
 
   useEffect(() => {
+    if (!auth.currentUser || !schoolId || schoolId === 'school_001') {
+      return;
+    }
     const q = query(getUserCollection(schoolId, 'equipment'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const items = snapshot.docs.map(doc => ({ 
@@ -101,10 +104,10 @@ export default function PedagogicalTracking() {
       } as Teacher));
       setTeachers(items);
     }, (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'teachers');
+      console.warn('PedagogicalTracking: equipment listener error', error);
     });
     return () => unsubscribe();
-  }, []);
+  }, [schoolId]);
 
   const handleEdit = (entry: TrackingEntry) => {
     setEditingEntry({ ...entry });

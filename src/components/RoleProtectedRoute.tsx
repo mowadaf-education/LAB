@@ -16,7 +16,7 @@ interface RoleProtectedRouteProps {
  * 2) Dynamic RBAC matrix + global feature flags from SystemConfigContext
  */
 export default function RoleProtectedRoute({ children }: RoleProtectedRouteProps) {
-  const { currentRole, roleConfig } = useUserRole();
+  const { currentRole, roleConfig, roleLoading } = useUserRole();
   const { isRouteEffectivelyAllowed } = useSystemConfig();
   const location = useLocation();
   const [authUser, setAuthUser] = useState<any>(() => auth.currentUser);
@@ -25,6 +25,10 @@ export default function RoleProtectedRoute({ children }: RoleProtectedRouteProps
     const unsub = onAuthStateChanged(auth, (u) => setAuthUser(u));
     return () => unsub();
   }, []);
+
+  if (roleLoading) {
+    return null;
+  }
 
   const isOwner = isProjectOwner(authUser || auth.currentUser);
   const isAllowed = isRouteEffectivelyAllowed(currentRole, location.pathname, isOwner);

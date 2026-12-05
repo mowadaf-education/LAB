@@ -1,6 +1,10 @@
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { auth, db, isProjectOwner } from '../firebase';
 import { signOut, onAuthStateChanged } from 'firebase/auth';
+import { queryClient } from '../lib/queryClient';
+import { clearUserScopedStorage } from '../utils/authSessionBootstrap';
+import { queryClient } from '../lib/queryClient';
+import { clearUserScopedStorage } from '../utils/authSessionBootstrap';
 import {
   LayoutDashboard,
   FlaskConical,
@@ -115,55 +119,59 @@ export default function Layout() {
     }
   }, [location.pathname]);
 
+  const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
+
+  useEffect(() => {
+    setIsOwner(isProjectOwner(auth.currentUser));
+    setAuthUid(auth.currentUser?.uid || null);
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setIsOwner(isProjectOwner(u));
+      setAuthUid(u?.uid || null);
+    });
+    return () => unsub();
+  }, []);
+
   useEffect(() => {
     const syncUserProfile = async () => {
-      if (auth.currentUser) {
+      const currentUser = auth.currentUser;
+      if (currentUser && authUid) {
         try {
-          const userDocRef = doc(db, 'users', auth.currentUser.uid);
+          const userDocRef = doc(db, 'users', currentUser.uid);
           const userDoc = await getDoc(userDocRef);
 
           const updates: Record<string, any> = {};
-          if (auth.currentUser.photoURL && (!userDoc.exists() || userDoc.data()?.photoURL !== auth.currentUser.photoURL)) {
-            updates.photoURL = auth.currentUser.photoURL;
+          if (currentUser.photoURL && (!userDoc.exists() || userDoc.data()?.photoURL !== currentUser.photoURL)) {
+            updates.photoURL = currentUser.photoURL;
           }
-          if (auth.currentUser.displayName && (!userDoc.exists() || userDoc.data()?.displayName !== auth.currentUser.displayName)) {
-            updates.displayName = auth.currentUser.displayName;
+          if (currentUser.displayName && (!userDoc.exists() || userDoc.data()?.displayName !== currentUser.displayName)) {
+            updates.displayName = currentUser.displayName;
           }
 
           if (Object.keys(updates).length > 0) {
             await setDoc(userDocRef, updates, { merge: true });
           }
         } catch (error) {
-          console.error('Error syncing user profile:', error);
+          console.warn('Notice syncing user profile:', error);
         }
       }
     };
     syncUserProfile();
-  }, [auth.currentUser]);
+  }, [authUid]);
 
   useEffect(() => {
-    setIsOwner(isProjectOwner(auth.currentUser));
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setIsOwner(isProjectOwner(u));
-    });
-    return () => unsub();
-  }, []);
-
-  useEffect(() => {
-    const uid = auth.currentUser?.uid;
-    if (!uid || isOwner) {
+    if (!authUid || isOwner) {
       setIsAccountDisabled(false);
       return;
     }
     const unsub = onSnapshot(
-      doc(db, 'users', uid),
+      doc(db, 'users', authUid),
       (snap) => {
         setIsAccountDisabled(Boolean(snap.data()?.disabled));
       },
       () => {}
     );
     return () => unsub();
-  }, [auth.currentUser?.uid, isOwner]);
+  }, [authUid, isOwner]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -369,6 +377,8 @@ export default function Layout() {
 
   const handleLogout = async () => {
     logoutRole();
+    clearUserScopedStorage();
+    queryClient.clear();
     try {
       await signOut(auth);
     } catch {}

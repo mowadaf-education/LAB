@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth, db } from '../firebase';
 
 export interface EducationalMapItem {
   level: string;
@@ -48,16 +49,26 @@ const HIGH_SCHOOL_GROUPS = [
 ];
 
 export function useEducationalMap() {
+  const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
   const [levels, setLevels] = useState<Level[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    if (!auth.currentUser) {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setAuthUid(u?.uid || null);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!authUid) {
+      setLevels([]);
       setIsLoading(false);
       return;
     }
 
-    const docRef = doc(db, 'settings', auth.currentUser.uid);
+    setIsLoading(true);
+    const docRef = doc(db, 'settings', authUid);
     const unsubscribe = onSnapshot(docRef, (docSnap) => {
       if (docSnap.exists()) {
         const data = docSnap.data();
@@ -136,12 +147,12 @@ export function useEducationalMap() {
       }
       setIsLoading(false);
     }, (error) => {
-      handleFirestoreError(error, OperationType.GET, `settings/${auth.currentUser?.uid}`);
+      console.warn('useEducationalMap listener notice:', error?.code || error?.message);
       setIsLoading(false);
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [authUid]);
 
   return { levels, isLoading };
 }

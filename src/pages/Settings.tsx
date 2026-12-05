@@ -951,7 +951,7 @@ export default function SettingsPage() {
           } catch {}
         }
       } catch (error) {
-        handleFirestoreError(error, OperationType.GET, `settings/${auth.currentUser.uid}`);
+        console.warn('Settings: failed to load initial settings', error);
       }
     };
     fetchSettings();

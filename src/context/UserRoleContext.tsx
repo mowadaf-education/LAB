@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { Teacher } from '../types/teachers';
 import { auth, db } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -7,6 +7,7 @@ import { findGradeByCodeOrName, cleanGradeName, getWorkspaceRoleForGrade } from 
 import { DEFAULT_FALLBACK_LAB_RANK, getCurrentAcademicYear, isGenericLabRolePlaceholder, resolveActiveLabRank } from '../lib/utils';
 import { validatePhoneNumber } from '../utils/authIdentifier';
 import { checkIdentifierAvailability, syncUserLoginAliases } from '../services/authIdentifierService';
+import { syncActiveAuthStorageUid, waitForAuthTransaction } from '../utils/authSessionBootstrap';
 
 export type UserRole = 'director' | 'censor' | 'teacher' | 'lab_manager' | 'economist';
 
@@ -114,6 +115,8 @@ interface UserRoleContextType {
   userProfile: UserProfileData | null;
   teacherProfile: Teacher | null;
   roleConfig: RoleInfo;
+  roleLoading: boolean;
+  syncedUid: string | null;
   setRole: (role: UserRole, teacher?: Teacher | null, profile?: UserProfileData | null) => void;
   setUserProfile: (profile: UserProfileData | null) => void;
   setTeacherLogin: (teacher: Teacher) => void;
@@ -166,9 +169,18 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
     return null;
   });
 
+  const [roleLoading, setRoleLoading] = useState<boolean>(true);
+  const [syncedUid, setSyncedUid] = useState<string | null>(null);
+  const syncedUidRef = useRef<string | null>(null);
+  const inFlightSyncRef = useRef<Map<string, Promise<UserRole>>>(new Map());
+  const currentRoleRef = useRef<UserRole>(currentRole);
+  currentRoleRef.current = currentRole;
+
   useEffect(() => {
     try {
-      localStorage.setItem('current_app_role', currentRole);
+      if (auth.currentUser) {
+        localStorage.setItem('current_app_role', currentRole);
+      }
     } catch (e) {
       console.warn('Could not save current_app_role to localStorage', e);
     }
@@ -176,9 +188,9 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     try {
-      if (userProfile) {
+      if (userProfile && auth.currentUser) {
         localStorage.setItem('current_user_profile', JSON.stringify(userProfile));
-      } else {
+      } else if (!userProfile) {
         localStorage.removeItem('current_user_profile');
       }
     } catch (e) {
@@ -188,9 +200,9 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     try {
-      if (teacherProfile) {
+      if (teacherProfile && auth.currentUser) {
         localStorage.setItem('current_teacher_profile', JSON.stringify(teacherProfile));
-      } else {
+      } else if (!teacherProfile) {
         localStorage.removeItem('current_teacher_profile');
       }
     } catch (e) {
@@ -198,7 +210,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
     }
   }, [teacherProfile]);
 
-  const setUserProfile = (profile: UserProfileData | null) => {
+  const setUserProfile = useCallback((profile: UserProfileData | null) => {
     setUserProfileState(profile);
     try {
       if (profile) {
@@ -207,9 +219,15 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
         localStorage.removeItem('current_user_profile');
       }
     } catch {}
-  };
+  }, []);
 
-  const setRole = (role: UserRole, teacher?: Teacher | null, profile?: UserProfileData | null) => {
+  const setRole = useCallback((role: UserRole, teacher?: Teacher | null, profile?: UserProfileData | null) => {
+    const activeUid = auth.currentUser?.uid || profile?.uid || null;
+    if (activeUid) {
+      syncedUidRef.current = activeUid;
+      setSyncedUid(activeUid);
+      setRoleLoading(false);
+    }
     setCurrentRole(role);
     if (role === 'teacher' && teacher) {
       setTeacherProfile(teacher);
@@ -225,9 +243,9 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
         window.dispatchEvent(new Event('role_changed'));
       }
     } catch {}
-  };
+  }, [setUserProfile]);
 
-  const setTeacherLogin = (teacher: Teacher) => {
+  const setTeacherLogin = useCallback((teacher: Teacher) => {
     setCurrentRole('teacher');
     setTeacherProfile(teacher);
     try {
@@ -237,7 +255,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
         window.dispatchEvent(new Event('role_changed'));
       }
     } catch {}
-  };
+  }, []);
 
   const [needsStatutorySetup, setNeedsStatutorySetup] = useState(false);
   const [isStatutoryModalOpen, setIsStatutoryModalOpen] = useState(false);
@@ -465,202 +483,241 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
     return resolvedRole;
   };
 
-  const syncUserRoleFromAuth = async (uid: string, userEmail?: string | null): Promise<UserRole> => {
-    try {
-      const email = (userEmail || auth.currentUser?.email || '').trim().toLowerCase();
-      const authPhone = auth.currentUser?.phoneNumber || '';
+  const syncUserRoleFromAuth = useCallback((uid: string, userEmail?: string | null): Promise<UserRole> => {
+    const existingPromise = inFlightSyncRef.current.get(uid);
+    if (existingPromise) {
+      return existingPromise;
+    }
 
-      // 1. Direct fetch from users/{uid}
-      const userDocRef = doc(db, 'users', uid);
-      const userSnap = await getDoc(userDocRef);
-      let data: any = userSnap.exists() ? userSnap.data() : null;
+    const syncPromise = (async (): Promise<UserRole> => {
+      syncActiveAuthStorageUid(uid);
+      setRoleLoading(true);
+      try {
+        const email = (userEmail || auth.currentUser?.email || '').trim().toLowerCase();
+        const authPhone = auth.currentUser?.phoneNumber || '';
 
-      // 2. Fallback: Search by email in users collection if not found by UID
-      if (!data && email) {
+        // 1. Direct fetch from users/{uid}
+        const userDocRef = doc(db, 'users', uid);
+        const userSnap = await getDoc(userDocRef);
+        let data: any = userSnap.exists() ? userSnap.data() : null;
+
+        // 2. Fallback: Search by email in users collection if not found by UID
+        if (!data && email) {
+          try {
+            const { collection, query, where, getDocs } = await import('firebase/firestore');
+            const q = query(collection(db, 'users'), where('email', '==', email));
+            const querySnap = await getDocs(q);
+            if (!querySnap.empty) {
+              data = querySnap.docs[0].data();
+            }
+          } catch (e) {
+            console.warn('Could not query users by email:', e);
+          }
+        }
+
+        // 3. Fallback: Check teachers collection by email or UID
+        let teacherDocData: any = null;
+        let isTeacher = false;
         try {
-          const { collection, query, where, getDocs } = await import('firebase/firestore');
-          const q = query(collection(db, 'users'), where('email', '==', email));
-          const querySnap = await getDocs(q);
-          if (!querySnap.empty) {
-            data = querySnap.docs[0].data();
+          const tSnap = await getDoc(doc(db, 'teachers', uid));
+          if (tSnap.exists()) {
+            teacherDocData = tSnap.data();
+            isTeacher = true;
+          } else if (email) {
+            const { collection, query, where, getDocs } = await import('firebase/firestore');
+            const tQ = query(collection(db, 'teachers'), where('email', '==', email));
+            const tQuerySnap = await getDocs(tQ);
+            if (!tQuerySnap.empty) {
+              teacherDocData = tQuerySnap.docs[0].data();
+              isTeacher = true;
+            }
           }
         } catch (e) {
-          console.warn('Could not query users by email:', e);
+          console.warn('Teacher lookup error:', e);
         }
-      }
 
-      // 3. Fallback: Check teachers collection by email or UID
-      let teacherDocData: any = null;
-      let isTeacher = false;
-      try {
-        const tSnap = await getDoc(doc(db, 'teachers', uid));
-        if (tSnap.exists()) {
-          teacherDocData = tSnap.data();
-          isTeacher = true;
-        } else if (email) {
-          const { collection, query, where, getDocs } = await import('firebase/firestore');
-          const tQ = query(collection(db, 'teachers'), where('email', '==', email));
-          const tQuerySnap = await getDocs(tQ);
-          if (!tQuerySnap.empty) {
-            teacherDocData = tQuerySnap.docs[0].data();
-            isTeacher = true;
+        // Abort applying state if user signed out or switched mid-await
+        if (auth.currentUser && auth.currentUser.uid !== uid) {
+          return currentRoleRef.current;
+        }
+
+        // Fallback to settings/{uid} if users/{uid} lacks grade or educationLevel
+        let settingsFallback: any = null;
+        if (!data?.grade || isGenericLabRolePlaceholder(data?.grade) || !data?.educationLevel) {
+          try {
+            const settingsSnap = await getDoc(doc(db, 'settings', uid));
+            if (settingsSnap.exists()) {
+              settingsFallback = settingsSnap.data();
+            }
+          } catch {
+            // ignore
           }
         }
-      } catch (e) {
-        console.warn('Teacher lookup error:', e);
-      }
 
-      // Fallback to settings/{uid} if users/{uid} lacks grade or educationLevel
-      let settingsFallback: any = null;
-      if (!data?.grade || isGenericLabRolePlaceholder(data?.grade) || !data?.educationLevel) {
-        try {
-          const settingsSnap = await getDoc(doc(db, 'settings', uid));
-          if (settingsSnap.exists()) {
-            settingsFallback = settingsSnap.data();
+        const rawUserGrade =
+          data?.grade && !isGenericLabRolePlaceholder(data.grade)
+            ? data.grade
+            : settingsFallback?.jobTitle || '';
+
+        // Extract official grade from document data
+        const gradeIdentifier = data?.gradeCode || rawUserGrade || teacherDocData?.rank;
+        const officialGrade = gradeIdentifier ? findGradeByCodeOrName(gradeIdentifier) : undefined;
+
+        // Determine role strictly according to owner override (if set) or statutory grade & official role
+        let role: UserRole = 'lab_manager';
+        const overrideRole = typeof data?.roleOverride === 'string' ? data.roleOverride.trim().toLowerCase() : '';
+        if (['director', 'censor', 'teacher', 'lab_manager', 'economist'].includes(overrideRole)) {
+          role = overrideRole as UserRole;
+        } else if (officialGrade) {
+          role = getWorkspaceRoleForGrade(officialGrade);
+        } else if (data?.role) {
+          const rawRole = (data.role || '').toLowerCase();
+          if (['director', 'censor', 'teacher', 'lab_manager', 'economist'].includes(rawRole)) {
+            role = rawRole as UserRole;
+          } else if (rawRole === 'admin' || rawRole === 'administrator') {
+            role = 'director';
           }
-        } catch {
-          // ignore
+        } else if (isTeacher) {
+          role = 'teacher';
         }
-      }
 
-      const rawUserGrade =
-        data?.grade && !isGenericLabRolePlaceholder(data.grade)
-          ? data.grade
-          : settingsFallback?.jobTitle || '';
+        // Check if existing user has all required statutory information to determine workspace
+        const hasAllRequiredInfo = Boolean(
+          (officialGrade || rawUserGrade) &&
+          (data?.institution || data?.schoolId || teacherDocData?.institution)
+        );
 
-      // Extract official grade from document data
-      const gradeIdentifier = data?.gradeCode || rawUserGrade || teacherDocData?.rank;
-      const officialGrade = gradeIdentifier ? findGradeByCodeOrName(gradeIdentifier) : undefined;
-
-      // Determine role strictly according to owner override (if set) or statutory grade & official role
-      let role: UserRole = 'lab_manager';
-      const overrideRole = typeof data?.roleOverride === 'string' ? data.roleOverride.trim().toLowerCase() : '';
-      if (['director', 'censor', 'teacher', 'lab_manager', 'economist'].includes(overrideRole)) {
-        role = overrideRole as UserRole;
-      } else if (officialGrade) {
-        role = getWorkspaceRoleForGrade(officialGrade);
-      } else if (data?.role) {
-        const rawRole = (data.role || '').toLowerCase();
-        if (['director', 'censor', 'teacher', 'lab_manager', 'economist'].includes(rawRole)) {
-          role = rawRole as UserRole;
-        } else if (rawRole === 'admin' || rawRole === 'administrator') {
-          role = 'director';
+        if (!hasAllRequiredInfo) {
+          setNeedsStatutorySetup(true);
+          setIsStatutoryModalOpen(true);
+        } else {
+          setNeedsStatutorySetup(false);
+          setIsStatutoryModalOpen(false);
         }
-      } else if (isTeacher) {
-        role = 'teacher';
-      }
 
-      // Check if existing user has all required statutory information to determine workspace
-      const hasAllRequiredInfo = Boolean(
-        (officialGrade || rawUserGrade) && 
-        (data?.institution || data?.schoolId || teacherDocData?.institution)
-      );
-
-      if (!hasAllRequiredInfo) {
-        setNeedsStatutorySetup(true);
-        setIsStatutoryModalOpen(true);
-      } else {
-        setNeedsStatutorySetup(false);
-      }
-
-      const profile: UserProfileData = {
-        uid,
-        name: data?.name || data?.displayName || teacherDocData?.name || (email ? email.split('@')[0] : (authPhone || 'موظف')),
-        username: data?.username || settingsFallback?.username || '',
-        normalizedUsername: data?.normalizedUsername || settingsFallback?.normalizedUsername || '',
-        email: email || data?.email || '',
-        role: role,
-        nationalId: data?.nationalId || teacherDocData?.functionalCode || '',
-        institution: data?.institution || data?.schoolName || settingsFallback?.schoolName || teacherDocData?.institution || '',
-        wilaya: data?.wilaya || '',
-        commune: data?.commune || settingsFallback?.communeName || '',
-        directorate: data?.directorate || settingsFallback?.directorateName || '',
-        educationLevel: data?.educationLevel || settingsFallback?.cycle || '',
-        phone: data?.phone || settingsFallback?.phone || authPhone || '',
-        normalizedPhone: data?.normalizedPhone || settingsFallback?.normalizedPhone || authPhone || '',
-        subject: data?.subject || teacherDocData?.subject || '',
-        grade: officialGrade?.name || rawUserGrade || teacherDocData?.rank || '',
-        gradeCode: officialGrade?.code || data?.gradeCode || '',
-        corps: officialGrade?.corps || data?.corps || '',
-        categoryGroup: officialGrade?.categoryGroup || data?.statutoryCategory || '',
-        levels: data?.levels || teacherDocData?.levels || [],
-        status: 'active'
-      };
-
-      let teacherObj: Teacher | null = null;
-      if (role === 'teacher') {
-        teacherObj = teacherDocData ? ({ id: uid, ...teacherDocData } as Teacher) : {
-          id: uid,
-          name: profile.name,
-          firstName: profile.name.split(' ')[0] || '',
-          lastName: profile.name.split(' ').slice(1).join(' ') || '',
-          functionalCode: profile.nationalId || uid,
-          subject: profile.subject || 'العلوم التجريبية',
-          rank: profile.grade || 'أستاذ التعليم الثانوي',
-          email: profile.email,
-          levels: profile.levels || [],
-          birthDate: '',
-          grade: '01',
-          effectiveDate: ''
+        const profile: UserProfileData = {
+          uid,
+          name: data?.name || data?.displayName || teacherDocData?.name || (email ? email.split('@')[0] : (authPhone || 'موظف')),
+          username: data?.username || settingsFallback?.username || '',
+          normalizedUsername: data?.normalizedUsername || settingsFallback?.normalizedUsername || '',
+          email: email || data?.email || '',
+          role: role,
+          nationalId: data?.nationalId || teacherDocData?.functionalCode || '',
+          institution: data?.institution || data?.schoolName || settingsFallback?.schoolName || teacherDocData?.institution || '',
+          wilaya: data?.wilaya || '',
+          commune: data?.commune || settingsFallback?.communeName || '',
+          directorate: data?.directorate || settingsFallback?.directorateName || '',
+          educationLevel: data?.educationLevel || settingsFallback?.cycle || '',
+          phone: data?.phone || settingsFallback?.phone || authPhone || '',
+          normalizedPhone: data?.normalizedPhone || settingsFallback?.normalizedPhone || authPhone || '',
+          subject: data?.subject || teacherDocData?.subject || '',
+          grade: officialGrade?.name || rawUserGrade || teacherDocData?.rank || '',
+          gradeCode: officialGrade?.code || data?.gradeCode || '',
+          corps: officialGrade?.corps || data?.corps || '',
+          categoryGroup: officialGrade?.categoryGroup || data?.statutoryCategory || '',
+          levels: data?.levels || teacherDocData?.levels || [],
+          status: 'active'
         };
-      }
 
-      if (typeof window !== 'undefined' && profile.grade) {
-        try {
-          const cleanProfileGrade = cleanGradeName(profile.grade);
-          localStorage.setItem('algeria_lab_grade_name', profile.grade);
-          if (role === 'lab_manager' && cleanProfileGrade && !isGenericLabRolePlaceholder(cleanProfileGrade)) {
-            localStorage.setItem('algeria_lab_job_title', cleanProfileGrade);
-            localStorage.setItem('algeria_lab_statutory_grade', cleanProfileGrade);
-          }
-        } catch {
-          // ignore
+        let teacherObj: Teacher | null = null;
+        if (role === 'teacher') {
+          teacherObj = teacherDocData ? ({ id: uid, ...teacherDocData } as Teacher) : {
+            id: uid,
+            name: profile.name,
+            firstName: profile.name.split(' ')[0] || '',
+            lastName: profile.name.split(' ').slice(1).join(' ') || '',
+            functionalCode: profile.nationalId || uid,
+            subject: profile.subject || 'العلوم التجريبية',
+            rank: profile.grade || 'أستاذ التعليم الثانوي',
+            email: profile.email,
+            levels: profile.levels || [],
+            birthDate: '',
+            grade: '01',
+            effectiveDate: ''
+          };
         }
-      }
 
-      setRole(role, teacherObj, profile);
-      return role;
-    } catch (err) {
-      console.warn('Could not sync user role from Firestore:', err);
-    }
-    return currentRole;
-  };
+        if (typeof window !== 'undefined' && profile.grade) {
+          try {
+            const cleanProfileGrade = cleanGradeName(profile.grade);
+            localStorage.setItem('algeria_lab_grade_name', profile.grade);
+            if (role === 'lab_manager' && cleanProfileGrade && !isGenericLabRolePlaceholder(cleanProfileGrade)) {
+              localStorage.setItem('algeria_lab_job_title', cleanProfileGrade);
+              localStorage.setItem('algeria_lab_statutory_grade', cleanProfileGrade);
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        if (auth.currentUser && auth.currentUser.uid !== uid) {
+          return currentRoleRef.current;
+        }
+
+        setRole(role, teacherObj, profile);
+        syncedUidRef.current = uid;
+        setSyncedUid(uid);
+        return role;
+      } catch (err) {
+        console.warn('Could not sync user role from Firestore:', err);
+        syncedUidRef.current = uid;
+        setSyncedUid(uid);
+        return currentRoleRef.current;
+      } finally {
+        setRoleLoading(false);
+        inFlightSyncRef.current.delete(uid);
+      }
+    })();
+
+    inFlightSyncRef.current.set(uid, syncPromise);
+    return syncPromise;
+  }, [setRole]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       if (user) {
-        await syncUserRoleFromAuth(user.uid, user.email);
+        syncActiveAuthStorageUid(user.uid);
+        setRoleLoading(true);
+        await waitForAuthTransaction();
+        if (auth.currentUser?.uid !== user.uid) {
+          return;
+        }
+        if (syncedUidRef.current !== user.uid) {
+          await syncUserRoleFromAuth(user.uid, user.email);
+        } else {
+          setRoleLoading(false);
+        }
       } else {
+        syncedUidRef.current = null;
+        setSyncedUid(null);
+        setRoleLoading(false);
         setTeacherProfile(null);
         setUserProfile(null);
         setCurrentRole('lab_manager');
         setNeedsStatutorySetup(false);
         setIsStatutoryModalOpen(false);
-        try {
-          localStorage.removeItem('current_app_role');
-          localStorage.removeItem('current_teacher_profile');
-          localStorage.removeItem('current_user_profile');
-        } catch {}
+        syncActiveAuthStorageUid(null);
       }
     });
     return () => unsub();
-  }, []);
+  }, [setUserProfile, syncUserRoleFromAuth]);
 
-  const logoutRole = () => {
+  const logoutRole = useCallback(() => {
+    syncedUidRef.current = null;
+    setSyncedUid(null);
+    setRoleLoading(false);
     setCurrentRole('lab_manager');
     setTeacherProfile(null);
     setUserProfile(null);
     setNeedsStatutorySetup(false);
     setIsStatutoryModalOpen(false);
+    syncActiveAuthStorageUid(null);
     try {
-      localStorage.removeItem('current_app_role');
-      localStorage.removeItem('current_teacher_profile');
-      localStorage.removeItem('current_user_profile');
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('role_changed'));
       }
     } catch {}
-  };
+  }, [setUserProfile]);
 
   const baseRoleConfig = ROLE_CONFIGS[currentRole] || ROLE_CONFIGS.lab_manager;
   const activeLabRank = resolveActiveLabRank(userProfile?.grade);
@@ -676,6 +733,8 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
         userProfile,
         teacherProfile,
         roleConfig,
+        roleLoading,
+        syncedUid,
         setRole,
         setUserProfile,
         setTeacherLogin,

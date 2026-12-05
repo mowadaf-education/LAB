@@ -5,8 +5,12 @@ import { onSnapshot, doc, writeBatch, serverTimestamp, getDocs } from 'firebase/
 import { db, handleFirestoreError, OperationType, getUserCollection, auth, isProjectOwner } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { useNavigate } from 'react-router-dom';
-import * as XLSX from 'xlsx';
 import { ensureApiKey, getEquipmentIntelligence } from '../services/geminiService';
+import {
+  exportComprehensiveProjectExcel,
+  exportComprehensiveProjectJson,
+  importComprehensiveProjectFile,
+} from '../services/comprehensiveDataTransferService';
 import { useSqlCollection } from '../hooks/useSqlCollection';
 import { LabReservation } from '../lib/api/labSchedule';
 import { GlasswareItem } from '../lib/api/glassware';
@@ -19,7 +23,7 @@ import {
   AlertTriangle,
   Hammer,
   ArrowLeft,
-  Sparkles,
+  CheckCircle2,
   Database,
   Atom,
   Settings,
@@ -34,8 +38,6 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { Helmet } from 'react-helmet-async';
 import { cn, resolveActiveLabRank } from '../lib/utils';
-import { getEquipmentTypeLabel } from '../types/equipment';
-import { classifyEquipmentType } from '../utils/equipmentCategory';
 import { ROUTES } from '../config/routes';
 import { useUserRole } from '../context/UserRoleContext';
 import { isRouteAllowedForRole } from '../config/permissions';
@@ -88,7 +90,7 @@ interface GraphDataPoint {
 }
 
 export default function Dashboard() {
-  const { schoolId, jobTitle } = useSchool();
+  const { schoolId, jobTitle, schoolName, directorate, academicYear } = useSchool();
   const { currentRole, roleConfig, userProfile } = useUserRole();
   const activeLabRank = resolveActiveLabRank(userProfile?.grade, jobTitle);
   const navigate = useNavigate();
@@ -124,6 +126,8 @@ export default function Dashboard() {
   }, []);
 
   const [isImporting, setIsImporting] = useState(false);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+  const [isExportingJson, setIsExportingJson] = useState(false);
   const [isSmartUpdating, setIsSmartUpdating] = useState(false);
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [isOwner, setIsOwner] = useState<boolean>(() => isProjectOwner(auth.currentUser));
@@ -365,218 +369,87 @@ export default function Dashboard() {
     return list.filter((a) => a.category === alertsTab);
   }, [lowStockItems, expiringItems, brokenItems, incidentList, alertsTab]);
 
-  const handleImportXLS = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportProjectData = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setIsImporting(true);
-    const reader = new FileReader();
-    reader.onload = async (evt) => {
-      try {
-        const bstr = evt.target?.result;
-        const wb = XLSX.read(bstr, { type: 'binary', cellDates: true });
-        let totalImported = 0;
-
-        for (const sheetName of wb.SheetNames) {
-          const ws = wb.Sheets[sheetName];
-          const data = XLSX.utils.sheet_to_json(ws) as any[];
-          if (data.length === 0) continue;
-
-          const formatDate = (val: any) => {
-            if (!val) return '';
-            if (val instanceof Date) return val.toISOString().split('T')[0];
-            const d = new Date(val);
-            if (!isNaN(d.getTime())) return d.toISOString().split('T')[0];
-            return String(val).trim();
-          };
-
-          const CHUNK_SIZE = 450;
-          const chunks = [];
-          for (let i = 0; i < data.length; i += CHUNK_SIZE) {
-            chunks.push(data.slice(i, i + CHUNK_SIZE));
-          }
-
-          for (const chunk of chunks) {
-            const batch = writeBatch(db);
-            chunk.forEach((item) => {
-              let collectionName = '';
-              if (item['الاسم'] && item['المادة']) collectionName = 'teachers';
-              else if (item['تعيين الجهاز'] || item['النوع'] === 'زجاجيات' || item['النوع'] === 'أجهزة') collectionName = 'equipment';
-              else if (item['الاسم'] && (item['الصيغة'] || item['CAS'] || item['الكمية'])) collectionName = 'chemicals';
-
-              if (!collectionName) {
-                const normalizedSheet = sheetName.toLowerCase();
-                if (normalizedSheet.includes('chem')) collectionName = 'chemicals';
-                else if (normalizedSheet.includes('equip')) collectionName = 'equipment';
-                else if (normalizedSheet.includes('teach')) collectionName = 'teachers';
-              }
-
-              if (!collectionName) return;
-              const docRef = doc(getUserCollection(schoolId, collectionName));
-
-              if (collectionName === 'chemicals') {
-                const quantity = Number(item['الكمية'] || 0);
-                batch.set(docRef, {
-                  nameAr: item['الاسم'] || 'مادة غير مسمى',
-                  nameEn: item['Name'] || item['الاسم'] || 'Unnamed Chemical',
-                  formula: item['الصيغة'] || '',
-                  casNumber: item['CAS'] || '',
-                  storageTemp: item['درجة التخزين'] || '',
-                  expiryDate: formatDate(item['تاريخ الانتهاء']),
-                  quantity: isNaN(quantity) ? 0 : quantity,
-                  unit: item['الوحدة'] || 'ml',
-                  state: item['الحالة'] || 'solid',
-                  hazardClass: String(item['الخطورة'] || '').toLowerCase() === 'danger' ? 'danger' : 'safe',
-                  shelf: item['الموقع'] || '',
-                  ghs: [],
-                  notes: item['ملاحظات'] || '',
-                  createdAt: serverTimestamp(),
-                });
-              } else if (collectionName === 'teachers') {
-                batch.set(docRef, {
-                  name: String(item['الاسم'] || 'أستاذ غير مسمى').trim(),
-                  subject: String(item['المادة'] || 'مادة غير محددة').trim(),
-                  rank: item['الرتبة'] || '',
-                  functionalCode: item['الرمز الوظيفي'] || '',
-                  birthDate: formatDate(item['تاريخ الازدياد']),
-                  grade: item['الدرجة'] || '',
-                  effectiveDate: formatDate(item['تاريخ السريان']),
-                  email: item['البريد'] || '',
-                  levels: item['الأطوار'] ? String(item['الأطوار']).split(';').map((s) => s.trim()) : [],
-                  createdAt: serverTimestamp(),
-                });
-              } else if (collectionName === 'equipment') {
-                const typeRaw = String(item['النوع'] || '').toLowerCase();
-                const statusRaw = String(item['الحالة'] || '').toLowerCase();
-                const quantity = Number(item['الكمية الإجمالية'] || 0);
-
-                batch.set(docRef, {
-                  name: String(item['تعيين الجهاز'] || 'جهاز غير مسمى').trim(),
-                  type: classifyEquipmentType({
-                    name: String(item['تعيين الجهاز'] || ''),
-                    rawType: typeRaw,
-                  }),
-                  serialNumber: item['رقم الجرد'] || item['الرقم التسلسلي'] || '',
-                  status: statusRaw.includes('سليم') ? 'functional' : statusRaw.includes('صيانة') ? 'maintenance' : 'broken',
-                  totalQuantity: isNaN(quantity) ? 0 : quantity,
-                  availableQuantity: isNaN(quantity) ? 0 : quantity,
-                  brokenQuantity: 0,
-                  supplier: item['الممون'] || '',
-                  location: item['الموقع'] || '',
-                  notes: item['ملاحظات'] || '',
-                  foundationalInventory: item['الجرد التأسيسي'] || '',
-                  decennialReview: item['المراجعة العشرية'] || '',
-                  createdAt: serverTimestamp(),
-                });
-              }
-              totalImported++;
-            });
-            await batch.commit();
-          }
-        }
-
-        setNotification({ message: `تم استيراد ${totalImported} سجل بنجاح من كافة الصفحات!`, type: 'success' });
-        setTimeout(() => setNotification(null), 4000);
-      } catch (error) {
-        logger.error('Error importing XLS:', error);
-        setNotification({ message: 'حدث خطأ أثناء استيراد الملف. يرجى التأكد من تطابق النموذج.', type: 'error' });
-      } finally {
-        setIsImporting(false);
-        if (fileInputRef.current) fileInputRef.current.value = '';
-      }
-    };
-    reader.readAsBinaryString(file);
+    try {
+      const summary = await importComprehensiveProjectFile(file, schoolId, {
+        strategy: 'merge_by_id',
+      });
+      setNotification({
+        message: `تم الاستيراد الشامل بنجاح: ${summary.totalWritten} سجل عبر ${summary.sectionsUpdated} قسماً من بيانات المشروع.`,
+        type: 'success',
+      });
+      setTimeout(() => setNotification(null), 5000);
+    } catch (error) {
+      logger.error('Error in comprehensive import:', error);
+      setNotification({
+        message:
+          error instanceof Error && error.message
+            ? error.message
+            : 'حدث خطأ أثناء استيراد الملف. تأكد أنه ملف Excel أو JSON صالح.',
+        type: 'error',
+      });
+    } finally {
+      setIsImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
   };
 
-  const handleExportTemplate = async () => {
+  const handleExportComprehensiveExcel = async () => {
+    setIsExportingExcel(true);
     try {
-      const wb = XLSX.utils.book_new();
-
-      const chemSnap = await getDocs(getUserCollection(schoolId, 'chemicals'));
-      const equipSnap = await getDocs(getUserCollection(schoolId, 'equipment'));
-      const teachSnap = await getDocs(getUserCollection(schoolId, 'teachers'));
-
-      const chemicalData = chemSnap.docs.map((d) => {
-        const docData = d.data() as any;
-        return {
-          'الاسم': docData.nameAr || '',
-          'Name': docData.nameEn || '',
-          'الصيغة': docData.formula || '',
-          'CAS': docData.casNumber || '',
-          'درجة التخزين': docData.storageTemp || '',
-          'تاريخ الانتهاء': docData.expiryDate || '',
-          'الكمية': docData.quantity || 0,
-          'الوحدة': docData.unit || '',
-          'الحالة': docData.state || '',
-          'الخطورة': docData.hazardClass || '',
-          'الموقع': docData.shelf || '',
-          'ملاحظات': docData.notes || '',
-        };
+      const result = await exportComprehensiveProjectExcel(
+        {
+          schoolId,
+          schoolName,
+          directorate,
+          academicYear,
+          exportedBy: userProfile?.name || userProfile?.email || auth.currentUser?.email || activeLabRank,
+        },
+        { includeEmptySheets: true }
+      );
+      setNotification({
+        message: `تم تصدير مصنف Excel الشامل (${result.exportedSheetsCount} ورقة عمل · ${result.totalRows} سجل) بدون استثناء!`,
+        type: 'success',
       });
-
-      if (chemicalData.length === 0) {
-        chemicalData.push({ 'الاسم': 'مثال: حمض الكلور', 'Name': 'HCl', 'الصيغة': 'HCl', 'CAS': '7647-01-0', 'درجة التخزين': '25C', 'تاريخ الانتهاء': '2026-12-31', 'الكمية': 500, 'الوحدة': 'ml', 'الحالة': 'liquid', 'الخطورة': 'danger', 'الموقع': 'رف أ', 'ملاحظات': 'مادة أكالة' });
-      }
-      const wsChem = XLSX.utils.json_to_sheet(chemicalData);
-      XLSX.utils.book_append_sheet(wb, wsChem, 'Chemicals');
-
-      const equipmentData = equipSnap.docs.map((d) => {
-        const docData = d.data() as any;
-        return {
-          'تعيين الجهاز': docData.name || '',
-          'النوع': getEquipmentTypeLabel(
-            classifyEquipmentType({
-              name: docData.name,
-              smartNameAr: docData.smartNameAr,
-              rawType: docData.type,
-            })
-          ),
-          'رقم الجرد': docData.serialNumber || '',
-          'الرقم التسلسلي': docData.serialNumber || '',
-          'الحالة': docData.status === 'functional' ? 'سليم' : docData.status === 'maintenance' ? 'صيانة' : 'تعطل',
-          'الكمية الإجمالية': docData.totalQuantity || 0,
-          'الممون': docData.supplier || '',
-          'الموقع': docData.location || '',
-          'ملاحظات': docData.notes || '',
-          'الجرد التأسيسي': docData.foundationalInventory || '',
-          'المراجعة العشرية': docData.decennialReview || '',
-        };
-      });
-
-      if (equipmentData.length === 0) {
-        equipmentData.push({ 'تعيين الجهاز': 'مثال: مجهر ضوئي', 'النوع': 'أجهزة', 'رقم الجرد': 'LAB-001', 'الرقم التسلسلي': 'SN12345', 'الحالة': 'سليم', 'الكمية الإجمالية': 5, 'الممون': 'وزارة التربية', 'الموقع': 'الخزانة 1', 'ملاحظات': 'دقة عالية', 'الجرد التأسيسي': 'نعم', 'المراجعة العشرية': '2026' });
-      }
-      const wsEquip = XLSX.utils.json_to_sheet(equipmentData);
-      XLSX.utils.book_append_sheet(wb, wsEquip, 'Equipment');
-
-      const teacherData = teachSnap.docs.map((d) => {
-        const docData = d.data() as any;
-        return {
-          'الاسم': docData.name || '',
-          'المادة': docData.subject || '',
-          'الرتبة': docData.rank || '',
-          'الرمز الوظيفي': docData.functionalCode || '',
-          'تاريخ الازدياد': docData.birthDate || '',
-          'الدرجة': docData.grade || '',
-          'تاريخ السريان': docData.effectiveDate || '',
-          'البريد': docData.email || '',
-          'الأطوار': (docData.levels || []).join(';'),
-        };
-      });
-
-      if (teacherData.length === 0) {
-        teacherData.push({ 'الاسم': 'أحمد محمد', 'المادة': 'علوم طبيعية', 'الرتبة': 'أستاذ تعليم ثانوي', 'الرمز الوظيفي': '987654', 'تاريخ الازدياد': '1985-05-15', 'الدرجة': '6', 'تاريخ السريان': '2023-01-01', 'البريد': 'ahmed@mail.com', 'الأطوار': 'ثانوي' });
-      }
-      const wsTeachers = XLSX.utils.json_to_sheet(teacherData);
-      XLSX.utils.book_append_sheet(wb, wsTeachers, 'Teachers');
-
-      XLSX.writeFile(wb, 'Lab_Full_Data_Template.xlsx');
-      setNotification({ message: 'تم تحميل ملف البيانات في ملف Excel بنجاح!', type: 'success' });
-      setTimeout(() => setNotification(null), 4000);
+      setTimeout(() => setNotification(null), 5000);
     } catch (error) {
-      logger.error('Error exporting data template:', error);
-      handleFirestoreError(error, OperationType.LIST, 'export_process');
-      setNotification({ message: 'حدث خطأ أثناء تصدير البيانات. يرجى التحقق من الاتصال والصلاحيات.', type: 'error' });
+      logger.error('Error exporting comprehensive Excel:', error);
+      setNotification({
+        message: 'حدث خطأ أثناء تصدير بيانات المشروع بصيغة Excel. يرجى التحقق من الاتصال والصلاحيات.',
+        type: 'error',
+      });
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
+  const handleExportComprehensiveJson = async () => {
+    setIsExportingJson(true);
+    try {
+      const result = await exportComprehensiveProjectJson({
+        schoolId,
+        schoolName,
+        directorate,
+        academicYear,
+        exportedBy: userProfile?.name || userProfile?.email || auth.currentUser?.email || activeLabRank,
+      });
+      setNotification({
+        message: `تم حفظ النسخة الاحتياطية الكاملة JSON (${result.totalRecords} سجل · ${result.approxKb} KB) شاملة كل الإعدادات والمرفقات.`,
+        type: 'success',
+      });
+      setTimeout(() => setNotification(null), 5000);
+    } catch (error) {
+      logger.error('Error exporting comprehensive JSON:', error);
+      setNotification({
+        message: 'حدث خطأ أثناء تصدير النسخة الكاملة JSON. يرجى التحقق من الاتصال والصلاحيات.',
+        type: 'error',
+      });
+    } finally {
+      setIsExportingJson(false);
     }
   };
 
@@ -737,7 +610,7 @@ export default function Dashboard() {
                 : "bg-error text-white border-red-700"
             )}
           >
-            {notification.type === 'success' ? <Sparkles size={18} /> : <AlertTriangle size={18} />}
+            {notification.type === 'success' ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
             <span className="font-bold text-sm">{notification.message}</span>
           </motion.div>
         )}
@@ -747,9 +620,12 @@ export default function Dashboard() {
         currentDateAr={currentDateAr}
         currentTime={currentTime}
         fileInputRef={fileInputRef}
-        onImportXLS={handleImportXLS}
+        onImportData={handleImportProjectData}
         isImporting={isImporting}
-        onExportTemplate={handleExportTemplate}
+        onExportExcel={handleExportComprehensiveExcel}
+        isExportingExcel={isExportingExcel}
+        onExportJson={handleExportComprehensiveJson}
+        isExportingJson={isExportingJson}
         onSmartUpdate={handleSmartUpdate}
         isSmartUpdating={isSmartUpdating}
         activeLabRank={activeLabRank}

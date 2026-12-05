@@ -18,7 +18,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
 import { onSnapshot, query, where } from 'firebase/firestore';
-import { getUserCollection, handleFirestoreError, OperationType } from '../firebase';
+import { getUserCollection, auth } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
@@ -83,6 +83,10 @@ export default function TechInventory({ isNested = false }: { isNested?: boolean
   const [filterType, setFilterType] = useState<'all' | 'sensitive'>('all');
 
   useEffect(() => {
+    if (!auth.currentUser || !schoolId || schoolId === 'school_001') {
+      setLoading(false);
+      return;
+    }
     const q = query(
       getUserCollection(schoolId, 'equipment'),
       where('type', 'in', [...TECHNICAL_EQUIPMENT_TYPES])
@@ -103,11 +107,11 @@ export default function TechInventory({ isNested = false }: { isNested?: boolean
       setDevices(items);
       setLoading(false);
     }, (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'equipment');
+      console.warn('TechInventory: equipment listener error', error);
       setLoading(false);
     });
     return () => unsubscribe();
-  }, []);
+  }, [schoolId]);
 
   const filteredDevices = devices.filter(d => {
     const matchesSearch = d.name.toLowerCase().includes(searchTerm.toLowerCase()) ||

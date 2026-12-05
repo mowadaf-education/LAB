@@ -333,7 +333,7 @@ export function useDailyReport() {
   }, [schoolId, jobTitle]);
 
   useEffect(() => {
-    if (!schoolId) return;
+    if (!auth.currentUser || !schoolId || schoolId === 'school_001') return;
     const q = query(getUserCollection(schoolId, 'teachers'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const items = snapshot.docs.map(doc => ({ 
@@ -344,7 +344,7 @@ export function useDailyReport() {
       } as Teacher));
       setTeachers(items);
     }, (error) => {
-      handleFirestoreError(error, OperationType.LIST, 'teachers');
+      console.warn('useDailyReport teachers listener notice:', error?.code || error?.message);
     });
     return () => unsubscribe();
   }, [schoolId]);
@@ -352,7 +352,7 @@ export function useDailyReport() {
   const historyRef = useRef<SavedReport[]>([]);
 
   useEffect(() => {
-    if (auth.currentUser && schoolId) {
+    if (auth.currentUser && schoolId && schoolId !== 'school_001') {
       setIsLoadingHistory(true);
       const q = query(
         getUserCollection(schoolId, 'daily_reports'),
@@ -382,7 +382,7 @@ export function useDailyReport() {
           });
         }
       }, (error) => {
-        handleFirestoreError(error, OperationType.LIST, 'daily_reports');
+        console.warn('useDailyReport history listener notice:', error?.code || error?.message);
         setIsLoadingHistory(false);
       });
 

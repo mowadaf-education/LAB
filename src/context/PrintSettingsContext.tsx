@@ -4,6 +4,7 @@ import { useSchool } from './SchoolContext';
 import { useUserRole } from './UserRoleContext';
 import { PrintService } from '../services/printService';
 import { auth, db } from '../firebase';
+import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import {
   resolveActiveAcademicYear,
@@ -182,15 +183,14 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
     }
   }, [academicYear, fiscalYear]);
 
-  // Load from Firestore if logged in
+  // Load from Firestore whenever auth user signs in, and reset defaults on sign-out
   useEffect(() => {
-    const loadCloudSettings = async () => {
-      const user = auth.currentUser;
-      if (!user) return;
-
+    let active = true;
+    const loadCloudSettings = async (userUid: string) => {
       try {
-        const docRef = doc(db, 'settings', user.uid);
+        const docRef = doc(db, 'settings', userUid);
         const snap = await getDoc(docRef);
+        if (!active || auth.currentUser?.uid !== userUid) return;
         if (snap.exists()) {
           const data = snap.data();
           if (data.printSettings) {
@@ -241,7 +241,24 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
       }
     };
 
-    loadCloudSettings();
+    const unsub = onAuthStateChanged(auth, (user) => {
+      if (user) {
+        loadCloudSettings(user.uid);
+      } else if (active) {
+        setSettings({
+          ...DEFAULT_PRINT_SETTINGS,
+          signatures: {
+            ...DEFAULT_PRINT_SETTINGS.signatures,
+            labManagerTitle: resolveProfileLabRank([latestProfileRankRef.current.profileGrade, latestProfileRankRef.current.jobTitle])
+          }
+        });
+      }
+    });
+
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   // Save to localStorage whenever settings change

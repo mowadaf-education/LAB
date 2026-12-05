@@ -4,11 +4,17 @@
  */
 
 import { HashRouter as Router, Routes, Route, Navigate, Link } from 'react-router-dom';
-import React, { useEffect, useState, Suspense } from 'react';
+import React, { useEffect, useState, Suspense, useCallback } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { HelmetProvider } from 'react-helmet-async';
 import { auth, testFirestoreConnection } from './firebase';
 import { getUserAiKeyStatus, resetCachedUserAiKeyStatus } from './services/userAiKeyService';
+import {
+  isAuthBootstrapReady,
+  isAuthTransactionActive,
+  subscribeAuthTransaction,
+  syncActiveAuthStorageUid,
+} from './utils/authSessionBootstrap';
 
 import { ROUTES } from './config/routes';
 import Login from './pages/Login';
@@ -71,7 +77,7 @@ const SchoolLegislation = React.lazy(() => import('./pages/SchoolLegislation'));
 const SafetyGuide = React.lazy(() => import('./pages/SafetyGuide'));
 const LabCalculators = React.lazy(() => import('./pages/LabCalculators'));
 const AdministrativeDocuments = React.lazy(() => import('./pages/AdministrativeDocuments'));
-import { SchoolProvider } from './context/SchoolContext';
+import { SchoolProvider, useSchool } from './context/SchoolContext';
 import { UserRoleProvider, useUserRole } from './context/UserRoleContext';
 import { PrintSettingsProvider } from './context/PrintSettingsContext';
 import PrintPreviewModal from './components/PrintPreviewModal';
@@ -102,6 +108,16 @@ const Astronomy = React.lazy(() => import('./pages/Astronomy'));
 const EarthSciences = React.lazy(() => import('./pages/EarthSciences'));
 const Anatomy = React.lazy(() => import('./pages/Anatomy'));
 
+function BootstrapLoadingScreen({ subtitle }: { subtitle?: string }) {
+  return (
+    <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
+      <div className="w-16 h-16 border-4 border-primary/30 border-t-primary rounded-full animate-spin"></div>
+      <div className="text-lg font-black text-primary animate-pulse">جاري تهيئة النظام...</div>
+      {subtitle ? <div className="text-xs text-on-surface/50">{subtitle}</div> : null}
+    </div>
+  );
+}
+
 function RoleBasedRedirect() {
   const { roleConfig } = useUserRole();
   return <Navigate to={roleConfig?.defaultPath || ROUTES.HOME} replace />;
@@ -109,20 +125,39 @@ function RoleBasedRedirect() {
 
 interface AppRoutesProps {
   user: User | null;
-  setupComplete: boolean;
-  setSetupComplete: (v: boolean) => void;
+  setupCompletedUid: string | null;
+  onSetupComplete: () => void;
   connectionError: string | null;
   setConnectionError: (v: string | null) => void;
 }
 
 function AppRoutes({
   user,
-  setupComplete,
-  setSetupComplete,
+  setupCompletedUid,
+  onSetupComplete,
   connectionError,
   setConnectionError,
 }: AppRoutesProps) {
-  const isAuthenticated = Boolean(user);
+  const { roleLoading, syncedUid } = useUserRole();
+  const { loading: schoolLoading, loadedUid: schoolLoadedUid } = useSchool();
+  const [authTransactionActive, setAuthTransactionActive] = useState<boolean>(() => isAuthTransactionActive());
+
+  useEffect(() => {
+    setAuthTransactionActive(isAuthTransactionActive());
+    return subscribeAuthTransaction(setAuthTransactionActive);
+  }, []);
+
+  const userUid = user?.uid || null;
+  const bootstrapReady = isAuthBootstrapReady({
+    userUid,
+    authTransactionActive,
+    roleLoading,
+    syncedUid,
+    schoolLoading,
+    schoolLoadedUid,
+  });
+  const setupReady = !userUid || setupCompletedUid === userUid;
+  const isAuthenticatedReady = Boolean(userUid) && bootstrapReady && setupReady;
 
   return (
     <Router>
@@ -144,27 +179,35 @@ function AppRoutes({
           </Link>
         </div>
       )}
-      {user && !setupComplete && <FirebaseSetup onComplete={() => setSetupComplete(true)} />}
+      {user && bootstrapReady && !setupReady && <FirebaseSetup onComplete={onSetupComplete} />}
 
       <ErrorBoundary>
-        <Suspense fallback={
-          <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
-            <div className="w-16 h-16 border-4 border-primary/30 border-t-primary rounded-full animate-spin"></div>
-            <p className="text-primary font-bold animate-pulse">جاري التحميل...</p>
-          </div>
-        }>
-          {(!user || setupComplete) ? (
-            <Routes>
-              <Route path={ROUTES.LOGIN} element={isAuthenticated ? <RoleBasedRedirect /> : <Login />} />
-              <Route path={ROUTES.SIGNUP} element={isAuthenticated ? <RoleBasedRedirect /> : <Signup />} />
-              <Route path="/admin-setup" element={<Navigate to={ROUTES.ADMIN} replace />} />
-              <Route path={ROUTES.PRIVACY_POLICY} element={<PrivacyPolicy />} />
-              <Route path={ROUTES.DATA_DELETION} element={<DataDeletion />} />
-              <Route path={ROUTES.TERMS_OF_SERVICE} element={<TermsOfService />} />
-              <Route
-                path={ROUTES.HOME}
-                element={isAuthenticated ? <Layout /> : <Navigate to={ROUTES.LOGIN} replace />}
-              >
+        <Suspense fallback={<BootstrapLoadingScreen subtitle="جاري تحميل الواجهة..." />}>
+          <Routes>
+            <Route
+              path={ROUTES.LOGIN}
+              element={isAuthenticatedReady ? <RoleBasedRedirect /> : <Login />}
+            />
+            <Route
+              path={ROUTES.SIGNUP}
+              element={isAuthenticatedReady ? <RoleBasedRedirect /> : <Signup />}
+            />
+            <Route path="/admin-setup" element={<Navigate to={ROUTES.ADMIN} replace />} />
+            <Route path={ROUTES.PRIVACY_POLICY} element={<PrivacyPolicy />} />
+            <Route path={ROUTES.DATA_DELETION} element={<DataDeletion />} />
+            <Route path={ROUTES.TERMS_OF_SERVICE} element={<TermsOfService />} />
+            <Route
+              path={ROUTES.HOME}
+              element={
+                !user ? (
+                  <Navigate to={ROUTES.LOGIN} replace />
+                ) : isAuthenticatedReady ? (
+                  <Layout key={user.uid} />
+                ) : (
+                  <BootstrapLoadingScreen subtitle="جاري مزامنة بيانات المؤسسة والرتبة الوظيفية..." />
+                )
+              }
+            >
                 <Route index element={<Dashboard />} />
                   {/* Role Portals */}
                   <Route path={ROUTES.TEACHER_PORTAL.substring(1)} element={<TeacherPortal />} />
@@ -240,16 +283,7 @@ function AppRoutes({
               {/* Catch-all 404 route matching the base path */}
               <Route path="/not-found" element={<NotFound />} />
               <Route path="*" element={<Navigate to="/not-found" replace />} />
-            </Routes>
-          ) : (
-            <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-4">
-              <div className="w-20 h-20 bg-primary/10 rounded-3xl flex items-center justify-center">
-                <div className="w-12 h-12 bg-primary rounded-2xl animate-pulse"></div>
-              </div>
-              <div className="text-xl font-black text-primary animate-pulse">جاري تهيئة النظام...</div>
-              <div className="text-xs text-on-surface/40">قد يستغرق هذا بضع ثوانٍ لأول مرة</div>
-            </div>
-          )}
+          </Routes>
         </Suspense>
       </ErrorBoundary>
     </Router>
@@ -259,33 +293,50 @@ function AppRoutes({
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [setupComplete, setSetupComplete] = useState(false);
+  const [setupCompletedUid, setSetupCompletedUid] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
 
   useEffect(() => {
+    let connTimer: ReturnType<typeof setTimeout> | null = null;
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      syncActiveAuthStorageUid(currentUser?.uid || null);
       setUser(currentUser);
+      setConnectionError(null);
+      if (connTimer) {
+        clearTimeout(connTimer);
+        connTimer = null;
+      }
+
       if (!currentUser) {
-        setSetupComplete(true);
+        setSetupCompletedUid(null);
         resetCachedUserAiKeyStatus();
       } else {
+        setSetupCompletedUid((prev) => (prev === currentUser.uid ? prev : null));
         getUserAiKeyStatus().catch(() => null);
+        const uidSnapshot = currentUser.uid;
+        connTimer = setTimeout(() => {
+          if (auth.currentUser?.uid === uidSnapshot) {
+            testFirestoreConnection(2).then((ok) => {
+              if (!ok && auth.currentUser?.uid === uidSnapshot) {
+                setConnectionError('تنبيه: تعذر الاتصال بخادم Firestore. قد تكون البيانات غير محدثة أو النطاق (Domain) غير مضاف في الإعدادات.');
+              }
+            });
+          }
+        }, 500);
       }
       setLoading(false);
-
-      setTimeout(() => {
-        if (currentUser) {
-          testFirestoreConnection(2).then((ok) => {
-            if (!ok) {
-              setConnectionError('تنبيه: تعذر الاتصال بخادم Firestore. قد تكون البيانات غير محدثة أو النطاق (Domain) غير مضاف في الإعدادات.');
-            }
-          });
-        }
-      }, 500);
     });
     return () => {
+      if (connTimer) clearTimeout(connTimer);
       unsubscribe();
     };
+  }, []);
+
+  const handleSetupComplete = useCallback(() => {
+    const uid = auth.currentUser?.uid || null;
+    if (uid) {
+      setSetupCompletedUid(uid);
+    }
   }, []);
 
   if (loading) {
@@ -311,8 +362,8 @@ export default function App() {
                     <PdfPreviewProvider>
                       <AppRoutes
                         user={user}
-                        setupComplete={setupComplete}
-                        setSetupComplete={setSetupComplete}
+                        setupCompletedUid={setupCompletedUid}
+                        onSetupComplete={handleSetupComplete}
                         connectionError={connectionError}
                         setConnectionError={setConnectionError}
                       />
