@@ -132757,7 +132757,7 @@ async function runGeminiConnectivityProbe(apiKey) {
       }
     }
   });
-  const probeModels = ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
+  const probeModels = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
   const startedAt = Date.now();
   let lastError = null;
   for (const currentModel of probeModels) {
@@ -133084,7 +133084,7 @@ async function startServer() {
       if (contentStr.length > maxLen) {
         return res.status(400).json({ error: "\u062D\u062C\u0645 \u0627\u0644\u0637\u0644\u0628 \u064A\u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u062D\u062F \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647." });
       }
-      const ALLOWED_MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"];
+      const ALLOWED_MODELS = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
       if (!model || !ALLOWED_MODELS.includes(model)) {
         model = "gemini-4-hydrogen";
       }
