@@ -5,6 +5,7 @@ import { PrintPreviewData, DEFAULT_PRINT_SETTINGS } from '../types/printSettings
 import { formatSchoolWithCommune, getCurrentAcademicYear, normalizeLabSignersList, replaceDefaultAndLegacyLabRanks, resolveActiveLabRank } from '../lib/utils';
 import { buildActivityRequestPrintHtml, getActivityPaperDimensions } from '../utils/activityRequestPrintUtils';
 import { buildMinistryHeaderHtml } from './printCore';
+import { buildRtlAutoTableData, getRtlItemCenterX, getRtlItemLeftX } from '../utils/pdfRtlUtils';
 
 export interface SchoolInfo {
   country?: string;
@@ -250,12 +251,12 @@ export class PDFService {
       currentY += 6;
     }
 
-    // Summary Cards
+    // Summary Cards (RTL: first card on the right)
     if (options.summaryCards && options.summaryCards.length > 0) {
       currentY += 2;
       const cardWidth = (pageWidth - margin * 2) / options.summaryCards.length;
       options.summaryCards.forEach((card, idx) => {
-        const x = margin + idx * cardWidth;
+        const x = getRtlItemLeftX(pageWidth, margin, idx, cardWidth);
         doc.setFillColor(248, 250, 246);
         doc.setDrawColor(210, 216, 206);
         doc.roundedRect(x + 1, currentY, cardWidth - 2, 12, 1.5, 1.5, 'FD');
@@ -271,11 +272,16 @@ export class PDFService {
       currentY += 16;
     }
 
-    // Table
+    // Table (RTL column order: logical index 0 rendered on the right)
     if (options.headers && options.headers.length > 0 && options.rows && options.rows.length > 0) {
+      const rtlTable = buildRtlAutoTableData({
+        headers: options.headers,
+        rows: options.rows,
+        formatCell: (cell) => this.processArabic(cell !== null && cell !== undefined ? cell : '—'),
+      });
       autoTable(doc, {
-        head: [options.headers.map(h => this.processArabic(h))],
-        body: options.rows.map(row => row.map(cell => this.processArabic(cell !== null && cell !== undefined ? cell : '—'))),
+        head: rtlTable.head,
+        body: rtlTable.body,
         startY: currentY,
         margin: { left: margin, right: margin },
         styles: {
@@ -494,11 +500,17 @@ export class PDFService {
         this.processArabic(r.equipment || '—')
       ]);
 
-      autoTable(doc, {
-        head: [headers.map(h => this.processArabic(h))],
-        body: tableRows.length > 0 ? tableRows : [[
+      const rtlDailyTable = buildRtlAutoTableData({
+        headers,
+        rows: tableRows.length > 0 ? tableRows : [[
           '1', '—', '—', '—', '—', 'لا توجد حصص مسجلة', '—'
         ]],
+        formatCell: (cell) => this.processArabic(cell !== null && cell !== undefined ? cell : '—'),
+      });
+
+      autoTable(doc, {
+        head: rtlDailyTable.head,
+        body: rtlDailyTable.body,
         startY: currentY,
         margin: { left: margin, right: margin },
         styles: {
@@ -572,7 +584,9 @@ export class PDFService {
     doc.setFontSize(8.5);
     doc.setTextColor(30, 45, 25);
     signers.forEach((s, i) => {
-      const centerX = margin + i * sigColWidth + (sigColWidth / 2);
+      const centerX = getRtlItemCenterX(pageWidth, margin, i, sigColWidth);
+      doc.setFont(fontName, 'bold');
+      doc.setFontSize(8.5);
       doc.text(this.processArabic(s), centerX, currentY, { align: 'center' });
       doc.setFont(fontName, 'normal');
       doc.setFontSize(7);
@@ -913,7 +927,7 @@ export class PDFService {
     currentY += 3;
 
     const equipRows = isBlank
-      ? Array(4).fill(['', '', ''])
+      ? Array(4).fill(['', '', '', ''])
       : (options.equipItems || []).map((e: any, idx: number) => [
           String(idx + 1),
           this.processArabic(e.name || '—'),
@@ -921,9 +935,15 @@ export class PDFService {
           this.processArabic(e.notes || 'جاهزة للاستعمال')
         ]);
 
+    const rtlEquipTable = buildRtlAutoTableData({
+      headers: ['رقم', 'اسم الجهاز / الوسيلة', 'الكمية', 'ملاحظات وحالة العتاد'],
+      rows: equipRows.length > 0 ? equipRows : [['1', '—', '—', '—']],
+      formatCell: (cell) => this.processArabic(cell !== null && cell !== undefined ? cell : ''),
+    });
+
     autoTable(doc, {
-      head: [['رقم', 'اسم الجهاز / الوسيلة', 'الكمية', 'ملاحظات وحالة العتاد'].map(h => this.processArabic(h))],
-      body: equipRows.length > 0 ? equipRows : [['1', '—', '—', '—']],
+      head: rtlEquipTable.head,
+      body: rtlEquipTable.body,
       startY: currentY,
       margin: { left: margin, right: margin },
       styles: { font: fontName, fontSize: 8, halign: 'right', cellPadding: 2 },
@@ -940,7 +960,7 @@ export class PDFService {
     currentY += 3;
 
     const chemRows = isBlank
-      ? Array(3).fill(['', '', '', ''])
+      ? Array(3).fill(['', '', '', '', ''])
       : (options.chemItems || []).map((c: any, idx: number) => [
           String(idx + 1),
           this.processArabic(c.name || '—'),
@@ -949,9 +969,15 @@ export class PDFService {
           this.processArabic(c.notes || '—')
         ]);
 
+    const rtlChemTable = buildRtlAutoTableData({
+      headers: ['رقم', 'اسم المادة الكيميائية', 'الصيغة', 'الكمية المطلوبة', 'ملاحظات واحتياطات'],
+      rows: chemRows.length > 0 ? chemRows : [['1', '—', '—', '—', '—']],
+      formatCell: (cell) => this.processArabic(cell !== null && cell !== undefined ? cell : ''),
+    });
+
     autoTable(doc, {
-      head: [['رقم', 'اسم المادة الكيميائية', 'الصيغة', 'الكمية المطلوبة', 'ملاحظات واحتياطات'].map(h => this.processArabic(h))],
-      body: chemRows.length > 0 ? chemRows : [['1', '—', '—', '—', '—']],
+      head: rtlChemTable.head,
+      body: rtlChemTable.body,
       startY: currentY,
       margin: { left: margin, right: margin },
       styles: { font: fontName, fontSize: 8, halign: 'right', cellPadding: 2 },
@@ -1220,11 +1246,16 @@ export class PDFService {
       currentY += splitContent.length * 5 + 6;
     }
 
-    // Table
+    // Table (RTL column order)
     if (options.hasTable && options.tableHeaders && options.tableRows && options.tableRows.length > 0) {
+      const rtlAdminTable = buildRtlAutoTableData({
+        headers: options.tableHeaders,
+        rows: options.tableRows,
+        formatCell: (cell) => this.processArabic(cell !== null && cell !== undefined ? cell : '—'),
+      });
       autoTable(doc, {
-        head: [options.tableHeaders.map(h => this.processArabic(h))],
-        body: options.tableRows.map(row => row.map(c => this.processArabic(c !== null && c !== undefined ? c : '—'))),
+        head: rtlAdminTable.head,
+        body: rtlAdminTable.body,
         startY: currentY,
         margin: { left: margin, right: margin },
         styles: { font: fontName, fontSize: 8.5, halign: 'right', cellPadding: 2.5 },
@@ -1309,7 +1340,7 @@ export class PDFService {
       const count = normalizedSigners.length;
       const colW = (pageWidth - margin * 2) / count;
       normalizedSigners.forEach((sig, idx) => {
-        const x = margin + idx * colW + (colW / 2);
+        const x = getRtlItemCenterX(pageWidth, margin, idx, colW);
         doc.setFont(fontName, 'bold');
         doc.setFontSize(9);
         doc.setTextColor(30, 45, 25);
@@ -1699,15 +1730,21 @@ export class PDFService {
       ['حالة النشر والوصول', options.isPublic ? 'عام / متاح للجميع' : 'خاص بالمؤسسة']
     ];
 
+    const rtlDetailsTable = buildRtlAutoTableData({
+      rows: details,
+      columnStyles: {
+        0: { fontStyle: 'bold' as const, fillColor: [248, 250, 246] as [number, number, number], cellWidth: 50 },
+        1: { halign: 'right' as const }
+      },
+      formatCell: (cell) => this.processArabic(cell !== null && cell !== undefined ? cell : '—'),
+    });
+
     autoTable(doc, {
-      body: details.map(([k, v]) => [this.processArabic(k), this.processArabic(v)]),
+      body: rtlDetailsTable.body,
       startY: currentY,
       margin: { left: margin, right: margin },
       styles: { font: fontName, fontSize: 9.5, halign: 'right', cellPadding: 3 },
-      columnStyles: {
-        0: { fontStyle: 'bold', fillColor: [248, 250, 246], cellWidth: 50 },
-        1: { halign: 'right' }
-      },
+      columnStyles: rtlDetailsTable.columnStyles,
       theme: 'grid'
     });
     currentY = (doc as any).lastAutoTable?.finalY + 8 || currentY + 40;
@@ -1800,10 +1837,16 @@ export class PDFService {
     doc.text(this.processArabic(title), pageWidth / 2, currentY, { align: 'center' });
     currentY += 6;
 
-    // Table
+    // Table (RTL column order)
+    const rtlGenericTable = buildRtlAutoTableData({
+      headers,
+      rows,
+      formatCell: (cell) => this.processArabic(cell !== null && cell !== undefined ? cell : '—'),
+    });
+
     autoTable(doc, {
-      head: [headers.map(h => this.processArabic(h))],
-      body: rows.map(row => row.map(cell => this.processArabic(cell !== null && cell !== undefined ? cell : '—'))),
+      head: rtlGenericTable.head,
+      body: rtlGenericTable.body,
       startY: currentY,
       margin: { left: margin, right: margin },
       styles: { font: fontName, fontSize: 8, halign: 'right', cellPadding: 2 },
@@ -1878,15 +1921,21 @@ export class PDFService {
       ['الإجراءات الوقائية المقترحة', incident.preventiveMeasures || '—']
     ];
 
+    const rtlIncidentTable = buildRtlAutoTableData({
+      rows: details,
+      columnStyles: {
+        0: { fontStyle: 'bold' as const, fillColor: [253, 248, 248] as [number, number, number], cellWidth: 50 },
+        1: { halign: 'right' as const }
+      },
+      formatCell: (cell) => this.processArabic(cell !== null && cell !== undefined ? cell : '—'),
+    });
+
     autoTable(doc, {
-      body: details.map(([k, v]) => [this.processArabic(k), this.processArabic(v)]),
+      body: rtlIncidentTable.body,
       startY: currentY,
       margin: { left: margin, right: margin },
       styles: { font: fontName, fontSize: 9, halign: 'right', cellPadding: 2.5 },
-      columnStyles: {
-        0: { fontStyle: 'bold', fillColor: [253, 248, 248], cellWidth: 50 },
-        1: { halign: 'right' }
-      },
+      columnStyles: rtlIncidentTable.columnStyles,
       theme: 'grid'
     });
 
