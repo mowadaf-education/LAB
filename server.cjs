@@ -133240,6 +133240,68 @@ function dedupeAndRankWebImages(candidates, maxResults = 24) {
   return accepted;
 }
 
+// src/utils/pdfViewerUtils.ts
+function normalizeExternalPdfUrl(rawUrl) {
+  const trimmed = (rawUrl || "").trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.hostname === "drive.google.com") {
+      const fileMatch = /\/file\/d\/([a-zA-Z0-9_-]+)/.exec(parsed.pathname);
+      if (fileMatch?.[1]) {
+        return `https://drive.google.com/uc?export=download&id=${fileMatch[1]}`;
+      }
+      const idParam = parsed.searchParams.get("id");
+      if (idParam && (parsed.pathname === "/open" || parsed.pathname === "/uc")) {
+        return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(idParam)}`;
+      }
+    }
+    if (parsed.hostname.endsWith("dropbox.com")) {
+      parsed.searchParams.set("dl", "1");
+      return parsed.toString();
+    }
+    return parsed.toString();
+  } catch {
+    return trimmed;
+  }
+}
+function validateSafeExternalPdfUrl(rawUrl) {
+  const normalized = normalizeExternalPdfUrl(rawUrl);
+  if (!normalized || normalized.length > 2048) {
+    throw new Error("\u0631\u0627\u0628\u0637 \u0645\u0644\u0641 PDF \u063A\u064A\u0631 \u0635\u0627\u0644\u062D \u0623\u0648 \u0637\u0648\u064A\u0644 \u062C\u062F\u0627\u064B.");
+  }
+  let parsed;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    throw new Error("\u0635\u064A\u063A\u0629 \u0631\u0627\u0628\u0637 \u0645\u0644\u0641 PDF \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629.");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("\u064A\u064F\u0633\u0645\u062D \u0641\u0642\u0637 \u0628\u0631\u0648\u0627\u0628\u0637 \u0627\u0644\u0645\u0644\u0641\u0627\u062A \u0639\u0628\u0631 HTTPS \u0623\u0648 HTTP.");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("\u0627\u0644\u0631\u0627\u0628\u0637 \u064A\u062D\u062A\u0648\u064A \u0639\u0644\u0649 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0639\u062A\u0645\u0627\u062F \u063A\u064A\u0631 \u0645\u0633\u0645\u0648\u062D \u0628\u0647\u0627.");
+  }
+  if (isBlockedIpOrHost(parsed.hostname)) {
+    throw new Error("\u0644\u0627 \u064A\u0645\u0643\u0646 \u062A\u062D\u0645\u064A\u0644 \u0645\u0644\u0641\u0627\u062A \u0645\u0646 \u0639\u0646\u0627\u0648\u064A\u0646 \u0645\u062D\u0644\u064A\u0629 \u0623\u0648 \u062E\u0627\u0635\u0629 \u0644\u0623\u0633\u0628\u0627\u0628 \u0623\u0645\u0646\u064A\u0629.");
+  }
+  return parsed;
+}
+function hasPdfMagicHeader(bytes) {
+  if (!bytes || bytes.length < 5) return false;
+  const limit = Math.min(bytes.length - 4, 1024);
+  for (let i = 0; i <= limit; i++) {
+    if (bytes[i] === 37 && // %
+    bytes[i + 1] === 80 && // P
+    bytes[i + 2] === 68 && // D
+    bytes[i + 3] === 70 && // F
+    bytes[i + 4] === 45) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // server.ts
 var MemoryStore = class {
   constructor() {
@@ -134150,6 +134212,90 @@ Return JSON with: englishQueries (array of 2 concise search strings focusing on 
       });
     } catch (error) {
       const msg = error?.message && /[\u0600-\u06FF]/.test(error.message) ? error.message : "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u0635\u0648\u0631\u0629 \u0645\u0646 \u0627\u0644\u0648\u064A\u0628 \u0628\u0623\u0645\u0627\u0646. \u062C\u0631\u0628 \u0627\u062E\u062A\u064A\u0627\u0631 \u0646\u062A\u064A\u062C\u0629 \u0623\u062E\u0631\u0649 \u0623\u0648 \u0631\u0641\u0639 \u0627\u0644\u0635\u0648\u0631\u0629 \u0645\u0646 \u062C\u0647\u0627\u0632\u0643.";
+      return res.status(400).json({ error: msg });
+    }
+  });
+  app.post("/api/pdf-proxy", requireAuth, userGeminiLimiter, async (req, res) => {
+    try {
+      const rawUrl = typeof req.body?.url === "string" ? req.body.url.trim() : "";
+      let currentUrl = validateSafeExternalPdfUrl(rawUrl);
+      const MAX_REDIRECTS = 3;
+      const MAX_BYTES = 25 * 1024 * 1024;
+      let finalResponse = null;
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        await assertPublicDnsResolution(currentUrl);
+        const resp = await fetch(currentUrl.toString(), {
+          method: "GET",
+          redirect: "manual",
+          signal: AbortSignal.timeout(15e3),
+          headers: {
+            "User-Agent": "LabEducationDZ/1.0 (https://lab-education.dz)",
+            Accept: "application/pdf,application/x-pdf,application/octet-stream,image/jpeg,image/png,image/webp;q=0.8,*/*;q=0.1"
+          }
+        });
+        if (resp.status >= 300 && resp.status < 400) {
+          const locationHeader = resp.headers.get("location");
+          if (!locationHeader || hop === MAX_REDIRECTS) {
+            return res.status(400).json({ error: "\u062A\u062C\u0627\u0648\u0632 \u0631\u0627\u0628\u0637 \u0627\u0644\u0645\u0644\u0641 \u0639\u062F\u062F \u0627\u0644\u062A\u062D\u0648\u064A\u0644\u0627\u062A \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647\u0627." });
+          }
+          const redirected = new URL(locationHeader, currentUrl);
+          currentUrl = validateSafeExternalPdfUrl(redirected.toString());
+          continue;
+        }
+        finalResponse = resp;
+        break;
+      }
+      if (!finalResponse || !finalResponse.ok) {
+        return res.status(400).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0648\u062B\u064A\u0642\u0629 \u0645\u0646 \u0627\u0644\u0631\u0627\u0628\u0637 \u0627\u0644\u062E\u0627\u0631\u062C\u064A." });
+      }
+      const contentLength = Number(finalResponse.headers.get("content-length") || 0);
+      if (contentLength > MAX_BYTES) {
+        return res.status(400).json({ error: "\u062D\u062C\u0645 \u0627\u0644\u0645\u0644\u0641 \u064A\u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647 (25 MB)." });
+      }
+      const reader = finalResponse.body?.getReader();
+      const chunks = [];
+      let totalSize = 0;
+      if (reader) {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            totalSize += value.byteLength;
+            if (totalSize > MAX_BYTES) {
+              await reader.cancel().catch(() => void 0);
+              return res.status(400).json({ error: "\u062D\u062C\u0645 \u0627\u0644\u0645\u0644\u0641 \u064A\u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647 (25 MB)." });
+            }
+            chunks.push(value);
+          }
+        }
+      } else {
+        const ab = await finalResponse.arrayBuffer();
+        if (ab.byteLength > MAX_BYTES) {
+          return res.status(400).json({ error: "\u062D\u062C\u0645 \u0627\u0644\u0645\u0644\u0641 \u064A\u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647 (25 MB)." });
+        }
+        chunks.push(new Uint8Array(ab));
+        totalSize = ab.byteLength;
+      }
+      if (totalSize === 0) {
+        return res.status(400).json({ error: "\u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0645\u0633\u062A\u0644\u0645 \u0645\u0646 \u0627\u0644\u0631\u0627\u0628\u0637 \u0627\u0644\u062E\u0627\u0631\u062C\u064A \u0641\u0627\u0631\u063A." });
+      }
+      const buffer = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+      const rawMime = (finalResponse.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      const isPdfMagic = hasPdfMagicHeader(new Uint8Array(buffer.subarray(0, 1024)));
+      const isAllowedImage = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"].includes(rawMime);
+      if (!isPdfMagic && !isAllowedImage) {
+        return res.status(400).json({
+          error: "\u0627\u0644\u0645\u0635\u062F\u0631 \u0627\u0644\u062E\u0627\u0631\u062C\u064A \u0644\u0627 \u064A\u0639\u064A\u062F \u0645\u0644\u0641 PDF \u0635\u0627\u0644\u062D\u0627\u064B (\u0642\u062F \u064A\u062A\u0637\u0644\u0628 \u0645\u0635\u0627\u062F\u0642\u0629 \u0623\u0648 \u0631\u0627\u0628\u0637 \u062A\u062D\u0645\u064A\u0644 \u0645\u0628\u0627\u0634\u0631)."
+        });
+      }
+      const outMime = isPdfMagic ? "application/pdf" : rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+      res.setHeader("Content-Type", outMime);
+      res.setHeader("Content-Length", String(buffer.byteLength));
+      res.setHeader("Cache-Control", "private, max-age=300");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      return res.status(200).send(buffer);
+    } catch (error) {
+      const msg = error?.message && /[\u0600-\u06FF]/.test(error.message) ? error.message : "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0645\u0644\u0641 PDF \u0645\u0646 \u0627\u0644\u0645\u0635\u062F\u0631 \u0627\u0644\u062E\u0627\u0631\u062C\u064A \u0639\u0628\u0631 \u0627\u0644\u062E\u0627\u062F\u0645.";
       return res.status(400).json({ error: msg });
     }
   });
