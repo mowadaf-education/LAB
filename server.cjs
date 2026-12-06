@@ -132257,6 +132257,7 @@ var init_schools = __esm({
 var import_express = __toESM(require("express"), 1);
 var import_vite = require("vite");
 var import_path2 = __toESM(require("path"), 1);
+var import_promises = __toESM(require("node:dns/promises"), 1);
 var import_genai2 = require("@google/genai");
 
 // src/lib/firebase-admin.ts
@@ -132539,11 +132540,12 @@ var import_firestore2 = require("firebase-admin/firestore");
 var import_genai = require("@google/genai");
 var USER_AI_SECRETS_COLLECTION = "user_ai_secrets";
 var VaultHttpError = class extends Error {
-  constructor(statusCode, code, message, keySource) {
+  constructor(statusCode, code, message, keySource, canDelegateToFunctions = false) {
     super(message);
     this.statusCode = statusCode;
     this.code = code;
     this.keySource = keySource;
+    this.canDelegateToFunctions = canDelegateToFunctions;
   }
 };
 var ephemeralServerSecret = null;
@@ -132566,6 +132568,14 @@ function getEncryptionSecret() {
     );
   }
   return { secret: ephemeralServerSecret, isEphemeral: true };
+}
+function canDecryptEnvelopeWithSecret(envelope, secret) {
+  try {
+    const plain = decryptApiKey(envelope, secret);
+    return Boolean(plain);
+  } catch {
+    return false;
+  }
 }
 function formatFirestoreTimestamp(value) {
   if (!value) return null;
@@ -132611,7 +132621,7 @@ function sanitizeClientEncryptedEnvelope(raw, expectedUid) {
     keyVersion
   };
 }
-function buildStatusFromDoc(data, persistentEncryption) {
+function buildStatusFromDoc(data, persistentEncryption, secret) {
   const sharedFallbackAvailable = Boolean(getSharedGeminiKey());
   if (!data || !data.encryptedKey) {
     return {
@@ -132622,29 +132632,33 @@ function buildStatusFromDoc(data, persistentEncryption) {
       sharedFallbackAvailable,
       keySource: sharedFallbackAvailable ? "shared" : "none",
       storageMode: "server",
-      persistentEncryption
+      persistentEncryption,
+      needsResave: false
     };
   }
+  const decryptable = canDecryptEnvelopeWithSecret(data, secret);
   return {
     hasPersonalKey: true,
     keyLast4: typeof data.keyLast4 === "string" ? data.keyLast4 : null,
     verifiedAt: formatFirestoreTimestamp(data.verifiedAt),
     updatedAt: formatFirestoreTimestamp(data.updatedAt),
     sharedFallbackAvailable,
-    keySource: "personal",
+    keySource: decryptable ? "personal" : sharedFallbackAvailable ? "shared" : "personal",
     storageMode: "server",
-    persistentEncryption
+    persistentEncryption,
+    needsResave: !decryptable
   };
 }
 async function getUserAiKeyStatus(uid) {
-  const { isEphemeral } = getEncryptionSecret();
+  const { secret, isEphemeral } = getEncryptionSecret();
   const sharedFallbackAvailable = Boolean(getSharedGeminiKey());
   try {
     const db = getAdminFirestore();
     const snap = await db.collection(USER_AI_SECRETS_COLLECTION).doc(uid).get();
     return buildStatusFromDoc(
       snap.exists ? snap.data() : void 0,
-      !isEphemeral
+      !isEphemeral,
+      secret
     );
   } catch (err) {
     if (isVaultInfraUnavailableError(err)) {
@@ -132656,11 +132670,47 @@ async function getUserAiKeyStatus(uid) {
         sharedFallbackAvailable,
         keySource: sharedFallbackAvailable ? "shared" : "none",
         storageMode: "client_firestore",
-        persistentEncryption: !isEphemeral
+        persistentEncryption: !isEphemeral,
+        needsResave: false
       };
     }
     throw err;
   }
+}
+async function verifyStoredEnvelope(uid, clientEncryptedEnvelope) {
+  const { secret, isEphemeral } = getEncryptionSecret();
+  let serverDocData;
+  let adminAvailable = true;
+  try {
+    const db = getAdminFirestore();
+    const snap = await db.collection(USER_AI_SECRETS_COLLECTION).doc(uid).get();
+    serverDocData = snap.exists ? snap.data() : void 0;
+  } catch (err) {
+    if (isVaultInfraUnavailableError(err)) {
+      adminAvailable = false;
+    } else {
+      throw err;
+    }
+  }
+  const envelopeToUse = serverDocData?.encryptedKey ? serverDocData : sanitizeClientEncryptedEnvelope(clientEncryptedEnvelope, uid);
+  const storageMode = adminAvailable && serverDocData?.encryptedKey ? "server" : "client_firestore";
+  if (!envelopeToUse) {
+    return {
+      hasPersonalKey: false,
+      decryptable: false,
+      needsResave: false,
+      persistentEncryption: !isEphemeral,
+      storageMode
+    };
+  }
+  const decryptable = canDecryptEnvelopeWithSecret(envelopeToUse, secret);
+  return {
+    hasPersonalKey: true,
+    decryptable,
+    needsResave: !decryptable,
+    persistentEncryption: !isEphemeral,
+    storageMode
+  };
 }
 async function saveUserAiKey(uid, rawApiKey) {
   const validation = validateGeminiApiKeyFormat(rawApiKey);
@@ -132694,7 +132744,8 @@ async function saveUserAiKey(uid, rawApiKey) {
       sharedFallbackAvailable,
       keySource: "personal",
       storageMode: "server",
-      persistentEncryption: !isEphemeral
+      persistentEncryption: !isEphemeral,
+      needsResave: false
     };
   } catch (err) {
     if (isVaultInfraUnavailableError(err)) {
@@ -132707,6 +132758,7 @@ async function saveUserAiKey(uid, rawApiKey) {
         keySource: "personal",
         storageMode: "client_firestore",
         persistentEncryption: !isEphemeral,
+        needsResave: false,
         encryptedEnvelope: {
           uid,
           ...envelope
@@ -132730,7 +132782,8 @@ async function deleteUserAiKey(uid) {
       sharedFallbackAvailable,
       keySource: sharedFallbackAvailable ? "shared" : "none",
       storageMode: "server",
-      persistentEncryption: !isEphemeral
+      persistentEncryption: !isEphemeral,
+      needsResave: false
     };
   } catch (err) {
     if (isVaultInfraUnavailableError(err)) {
@@ -132742,7 +132795,8 @@ async function deleteUserAiKey(uid) {
         sharedFallbackAvailable,
         keySource: sharedFallbackAvailable ? "shared" : "none",
         storageMode: "client_firestore",
-        persistentEncryption: !isEphemeral
+        persistentEncryption: !isEphemeral,
+        needsResave: false
       };
     }
     throw err;
@@ -132822,7 +132876,7 @@ async function testUserAiKey(uid, candidateApiKey, clientEncryptedEnvelope) {
   const envelopeToUse = serverDocData?.encryptedKey ? serverDocData : sanitizeClientEncryptedEnvelope(clientEncryptedEnvelope, uid);
   const storageMode = adminAvailable && serverDocData?.encryptedKey ? "server" : "client_firestore";
   if (envelopeToUse) {
-    const { secret } = getEncryptionSecret();
+    const { secret, isEphemeral } = getEncryptionSecret();
     let decrypted;
     try {
       decrypted = decryptApiKey(envelopeToUse, secret);
@@ -132830,8 +132884,9 @@ async function testUserAiKey(uid, candidateApiKey, clientEncryptedEnvelope) {
       throw new VaultHttpError(
         500,
         "VAULT_DECRYPT_FAILED",
-        "\u062A\u0639\u0630\u0631 \u0641\u0643 \u062A\u0634\u0641\u064A\u0631 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0645\u062D\u0641\u0648\u0638. \u064A\u0631\u062C\u0649 \u0625\u0639\u0627\u062F\u0629 \u062D\u0641\u0638 \u0645\u0641\u062A\u0627\u062D\u0643 \u0627\u0644\u0634\u062E\u0635\u064A.",
-        "personal"
+        "\u062A\u0639\u0630\u0631 \u0641\u0643 \u062A\u0634\u0641\u064A\u0631 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0634\u062E\u0635\u064A \u0627\u0644\u0645\u062D\u0641\u0648\u0638. \u064A\u0631\u062C\u0649 \u0625\u0639\u0627\u062F\u0629 \u062D\u0641\u0638\u0647 \u0623\u0648 \u0625\u0632\u0627\u0644\u062A\u0647 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A.",
+        "personal",
+        isEphemeral
       );
     }
     try {
@@ -132879,6 +132934,7 @@ async function testUserAiKey(uid, candidateApiKey, clientEncryptedEnvelope) {
 }
 async function resolveGeminiKeyForUser(uid, options) {
   const sharedKey = getSharedGeminiKey();
+  let vaultDecryptFailed = false;
   if (uid) {
     let serverEnvelope = null;
     try {
@@ -132902,7 +132958,7 @@ async function resolveGeminiKeyForUser(uid, options) {
     }
     const envelopeToUse = serverEnvelope || sanitizeClientEncryptedEnvelope(options?.encryptedEnvelope, uid);
     if (envelopeToUse) {
-      const { secret } = getEncryptionSecret();
+      const { secret, isEphemeral } = getEncryptionSecret();
       try {
         const decrypted = decryptApiKey(envelopeToUse, secret);
         return {
@@ -132911,12 +132967,22 @@ async function resolveGeminiKeyForUser(uid, options) {
           keyLast4: envelopeToUse.keyLast4 || decrypted.slice(-4)
         };
       } catch {
+        vaultDecryptFailed = true;
+        if (isEphemeral && sharedKey) {
+          return {
+            apiKey: sharedKey,
+            keySource: "shared",
+            keyLast4: null,
+            vaultDecryptFailed: true
+          };
+        }
         if (options?.preferPersonalKey || !sharedKey) {
           throw new VaultHttpError(
             500,
             "VAULT_DECRYPT_FAILED",
             "\u062A\u0639\u0630\u0631 \u0641\u0643 \u062A\u0634\u0641\u064A\u0631 \u0627\u0644\u0645\u0641\u062A\u0627\u062D \u0627\u0644\u0634\u062E\u0635\u064A \u0627\u0644\u0645\u062D\u0641\u0648\u0638. \u064A\u0631\u062C\u0649 \u0625\u0639\u0627\u062F\u0629 \u062D\u0641\u0638\u0647 \u0623\u0648 \u0625\u0632\u0627\u0644\u062A\u0647 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A.",
-            "personal"
+            "personal",
+            isEphemeral
           );
         }
       }
@@ -132933,8 +132999,245 @@ async function resolveGeminiKeyForUser(uid, options) {
   return {
     apiKey: sharedKey,
     keySource: "shared",
-    keyLast4: null
+    keyLast4: null,
+    ...vaultDecryptFailed ? { vaultDecryptFailed: true } : {}
   };
+}
+
+// src/utils/webImageSearchUtils.ts
+var ARABIC_TO_SCIENTIFIC_MAP = [
+  [/ثلاث(ي|ية)\s*الأ?عناق|ballon\s*tricol|three[- ]?neck/i, "three neck round bottom flask laboratory glassware"],
+  [/ثنائ(ي|ية)\s*الأ?عناق|ballon\s*bicol|two[- ]?neck/i, "two neck round bottom flask laboratory"],
+  [/أنبوب\s*تيل|thiele/i, "Thiele tube melting point laboratory glassware"],
+  [/غراهام|graham|مكثف\s*حلزوني|مبرد\s*حلزوني|spiral\s*condenser|coil\s*condenser/i, "Graham condenser spiral coil laboratory glassware"],
+  [/ليبيق|liebig/i, "Liebig condenser laboratory glassware"],
+  [/أليهن|الييهن|allihn|كروي.*مكثف|مكثف.*كروي|bulb\s*condenser/i, "Allihn condenser laboratory glassware"],
+  [/ديان\s*ستارك|dean[- ]?stark/i, "Dean-Stark apparatus laboratory glassware"],
+  [/سوكسليه|soxhlet/i, "Soxhlet extractor laboratory glassware"],
+  [/فيغرو|vigreux/i, "Vigreux distilling column laboratory glassware"],
+  [/كيب|kipp/i, "Kipp apparatus gas generator laboratory"],
+  [/بوخنر|buchner|بوشنر/i, "Buchner funnel vacuum filtration laboratory"],
+  [/حوجلة\s*شفط|ترشيح\s*بالشفط|فراغ|fiole\s*[àa]\s*vide|filter\s*flask|vacuum\s*flask/i, "Buchner filtering flask vacuum laboratory"],
+  [/قمع\s*(فصل|الإ?بانة)|حباب\s*الإ?بانة|ampoule\s*[àa]\s*d[ée]canter|separatory\s*funnel/i, "separatory funnel laboratory glassware"],
+  [/قمع\s*(إضافة|تنقيط)|ampoule\s*de\s*coul[ée]e|dropping\s*funnel/i, "dropping funnel pressure equalizing laboratory glassware"],
+  [/قمع\s*ترشيح|entonnoir|filter\s*funnel/i, "glass filter funnel laboratory"],
+  [/حوجلة\s*عيارية|fiole\s*jaug[ée]e|volumetric\s*flask/i, "volumetric flask laboratory glassware"],
+  [/حوجلة\s*مخروطية|إرلنماير|ارلنماير|erlenmeyer|conical\s*flask/i, "Erlenmeyer conical flask laboratory glassware"],
+  [/حوجلة\s*كروية|ballon\s*[àa]\s*fond\s*rond|round[- ]?bottom/i, "round bottom boiling flask laboratory glassware"],
+  [/بيشر|كأس\s*مدرج|b[ée]cher|beaker/i, "laboratory glass beaker graduated"],
+  [/مخبار\s*مدرج|[ée]prouvette\s*gradu[ée]e|graduated\s*cylinder/i, "graduated cylinder glass laboratory"],
+  [/سحاحة|burette/i, "glass titration burette laboratory"],
+  [/ماصة\s*عيارية|pipette\s*jaug[ée]e|volumetric\s*pipette/i, "volumetric bulb pipette glass laboratory"],
+  [/ماصة\s*مدرجة|pipette\s*gradu[ée]e|graduated\s*pipette/i, "graduated pipette glass laboratory"],
+  [/ماصة\s*باستور|pasteur\s*pipette/i, "Pasteur pipette glass dropper laboratory"],
+  [/مكبس\s*ماصة|بروببيت|propipette|pipette\s*filler/i, "pipette filler bulb laboratory"],
+  [/أنبوب\s*اختبار.*ذراع|side[- ]?arm.*tube/i, "side arm test tube laboratory glassware"],
+  [/أنبوب.*حرف\s*u|tube\s*en\s*u|u[- ]?tube/i, "U-tube glass laboratory electrolysis"],
+  [/أنبوب\s*اختبار|tube\s*[àa]\s*essais|test\s*tube/i, "glass test tube laboratory"],
+  [/ساق\s*تحريك|قضيب\s*زجاجي|agitateur|stirring\s*rod/i, "glass stirring rod laboratory"],
+  [/مبرد|مكثف|r[ée]frig[ée]rant|condenser/i, "laboratory glass condenser"],
+  [/مجفف|dessiccateur|desiccator/i, "glass desiccator laboratory"],
+  [/ناقوس\s*(فراغ|زجاجي)|cloche\s*[àa]\s*vide|bell\s*jar/i, "glass vacuum bell jar laboratory"],
+  [/علبة\s*بيتري|بتري|bo[îi]te\s*de\s*petri|petri\s*dish/i, "glass Petri dish laboratory"],
+  [/زجاجة\s*ساعة|verre\s*de\s*montre|watch\s*glass/i, "glass watch glass laboratory"],
+  [/جفنة|بوتقة|creuset|capsule|crucible|evaporating\s*dish/i, "porcelain crucible evaporating dish laboratory"],
+  [/هاون|مدقة|mortier|mortar\s*and\s*pestle/i, "porcelain mortar and pestle laboratory"],
+  [/حوض\s*ت?بلور|cristallisoir|crystallizing\s*dish/i, "glass crystallizing dish laboratory"],
+  [/قارورة\s*وولف|دريكسل|woulfe|drechsel/i, "gas washing bottle glass laboratory"],
+  [/قارورة\s*غسيل|بيسيت|pissette|wash\s*bottle/i, "laboratory wash bottle squirt"],
+  [/قارورة\s*قطارة|تقطير|compte[- ]?gouttes|dropper\s*bottle/i, "glass dropper reagent bottle laboratory"],
+  [/قارورة\s*كواشف|زجاجة\s*كاشف|flacon.*r[ée]actif|reagent\s*bottle/i, "glass reagent bottle laboratory"],
+  [/مقياس\s*حرارة|محرار|thermom[èe]tre|thermometer/i, "laboratory glass thermometer"],
+  [/مصباح\s*كحولي|lampe\s*[àa]\s*alcool|alcohol\s*lamp|burner/i, "glass alcohol burner lamp laboratory"],
+  [/محقنة\s*غاز|seringue\s*[àa]\s*gaz|gas\s*syringe/i, "glass gas syringe laboratory"],
+  [/شرائح\s*مجهر|lames|microscope\s*slide/i, "microscope glass slides laboratory"],
+  [/مقياس\s*كثافة|هيدرومتر|densim[èe]tre|hydrometer/i, "glass hydrometer laboratory"],
+  [/بيكنومتر|pycnometer|pycnom[èe]tre/i, "glass pycnometer specific gravity bottle laboratory"],
+  [/انبوبة\s*شعرية|أنبوب\s*شعري|capillary/i, "melting point capillary tubes laboratory"],
+  [/ميزان\s*حرارة|ترمومتر/i, "laboratory glass thermometer"]
+];
+var GENERAL_ARABIC_REPLACEMENTS = [
+  [/حوجلة|دورق/g, "flask"],
+  [/مخبار/g, "cylinder"],
+  [/مكثف|مبرد/g, "condenser"],
+  [/قمع/g, "funnel"],
+  [/أنبوب/g, "tube"],
+  [/قارورة|زجاجة/g, "bottle"],
+  [/كأس/g, "beaker"],
+  [/مخبري|مخبرية|زجاجي|زجاجية/g, "laboratory glassware"],
+  [/مدرج|مدرجة/g, "graduated"],
+  [/عيارية|عياري/g, "volumetric"],
+  [/خزفي|خزفية/g, "porcelain"]
+];
+function isBlockedIpOrHost(hostnameOrIp) {
+  const cleaned = (hostnameOrIp || "").trim().toLowerCase().replace(/^\[|\]$/g, "").split("%")[0];
+  if (!cleaned) return true;
+  if (cleaned === "localhost" || cleaned === "0.0.0.0" || cleaned === "::" || cleaned === "::1" || cleaned.endsWith(".localhost") || cleaned.endsWith(".local") || cleaned.endsWith(".internal") || cleaned.endsWith(".localdomain")) {
+    return true;
+  }
+  if (cleaned.startsWith("::ffff:")) {
+    const mapped = cleaned.slice("::ffff:".length);
+    if (mapped.includes(".")) {
+      return isBlockedIpOrHost(mapped);
+    }
+    const hexParts = mapped.split(":");
+    if (hexParts.length === 2 && /^[0-9a-f]{1,4}$/i.test(hexParts[0]) && /^[0-9a-f]{1,4}$/i.test(hexParts[1])) {
+      const hi = parseInt(hexParts[0], 16);
+      const lo = parseInt(hexParts[1], 16);
+      const dotted = `${hi >> 8 & 255}.${hi & 255}.${lo >> 8 & 255}.${lo & 255}`;
+      return isBlockedIpOrHost(dotted);
+    }
+  }
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(cleaned);
+  if (ipv4Match) {
+    const octets = ipv4Match.slice(1).map(Number);
+    if (octets.some((o) => o < 0 || o > 255)) return true;
+    const [a, b] = octets;
+    if (a === 0) return true;
+    if (a === 10) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 192 && b === 0 && octets[2] === 0) return true;
+    if (a === 192 && b === 0 && octets[2] === 2) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (cleaned.includes(":")) {
+    const firstHextet = cleaned.split(":")[0] || "0";
+    if (/^[0-9a-f]{1,4}$/i.test(firstHextet)) {
+      const val = parseInt(firstHextet, 16);
+      if ((val & 65024) === 64512) return true;
+      if ((val & 65472) === 65152) return true;
+      if ((val & 65280) === 65280) return true;
+    }
+    return false;
+  }
+  if (!cleaned.includes(".") || /^\d+$/.test(cleaned)) {
+    return true;
+  }
+  return false;
+}
+function validateSafeExternalImageUrl(rawUrl) {
+  const trimmed = (rawUrl || "").trim();
+  if (!trimmed || trimmed.length > 2048) {
+    throw new Error("\u0631\u0627\u0628\u0637 \u0627\u0644\u0635\u0648\u0631\u0629 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D \u0623\u0648 \u0637\u0648\u064A\u0644 \u062C\u062F\u0627\u064B.");
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("\u0635\u064A\u063A\u0629 \u0631\u0627\u0628\u0637 \u0627\u0644\u0635\u0648\u0631\u0629 \u063A\u064A\u0631 \u0635\u0627\u0644\u062D\u0629.");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("\u064A\u064F\u0633\u0645\u062D \u0641\u0642\u0637 \u0628\u0631\u0648\u0627\u0628\u0637 \u0627\u0644\u0635\u0648\u0631 \u0639\u0628\u0631 HTTPS \u0623\u0648 HTTP.");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("\u0627\u0644\u0631\u0627\u0628\u0637 \u064A\u062D\u062A\u0648\u064A \u0639\u0644\u0649 \u0628\u064A\u0627\u0646\u0627\u062A \u0627\u0639\u062A\u0645\u0627\u062F \u063A\u064A\u0631 \u0645\u0633\u0645\u0648\u062D \u0628\u0647\u0627.");
+  }
+  if (isBlockedIpOrHost(parsed.hostname)) {
+    throw new Error("\u0644\u0627 \u064A\u0645\u0643\u0646 \u062C\u0644\u0628 \u0627\u0644\u0635\u0648\u0631 \u0645\u0646 \u0639\u0646\u0627\u0648\u064A\u0646 \u0645\u062D\u0644\u064A\u0629 \u0623\u0648 \u062E\u0627\u0635\u0629 \u0644\u0623\u0633\u0628\u0627\u0628 \u0623\u0645\u0646\u064A\u0629.");
+  }
+  return parsed;
+}
+function expandGlasswareWebSearchQueries(rawQuery, extraHint) {
+  const clean = (rawQuery || "").trim();
+  const combined = `${clean} ${extraHint || ""}`.trim();
+  if (!combined) return [];
+  const queries = /* @__PURE__ */ new Set();
+  for (const [pattern, mappedQuery] of ARABIC_TO_SCIENTIFIC_MAP) {
+    if (pattern.test(combined)) {
+      queries.add(mappedQuery);
+    }
+  }
+  const latinOnly = clean.replace(/[^\x20-\x7EÀ-ÿ]/g, " ").replace(/\s+/g, " ").trim();
+  if (latinOnly.length >= 3) {
+    const hasLabContext = /(lab|glass|verre|flask|beaker|burette|pipette|funnel|condenser|fiole|ballon|tube|éprouvette)/i.test(
+      latinOnly
+    );
+    queries.add(hasLabContext ? latinOnly : `${latinOnly} laboratory glassware`);
+  }
+  if (queries.size === 0 && clean) {
+    let rough = clean;
+    for (const [pat, rep] of GENERAL_ARABIC_REPLACEMENTS) {
+      rough = rough.replace(pat, ` ${rep} `);
+    }
+    const asciiRough = rough.replace(/[^\x20-\x7E]/g, " ").replace(/\s+/g, " ").trim();
+    if (asciiRough.length >= 3) {
+      queries.add(`${asciiRough} laboratory glassware`);
+    }
+  }
+  if (clean && queries.size < 3) {
+    queries.add(clean);
+  }
+  return Array.from(queries).slice(0, 4);
+}
+var BLOCKED_IMAGE_EXTENSIONS = /\.(svg|pdf|djvu|tif|tiff|ogv|webm|mp4|mp3)$/i;
+function isPreferredRasterImageCandidate(candidate) {
+  const targetUrl = (candidate.thumbUrl || candidate.url || "").trim();
+  if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) return false;
+  const mime = (candidate.mimeType || "").toLowerCase();
+  if (mime) {
+    if (mime.includes("svg") || mime.includes("pdf") || mime.includes("tiff") || mime.includes("djvu")) {
+      return false;
+    }
+    if (!mime.startsWith("image/")) {
+      return false;
+    }
+  }
+  try {
+    const pathname = new URL(candidate.url || targetUrl).pathname;
+    if (BLOCKED_IMAGE_EXTENSIONS.test(pathname) && !candidate.thumbUrl) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  if (typeof candidate.width === "number" && candidate.width > 0 && candidate.width < 90) {
+    return false;
+  }
+  if (typeof candidate.height === "number" && candidate.height > 0 && candidate.height < 90) {
+    return false;
+  }
+  return true;
+}
+function dedupeAndRankWebImages(candidates, maxResults = 24) {
+  const seen = /* @__PURE__ */ new Set();
+  const accepted = [];
+  const sourcePriority = {
+    Wikipedia: 3,
+    "Wikimedia Commons": 2,
+    Openverse: 1,
+    Web: 0
+  };
+  const sorted = [...candidates].sort((a, b) => {
+    const scoreA = (sourcePriority[a.sourceName] || 0) * 100 + (a.mimeType === "image/png" || a.mimeType === "image/jpeg" ? 20 : 0);
+    const scoreB = (sourcePriority[b.sourceName] || 0) * 100 + (b.mimeType === "image/png" || b.mimeType === "image/jpeg" ? 20 : 0);
+    return scoreB - scoreA;
+  });
+  for (const item of sorted) {
+    if (!isPreferredRasterImageCandidate({
+      url: item.fullUrl,
+      thumbUrl: item.thumbUrl,
+      mimeType: item.mimeType,
+      width: item.width,
+      height: item.height
+    })) {
+      continue;
+    }
+    const dedupeKey = item.fullUrl.split("?")[0].toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    accepted.push({
+      ...item,
+      title: (item.title || "\u0635\u0648\u0631\u0629 \u0645\u062E\u0628\u0631\u064A\u0629 \u0645\u0646 \u0627\u0644\u0648\u064A\u0628").replace(/^File:/i, "").replace(/\.[^.]+$/, "").slice(0, 120)
+    });
+    if (accepted.length >= maxResults) break;
+  }
+  return accepted;
 }
 
 // server.ts
@@ -133020,7 +133323,8 @@ async function startServer() {
       return res.status(error.statusCode).json({
         error: error.message,
         code: error.code,
-        ...error.keySource ? { keySource: error.keySource } : {}
+        ...error.keySource ? { keySource: error.keySource } : {},
+        ...error.canDelegateToFunctions ? { canDelegateToFunctions: true } : {}
       });
     }
     const isDev = process.env.NODE_ENV !== "production";
@@ -133033,6 +133337,15 @@ async function startServer() {
     try {
       const status = await getUserAiKeyStatus(req.user.uid);
       return res.status(200).json(status);
+    } catch (error) {
+      return sendVaultError(res, error);
+    }
+  });
+  app.post("/api/user/ai-key/verify", requireAuth, async (req, res) => {
+    try {
+      const clientEnvelope = req.body?.encryptedEnvelope;
+      const result = await verifyStoredEnvelope(req.user.uid, clientEnvelope);
+      return res.status(200).json(result);
     } catch (error) {
       return sendVaultError(res, error);
     }
@@ -133114,7 +133427,14 @@ async function startServer() {
         try {
           const response = await ai.models.generateContent({ model: currentModel, contents, config: safeConfig });
           res.setHeader("X-AI-Key-Source", resolvedKeySource);
-          return res.status(200).json({ text: response.text, keySource: resolvedKeySource });
+          if (resolvedKey.vaultDecryptFailed) {
+            res.setHeader("X-AI-Vault-Reset-Needed", "1");
+          }
+          return res.status(200).json({
+            text: response.text,
+            keySource: resolvedKeySource,
+            ...resolvedKey.vaultDecryptFailed ? { vaultNeedsResave: true } : {}
+          });
         } catch (err) {
           lastError = err;
           const classified = classifyGeminiApiError(err, resolvedKeySource);
@@ -133137,6 +133457,164 @@ async function startServer() {
       }
       const isDev = process.env.NODE_ENV !== "production";
       if (isDev) console.error("Gemini error:", error);
+      const classified = classifyGeminiApiError(error, resolvedKeySource);
+      return res.status(classified.statusCode).json({
+        error: classified.code === "AI_REQUEST_FAILED" && isDev && error?.message ? error.message : classified.messageAr,
+        code: classified.code,
+        keySource: resolvedKeySource
+      });
+    }
+  });
+  app.post("/api/gemini/transcribe", requireAuth, userGeminiLimiter, async (req, res) => {
+    let resolvedKeySource = "shared";
+    try {
+      const preferPersonalKey = Boolean(req.body?.preferPersonalKey);
+      const encryptedEnvelope = req.body?.encryptedEnvelope;
+      const resolvedKey = await resolveGeminiKeyForUser(req.user?.uid, {
+        preferPersonalKey,
+        encryptedEnvelope
+      });
+      resolvedKeySource = resolvedKey.keySource;
+      const apiKey = resolvedKey.apiKey;
+      const rawAudioBase64 = typeof req.body?.audioBase64 === "string" ? req.body.audioBase64.trim() : "";
+      const rawMimeType = typeof req.body?.mimeType === "string" ? req.body.mimeType.trim().split(";")[0] : "audio/webm";
+      const languageHint = typeof req.body?.languageHint === "string" ? req.body.languageHint.trim().slice(0, 120) : "Arabic or French";
+      if (!rawAudioBase64) {
+        return res.status(400).json({ error: "\u0644\u0645 \u064A\u062A\u0645 \u0627\u0633\u062A\u0644\u0627\u0645 \u0623\u064A \u062A\u0633\u062C\u064A\u0644 \u0635\u0648\u062A\u064A \u0644\u0644\u0646\u0633\u062E." });
+      }
+      if (rawAudioBase64.length > 5e6) {
+        return res.status(400).json({ error: "\u0645\u062F\u0629 \u0627\u0644\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0635\u0648\u062A\u064A \u062A\u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u062D\u062F \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647." });
+      }
+      const ALLOWED_AUDIO_MIME = [
+        "audio/webm",
+        "audio/mp3",
+        "audio/mpeg",
+        "audio/wav",
+        "audio/ogg",
+        "audio/mp4",
+        "audio/aac"
+      ];
+      const safeMimeType = ALLOWED_AUDIO_MIME.includes(rawMimeType) ? rawMimeType : "audio/webm";
+      const ai = new import_genai2.GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build"
+          }
+        }
+      });
+      const response = await ai.models.generateContent({
+        model: "gemini-3.5-transcribe",
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType: safeMimeType,
+                data: rawAudioBase64
+              }
+            },
+            {
+              text: `Transcribe this voice recording accurately as clean plain text in ${languageHint}. Keep scientific terms and numbers accurate. Return only the transcribed text without extra commentary.`
+            }
+          ]
+        }
+      });
+      res.setHeader("X-AI-Key-Source", resolvedKeySource);
+      if (resolvedKey.vaultDecryptFailed) {
+        res.setHeader("X-AI-Vault-Reset-Needed", "1");
+      }
+      return res.status(200).json({
+        text: (response.text ?? "").trim(),
+        keySource: resolvedKeySource,
+        ...resolvedKey.vaultDecryptFailed ? { vaultNeedsResave: true } : {}
+      });
+    } catch (error) {
+      if (error instanceof VaultHttpError) {
+        return sendVaultError(res, error);
+      }
+      const isDev = process.env.NODE_ENV !== "production";
+      if (isDev) console.error("Gemini transcribe error:", error);
+      const classified = classifyGeminiApiError(error, resolvedKeySource);
+      return res.status(classified.statusCode).json({
+        error: classified.code === "AI_REQUEST_FAILED" && isDev && error?.message ? error.message : classified.messageAr,
+        code: classified.code,
+        keySource: resolvedKeySource
+      });
+    }
+  });
+  app.post("/api/gemini/tts", requireAuth, userGeminiLimiter, async (req, res) => {
+    let resolvedKeySource = "shared";
+    try {
+      const preferPersonalKey = Boolean(req.body?.preferPersonalKey);
+      const encryptedEnvelope = req.body?.encryptedEnvelope;
+      const resolvedKey = await resolveGeminiKeyForUser(req.user?.uid, {
+        preferPersonalKey,
+        encryptedEnvelope
+      });
+      resolvedKeySource = resolvedKey.keySource;
+      const apiKey = resolvedKey.apiKey;
+      const rawText = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+      if (!rawText) {
+        return res.status(400).json({ error: "\u0627\u0644\u0646\u0635 \u0627\u0644\u0645\u0637\u0644\u0648\u0628 \u0642\u0631\u0627\u0621\u062A\u0647 \u0635\u0648\u062A\u064A\u0627\u064B \u0641\u0627\u0631\u063A." });
+      }
+      const safeText = rawText.slice(0, 3500);
+      const allowedVoices = ["Puck", "Charon", "Kore", "Fenrir", "Zephyr"];
+      const requestedVoice = typeof req.body?.voiceName === "string" ? req.body.voiceName.trim() : "Kore";
+      const voiceName = allowedVoices.includes(requestedVoice) ? requestedVoice : "Kore";
+      const styleHint = typeof req.body?.style === "string" && req.body.style.trim() ? req.body.style.trim().slice(0, 160) : "Clear, calm, articulate Modern Standard Arabic laboratory assistant";
+      const ttsAi = new import_genai2.GoogleGenAI({
+        apiKey,
+        apiVersion: "v1beta",
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build"
+          }
+        }
+      });
+      const response = await ttsAi.models.generateContent({
+        model: "gemini-3.8-flash-lite-tts",
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: safeText,
+                speechMetadata: {
+                  style: styleHint
+                }
+              }
+            ]
+          }
+        ],
+        config: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName }
+            }
+          }
+        }
+      });
+      const audioBase64 = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!audioBase64) {
+        return res.status(502).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u0648\u0644\u064A\u062F \u0627\u0644\u0635\u0648\u062A \u0645\u0646 \u0646\u0645\u0648\u0630\u062C Gemini TTS." });
+      }
+      res.setHeader("X-AI-Key-Source", resolvedKeySource);
+      if (resolvedKey.vaultDecryptFailed) {
+        res.setHeader("X-AI-Vault-Reset-Needed", "1");
+      }
+      return res.status(200).json({
+        audioBase64,
+        mimeType: "audio/wav",
+        keySource: resolvedKeySource,
+        ...resolvedKey.vaultDecryptFailed ? { vaultNeedsResave: true } : {}
+      });
+    } catch (error) {
+      if (error instanceof VaultHttpError) {
+        return sendVaultError(res, error);
+      }
+      const isDev = process.env.NODE_ENV !== "production";
+      if (isDev) console.error("Gemini TTS error:", error);
       const classified = classifyGeminiApiError(error, resolvedKeySource);
       return res.status(classified.statusCode).json({
         error: classified.code === "AI_REQUEST_FAILED" && isDev && error?.message ? error.message : classified.messageAr,
@@ -133325,6 +133803,9 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
           const rawText = (response.text ?? "{}").trim();
           const parsed = JSON.parse(rawText);
           res.setHeader("X-AI-Key-Source", resolvedKeySource);
+          if (resolvedKey.vaultDecryptFailed) {
+            res.setHeader("X-AI-Vault-Reset-Needed", "1");
+          }
           return res.status(200).json(parsed);
         } catch (err) {
           lastError = err;
@@ -133352,6 +133833,324 @@ Return strictly structured JSON using professional Algerian Arabic scientific te
         code: classified.code,
         keySource: resolvedKeySource
       });
+    }
+  });
+  const WEB_SEARCH_HEADERS = {
+    "User-Agent": "LabEducationDZ/1.0 (https://lab-education.dz; laboratory catalog image curation)",
+    Accept: "application/json"
+  };
+  async function assertPublicDnsResolution(urlObj) {
+    const host = urlObj.hostname.replace(/^\[|\]$/g, "");
+    if (isBlockedIpOrHost(host)) {
+      throw new Error("\u0644\u0627 \u064A\u0645\u0643\u0646 \u0627\u0644\u0627\u062A\u0635\u0627\u0644 \u0628\u0639\u0646\u0627\u0648\u064A\u0646 \u0645\u062D\u0644\u064A\u0629 \u0623\u0648 \u062E\u0627\u0635\u0629 \u0644\u0623\u0633\u0628\u0627\u0628 \u0623\u0645\u0646\u064A\u0629.");
+    }
+    const isLiteralIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
+    if (isLiteralIp) return;
+    const lookedUp = await import_promises.default.lookup(host, { all: true });
+    if (!lookedUp || lookedUp.length === 0) {
+      throw new Error("\u062A\u0639\u0630\u0631 \u062D\u0644 \u0627\u0633\u0645 \u0627\u0644\u0646\u0637\u0627\u0642 \u0627\u0644\u062E\u0627\u0635 \u0628\u0627\u0644\u0635\u0648\u0631\u0629.");
+    }
+    for (const entry of lookedUp) {
+      if (isBlockedIpOrHost(entry.address)) {
+        throw new Error("\u0639\u0646\u0648\u0627\u0646 \u0627\u0644\u062E\u0627\u062F\u0645 \u0627\u0644\u0647\u062F\u0641 \u063A\u064A\u0631 \u0645\u0633\u0645\u0648\u062D \u0628\u0647 \u0644\u0623\u0633\u0628\u0627\u0628 \u0623\u0645\u0646\u064A\u0629.");
+      }
+    }
+  }
+  async function searchWikimediaCommons(query) {
+    try {
+      const apiUrl = new URL("https://commons.wikimedia.org/w/api.php");
+      apiUrl.searchParams.set("action", "query");
+      apiUrl.searchParams.set("generator", "search");
+      apiUrl.searchParams.set("gsrnamespace", "6");
+      apiUrl.searchParams.set("gsrsearch", query);
+      apiUrl.searchParams.set("gsrlimit", "12");
+      apiUrl.searchParams.set("prop", "imageinfo");
+      apiUrl.searchParams.set("iiprop", "url|mime|size|extmetadata");
+      apiUrl.searchParams.set("iiurlwidth", "640");
+      apiUrl.searchParams.set("format", "json");
+      const resp = await fetch(apiUrl.toString(), {
+        headers: WEB_SEARCH_HEADERS,
+        signal: AbortSignal.timeout(7e3)
+      });
+      if (!resp.ok) return [];
+      const data = await resp.json().catch(() => null);
+      const pages = data?.query?.pages ? Object.values(data.query.pages) : [];
+      const out = [];
+      for (const page of pages) {
+        const info = page?.imageinfo?.[0];
+        if (!info) continue;
+        const mime = String(info.mime || "");
+        if (!/^image\/(jpeg|png|webp)$/i.test(mime)) continue;
+        const fullUrl = String(info.thumburl || info.url || "");
+        const thumbUrl = String(info.thumburl || info.url || "");
+        if (!fullUrl) continue;
+        const rawLicense = info.extmetadata?.LicenseShortName?.value || "Wikimedia Commons";
+        out.push({
+          id: `commons_${page.pageid || out.length}`,
+          title: String(page.title || query),
+          thumbUrl,
+          fullUrl,
+          sourceName: "Wikimedia Commons",
+          sourcePageUrl: info.descriptionurl ? String(info.descriptionurl) : void 0,
+          license: String(rawLicense).replace(/<[^>]+>/g, "").slice(0, 80),
+          width: Number(info.thumbwidth || info.width) || void 0,
+          height: Number(info.thumbheight || info.height) || void 0,
+          mimeType: mime
+        });
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+  async function searchWikipediaPageImages(lang, query) {
+    try {
+      const apiUrl = new URL(`https://${lang}.wikipedia.org/w/api.php`);
+      apiUrl.searchParams.set("action", "query");
+      apiUrl.searchParams.set("generator", "search");
+      apiUrl.searchParams.set("gsrsearch", query);
+      apiUrl.searchParams.set("gsrlimit", "8");
+      apiUrl.searchParams.set("prop", "pageimages|info");
+      apiUrl.searchParams.set("inprop", "url");
+      apiUrl.searchParams.set("piprop", "thumbnail|original");
+      apiUrl.searchParams.set("pithumbsize", "640");
+      apiUrl.searchParams.set("format", "json");
+      const resp = await fetch(apiUrl.toString(), {
+        headers: WEB_SEARCH_HEADERS,
+        signal: AbortSignal.timeout(7e3)
+      });
+      if (!resp.ok) return [];
+      const data = await resp.json().catch(() => null);
+      const pages = data?.query?.pages ? Object.values(data.query.pages) : [];
+      const out = [];
+      for (const page of pages) {
+        const thumbSrc = page?.thumbnail?.source || page?.original?.source;
+        if (!thumbSrc) continue;
+        if (/\.svg(\?|$)/i.test(String(thumbSrc))) continue;
+        out.push({
+          id: `wp_${lang}_${page.pageid || out.length}`,
+          title: String(page.title || query),
+          thumbUrl: String(thumbSrc),
+          fullUrl: String(page?.thumbnail?.source || page?.original?.source || thumbSrc),
+          sourceName: "Wikipedia",
+          sourcePageUrl: page.fullurl ? String(page.fullurl) : void 0,
+          license: "Wikipedia / CC",
+          width: Number(page?.thumbnail?.width) || void 0,
+          height: Number(page?.thumbnail?.height) || void 0
+        });
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+  async function searchOpenverseImages(query) {
+    try {
+      const apiUrl = new URL("https://api.openverse.org/v1/images/");
+      apiUrl.searchParams.set("q", query);
+      apiUrl.searchParams.set("page_size", "10");
+      const resp = await fetch(apiUrl.toString(), {
+        headers: WEB_SEARCH_HEADERS,
+        signal: AbortSignal.timeout(7e3)
+      });
+      if (!resp.ok) return [];
+      const data = await resp.json().catch(() => null);
+      const results = Array.isArray(data?.results) ? data.results : [];
+      const out = [];
+      for (const item of results) {
+        const fullUrl = String(item?.url || item?.thumbnail || "");
+        const thumbUrl = String(item?.thumbnail || item?.url || "");
+        if (!fullUrl || !thumbUrl) continue;
+        out.push({
+          id: `ov_${String(item.id || out.length)}`,
+          title: String(item.title || query),
+          thumbUrl,
+          fullUrl,
+          sourceName: "Openverse",
+          sourcePageUrl: item.foreign_landing_url ? String(item.foreign_landing_url) : void 0,
+          license: item.license ? String(item.license).toUpperCase() : "Openverse",
+          width: Number(item.width) || void 0,
+          height: Number(item.height) || void 0
+        });
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+  app.post("/api/glassware/web-image-search", requireAuth, userGeminiLimiter, async (req, res) => {
+    try {
+      const rawQuery = typeof req.body?.query === "string" ? req.body.query.trim().slice(0, 240) : "";
+      const designationFr = typeof req.body?.designationFr === "string" ? req.body.designationFr.trim().slice(0, 240) : "";
+      const useAiExpansion = req.body?.useAiExpansion !== false;
+      if (!rawQuery && !designationFr) {
+        return res.status(400).json({ error: "\u064A\u0631\u062C\u0649 \u0643\u062A\u0627\u0628\u0629 \u0627\u0633\u0645 \u0627\u0644\u0623\u062F\u0627\u0629 \u0627\u0644\u0632\u062C\u0627\u062C\u064A\u0629 \u0623\u0648 \u0648\u0635\u0641\u0647\u0627 \u0644\u0644\u0628\u062D\u062B \u0639\u0644\u0649 \u0627\u0644\u0648\u064A\u0628." });
+      }
+      const deterministicQueries = expandGlasswareWebSearchQueries(rawQuery, designationFr);
+      let aiSearchQueries = [];
+      let suggestedLabelAr = "";
+      let suggestedLabelFr = "";
+      if (useAiExpansion) {
+        try {
+          const resolvedKey = await resolveGeminiKeyForUser(req.user?.uid, {
+            preferPersonalKey: Boolean(req.body?.preferPersonalKey),
+            encryptedEnvelope: req.body?.encryptedEnvelope
+          });
+          if (resolvedKey?.apiKey) {
+            const ai = new import_genai2.GoogleGenAI({
+              apiKey: resolvedKey.apiKey,
+              httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+            });
+            const aiResp = await Promise.race([
+              ai.models.generateContent({
+                model: "gemini-4-hydrogen",
+                contents: `Translate and refine this laboratory glassware query into concise English/French scientific image search keywords suitable for Wikimedia Commons and Wikipedia.
+Input query: "${rawQuery}"
+French hint: "${designationFr}"
+Return JSON with: englishQueries (array of 2 concise search strings focusing on the apparatus itself), labelAr (clean Arabic name), labelFr (accurate French name).`,
+                config: {
+                  responseMimeType: "application/json",
+                  responseSchema: {
+                    type: import_genai2.Type.OBJECT,
+                    properties: {
+                      englishQueries: { type: import_genai2.Type.ARRAY, items: { type: import_genai2.Type.STRING } },
+                      labelAr: { type: import_genai2.Type.STRING },
+                      labelFr: { type: import_genai2.Type.STRING }
+                    },
+                    required: ["englishQueries", "labelAr", "labelFr"]
+                  }
+                }
+              }),
+              new Promise((resolve) => setTimeout(() => resolve(null), 4500))
+            ]);
+            const rawText = aiResp?.text?.trim();
+            if (rawText) {
+              const parsed = JSON.parse(rawText);
+              if (Array.isArray(parsed?.englishQueries)) {
+                aiSearchQueries = parsed.englishQueries.map((s) => String(s || "").trim()).filter(Boolean).slice(0, 2);
+              }
+              if (typeof parsed?.labelAr === "string") suggestedLabelAr = parsed.labelAr.trim();
+              if (typeof parsed?.labelFr === "string") suggestedLabelFr = parsed.labelFr.trim();
+            }
+          }
+        } catch {
+        }
+      }
+      const combinedQueries = Array.from(/* @__PURE__ */ new Set([...aiSearchQueries, ...deterministicQueries])).slice(0, 3);
+      const primaryEngQuery = combinedQueries[0] || rawQuery || designationFr;
+      const secondaryQuery = combinedQueries[1] || primaryEngQuery;
+      const searchTasks = [
+        searchWikipediaPageImages("en", primaryEngQuery),
+        searchWikimediaCommons(primaryEngQuery),
+        searchOpenverseImages(primaryEngQuery)
+      ];
+      if (secondaryQuery !== primaryEngQuery) {
+        searchTasks.push(searchWikimediaCommons(secondaryQuery));
+      }
+      if (designationFr) {
+        searchTasks.push(searchWikipediaPageImages("fr", designationFr));
+      }
+      if (/[\u0600-\u06FF]/.test(rawQuery)) {
+        searchTasks.push(searchWikipediaPageImages("ar", rawQuery));
+      }
+      const batches = await Promise.all(searchTasks);
+      const merged = dedupeAndRankWebImages(batches.flat(), 24);
+      const sourcesUsed = Array.from(new Set(merged.map((m) => m.sourceName)));
+      return res.status(200).json({
+        results: merged,
+        searchedQueries: combinedQueries,
+        aiSuggestedLabelAr: suggestedLabelAr || void 0,
+        aiSuggestedLabelFr: suggestedLabelFr || void 0,
+        sourcesUsed
+      });
+    } catch (error) {
+      const isDev = process.env.NODE_ENV !== "production";
+      if (isDev) console.error("Web image search error:", error);
+      return res.status(500).json({
+        error: "\u062D\u062F\u062B \u062E\u0637\u0623 \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u0628\u062D\u062B \u0639\u0646 \u0627\u0644\u0635\u0648\u0631 \u0639\u0644\u0649 \u0627\u0644\u0648\u064A\u0628. \u064A\u0631\u062C\u0649 \u0627\u0644\u0645\u062D\u0627\u0648\u0644\u0629 \u0645\u062C\u062F\u062F\u0627\u064B."
+      });
+    }
+  });
+  app.post("/api/glassware/fetch-web-image", requireAuth, userGeminiLimiter, async (req, res) => {
+    try {
+      const rawUrl = typeof req.body?.url === "string" ? req.body.url.trim() : "";
+      let currentUrl = validateSafeExternalImageUrl(rawUrl);
+      const MAX_REDIRECTS = 2;
+      const MAX_BYTES = 5e6;
+      let finalResponse = null;
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        await assertPublicDnsResolution(currentUrl);
+        const resp = await fetch(currentUrl.toString(), {
+          method: "GET",
+          redirect: "manual",
+          signal: AbortSignal.timeout(1e4),
+          headers: {
+            "User-Agent": "LabEducationDZ/1.0 (https://lab-education.dz)",
+            Accept: "image/jpeg,image/png,image/webp,image/gif;q=0.9,*/*;q=0.1"
+          }
+        });
+        if (resp.status >= 300 && resp.status < 400) {
+          const locationHeader = resp.headers.get("location");
+          if (!locationHeader || hop === MAX_REDIRECTS) {
+            return res.status(400).json({ error: "\u062A\u062C\u0627\u0648\u0632 \u0631\u0627\u0628\u0637 \u0627\u0644\u0635\u0648\u0631\u0629 \u0639\u062F\u062F \u0627\u0644\u062A\u062D\u0648\u064A\u0644\u0627\u062A \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647\u0627." });
+          }
+          const redirected = new URL(locationHeader, currentUrl);
+          currentUrl = validateSafeExternalImageUrl(redirected.toString());
+          continue;
+        }
+        finalResponse = resp;
+        break;
+      }
+      if (!finalResponse || !finalResponse.ok) {
+        return res.status(400).json({ error: "\u062A\u0639\u0630\u0631 \u062A\u062D\u0645\u064A\u0644 \u0627\u0644\u0635\u0648\u0631\u0629 \u0645\u0646 \u0627\u0644\u0645\u0635\u062F\u0631 \u0627\u0644\u062E\u0627\u0631\u062C\u064A." });
+      }
+      const rawMime = (finalResponse.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      const ALLOWED_RASTER_MIME = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"];
+      if (!ALLOWED_RASTER_MIME.includes(rawMime)) {
+        return res.status(400).json({ error: "\u0627\u0644\u0645\u0644\u0641 \u0627\u0644\u0645\u0633\u062A\u0647\u062F\u0641 \u0644\u064A\u0633 \u0635\u0648\u0631\u0629 \u0631\u0642\u0645\u064A\u0629 \u0645\u062F\u0639\u0648\u0645\u0629 (JPG / PNG / WEBP)." });
+      }
+      const contentLength = Number(finalResponse.headers.get("content-length") || 0);
+      if (contentLength > MAX_BYTES) {
+        return res.status(400).json({ error: "\u062D\u062C\u0645 \u0627\u0644\u0635\u0648\u0631\u0629 \u064A\u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647 (5 MB)." });
+      }
+      const reader = finalResponse.body?.getReader();
+      const chunks = [];
+      let totalSize = 0;
+      if (reader) {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            totalSize += value.byteLength;
+            if (totalSize > MAX_BYTES) {
+              await reader.cancel().catch(() => void 0);
+              return res.status(400).json({ error: "\u062D\u062C\u0645 \u0627\u0644\u0635\u0648\u0631\u0629 \u064A\u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647 (5 MB)." });
+            }
+            chunks.push(value);
+          }
+        }
+      } else {
+        const ab = await finalResponse.arrayBuffer();
+        if (ab.byteLength > MAX_BYTES) {
+          return res.status(400).json({ error: "\u062D\u062C\u0645 \u0627\u0644\u0635\u0648\u0631\u0629 \u064A\u062A\u062C\u0627\u0648\u0632 \u0627\u0644\u062D\u062F \u0627\u0644\u0623\u0642\u0635\u0649 \u0627\u0644\u0645\u0633\u0645\u0648\u062D \u0628\u0647 (5 MB)." });
+        }
+        chunks.push(new Uint8Array(ab));
+        totalSize = ab.byteLength;
+      }
+      if (totalSize === 0) {
+        return res.status(400).json({ error: "\u0645\u0644\u0641 \u0627\u0644\u0635\u0648\u0631\u0629 \u0627\u0644\u0645\u0633\u062A\u0644\u0645 \u0641\u0627\u0631\u063A." });
+      }
+      const buffer = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+      const normalizedMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+      const dataUrl = `data:${normalizedMime};base64,${buffer.toString("base64")}`;
+      return res.status(200).json({
+        dataUrl,
+        mimeType: normalizedMime,
+        bytes: totalSize
+      });
+    } catch (error) {
+      const msg = error?.message && /[\u0600-\u06FF]/.test(error.message) ? error.message : "\u062A\u0639\u0630\u0631 \u062C\u0644\u0628 \u0627\u0644\u0635\u0648\u0631\u0629 \u0645\u0646 \u0627\u0644\u0648\u064A\u0628 \u0628\u0623\u0645\u0627\u0646. \u062C\u0631\u0628 \u0627\u062E\u062A\u064A\u0627\u0631 \u0646\u062A\u064A\u062C\u0629 \u0623\u062E\u0631\u0649 \u0623\u0648 \u0631\u0641\u0639 \u0627\u0644\u0635\u0648\u0631\u0629 \u0645\u0646 \u062C\u0647\u0627\u0632\u0643.";
+      return res.status(400).json({ error: msg });
     }
   });
   app.post("/api/admin/ai-insights", requireAuth, userGeminiLimiter, async (req, res) => {
