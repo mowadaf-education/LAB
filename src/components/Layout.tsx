@@ -3,8 +3,6 @@ import { auth, db, isProjectOwner } from '../firebase';
 import { signOut, onAuthStateChanged } from 'firebase/auth';
 import { queryClient } from '../lib/queryClient';
 import { clearUserScopedStorage } from '../utils/authSessionBootstrap';
-import { queryClient } from '../lib/queryClient';
-import { clearUserScopedStorage } from '../utils/authSessionBootstrap';
 import {
   LayoutDashboard,
   FlaskConical,
@@ -67,6 +65,7 @@ import { useUserRole } from '../context/UserRoleContext';
 import { useSystemConfig } from '../context/SystemConfigContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { useSchool } from '../context/SchoolContext';
+import { usePageAi } from '../context/PageAiContext';
 import RoleProtectedRoute from './RoleProtectedRoute';
 import StatutoryProfileModal from './StatutoryProfileModal';
 import AccountStatusGate from './layout/AccountStatusGate';
@@ -87,6 +86,7 @@ export default function Layout() {
     setIsStatutoryModalOpen,
   } = useUserRole();
   const { openPrintSettingsModal } = usePrintSettings();
+  const { openCopilot } = usePageAi();
   const { jobTitle } = useSchool();
   const activeLabRank = resolveActiveLabRank(jobTitle, userProfile?.grade);
   const { config: systemConfig, isRouteEffectivelyAllowed } = useSystemConfig();
@@ -443,6 +443,7 @@ export default function Layout() {
           onOpenQRScanner={() => setIsQRScannerOpen(true)}
           onOpenPrintSettings={openPrintSettingsModal}
           onOpenSearch={() => setIsSearchOpen(true)}
+          onOpenCopilot={() => openCopilot()}
           onOpenStatutoryModal={() => setIsStatutoryModalOpen(true)}
           onLogout={handleLogout}
           currentRole={currentRole}

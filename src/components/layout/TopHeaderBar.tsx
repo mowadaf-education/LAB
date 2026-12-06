@@ -15,6 +15,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   Sun,
   Wallet,
 } from 'lucide-react';
@@ -38,6 +39,7 @@ interface TopHeaderBarProps {
   onOpenQRScanner: () => void;
   onOpenPrintSettings: () => void;
   onOpenSearch: () => void;
+  onOpenCopilot: () => void;
   onOpenStatutoryModal: () => void;
   onLogout: () => void;
   currentRole: UserRole;
@@ -55,6 +57,7 @@ export default function TopHeaderBar({
   onOpenQRScanner,
   onOpenPrintSettings,
   onOpenSearch,
+  onOpenCopilot,
   onOpenStatutoryModal,
   onLogout,
   currentRole,
@@ -147,10 +150,21 @@ export default function TopHeaderBar({
           <Printer size={20} />
         </button>
 
+        <button
+          type="button"
+          onClick={onOpenCopilot}
+          title="المساعد الذكي للصفحة (Ctrl+I)"
+          aria-label="المساعد الذكي للصفحة"
+          className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-primary text-on-primary hover:bg-primary/90 text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+        >
+          <Sparkles size={15} className="shrink-0" />
+          <span className="hidden sm:inline">مساعد AI</span>
+        </button>
+
         <div className="relative hidden md:block">
           <button
             onClick={onOpenSearch}
-            className="bg-surface-container-high border-none rounded-xl py-2 pe-10 ps-4 w-60 text-sm text-start text-outline/70 hover:bg-surface-container-highest transition-all flex items-center justify-between"
+            className="bg-surface-container-high border-none rounded-xl py-2 pe-10 ps-4 w-52 text-sm text-start text-outline/70 hover:bg-surface-container-highest transition-all flex items-center justify-between"
           >
             <span>{t('header.search_quick', 'بحث سريع...')}</span>
             <span className="text-[10px] bg-surface-container-low px-1.5 py-0.5 rounded border border-outline/10">⌘K</span>

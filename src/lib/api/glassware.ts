@@ -1,6 +1,7 @@
 import { queryClient } from '../queryClient';
 import { db, auth, getUserCollection } from '../../firebase';
 import { writeBatch, doc, getDocs, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import type { GlasswareImageKey } from '../../data/glasswareCatalogData';
 
 export type GlasswareStatus = 'جيدة' | 'مكسورة' | 'تحتاج إصلاح' | 'مفقودة';
 
@@ -14,6 +15,8 @@ export interface GlasswareItem {
   status: GlasswareStatus;
   location: string;
   notes: string;
+  imageKey?: GlasswareImageKey;
+  imageUrl?: string;
   createdAt?: any;
   updatedAt?: any;
 }
@@ -231,6 +234,44 @@ export const updateGlassware = async (id: string, data: Partial<GlasswareItem>):
   syncQueryCache(updatedList);
   const found = updatedList.find((item) => item.id === id);
   return found || ({ id, ...cleaned } as GlasswareItem);
+};
+
+export const updateGlasswareBulk = async (
+  updates: { id: string; data: Partial<GlasswareItem> }[]
+): Promise<void> => {
+  const normalized = updates
+    .filter((u) => Boolean(u.id))
+    .map((u) => ({ id: u.id, data: stripUndefined(u.data) }));
+  if (normalized.length === 0) return;
+
+  const targetSchoolIds = getTargetSchoolIds();
+  if (targetSchoolIds.length > 0 && auth.currentUser) {
+    const commitPromises: Promise<void>[] = [];
+    for (const schoolId of targetSchoolIds) {
+      for (let i = 0; i < normalized.length; i += 400) {
+        const chunk = normalized.slice(i, i + 400);
+        const batch = writeBatch(db);
+        chunk.forEach(({ id, data }) => {
+          const docRef = doc(getUserCollection(schoolId, 'glassware_inventory'), id);
+          batch.set(docRef, { ...data, updatedAt: serverTimestamp() }, { merge: true });
+        });
+        commitPromises.push(batch.commit());
+      }
+    }
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      await Promise.all(commitPromises);
+    } else {
+      void Promise.allSettled(commitPromises);
+    }
+  }
+
+  const patchMap = new Map(normalized.map((u) => [u.id, u.data]));
+  const existing = getExistingCachedItems();
+  const updatedList = existing.map((item) => {
+    const patch = patchMap.get(item.id);
+    return patch ? { ...item, ...patch } : item;
+  });
+  syncQueryCache(updatedList);
 };
 
 export const deleteGlassware = async (id: string): Promise<void> => {

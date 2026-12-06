@@ -20,9 +20,11 @@ import {
   GlasswareCatalogTemplate,
   GlasswareCategoryId,
   GlasswareImageKey,
+  mergeGlasswareStudioGallery,
   resolveImageForGlasswareKey,
 } from '../data/glasswareCatalog';
 import { GlasswareItem } from '../lib/api/glassware';
+import { GlasswareStudioLibraryItem } from '../lib/api/glasswareStudioImages';
 import { identifyGlasswareWithAI } from '../services/geminiService';
 import { AiServiceError } from '../utils/aiEndpointUtils';
 import UserAiKeyQuickPrompt from './UserAiKeyQuickPrompt';
@@ -43,6 +45,7 @@ interface GlasswareSmartAIModalProps {
   isOpen: boolean;
   onClose: () => void;
   fullCatalog: readonly GlasswareCatalogTemplate[];
+  customStudioImages?: readonly GlasswareStudioLibraryItem[];
   initialQuery?: string;
   onConfirmAdd: (result: {
     template: GlasswareCatalogTemplate;
@@ -60,25 +63,11 @@ const SAMPLE_PROMPTS = [
   'كأس تبلور زجاجي بحافة ملساء 500 ml',
 ];
 
-const STUDIO_GALLERY_ITEMS: Array<{ key: GlasswareImageKey; label: string; image: string }> =
-  GLASSWARE_CATALOG.reduce<Array<{ key: GlasswareImageKey; label: string; image: string }>>(
-    (acc, tpl) => {
-      if (!acc.some(entry => entry.key === tpl.imageKey)) {
-        acc.push({
-          key: tpl.imageKey,
-          label: tpl.nameAr,
-          image: GLASSWARE_IMAGE_MAP[tpl.imageKey],
-        });
-      }
-      return acc;
-    },
-    []
-  );
-
 export default function GlasswareSmartAIModal({
   isOpen,
   onClose,
   fullCatalog,
+  customStudioImages = [],
   initialQuery,
   onConfirmAdd,
 }: GlasswareSmartAIModalProps) {
@@ -100,6 +89,7 @@ export default function GlasswareSmartAIModal({
   const [hasDraft, setHasDraft] = useState(false);
   const [imageSourceMode, setImageSourceMode] = useState<'studio_catalog' | 'uploaded_studio'>('studio_catalog');
   const [selectedImageKey, setSelectedImageKey] = useState<GlasswareImageKey>('beaker');
+  const [selectedCustomStudioKey, setSelectedCustomStudioKey] = useState<string | null>(null);
 
   // Editable draft fields
   const [nameAr, setNameAr] = useState('');
@@ -123,6 +113,11 @@ export default function GlasswareSmartAIModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const studioGalleryItems = useMemo(
+    () => mergeGlasswareStudioGallery(customStudioImages),
+    [customStudioImages]
+  );
+
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg(null);
@@ -134,6 +129,7 @@ export default function GlasswareSmartAIModal({
     setAiConfidenceNote('');
     setMatchedCatalogId('');
     setImageSourceMode('studio_catalog');
+    setSelectedCustomStudioKey(null);
     setAddToCatalog(true);
     setAddToStock(true);
     setQueryText(initialQuery || '');
@@ -143,8 +139,11 @@ export default function GlasswareSmartAIModal({
     if (imageSourceMode === 'uploaded_studio' && normalizedStudioUrl) {
       return normalizedStudioUrl;
     }
-    return resolveImageForGlasswareKey(selectedImageKey);
-  }, [imageSourceMode, normalizedStudioUrl, selectedImageKey]);
+    if (selectedCustomStudioKey) {
+      return resolveImageForGlasswareKey(selectedCustomStudioKey, customStudioImages);
+    }
+    return resolveImageForGlasswareKey(selectedImageKey, customStudioImages);
+  }, [imageSourceMode, normalizedStudioUrl, selectedCustomStudioKey, selectedImageKey, customStudioImages]);
 
   const processFileOrDataUrl = async (source: File | string) => {
     setErrorMsg(null);
@@ -364,6 +363,12 @@ export default function GlasswareSmartAIModal({
           status: 'جيدة',
           location: template.defaultLocation,
           notes: `${template.material} · ${template.thermalResistance}`,
+          imageKey: selectedImageKey,
+          ...(imageSourceMode === 'uploaded_studio' && normalizedStudioUrl
+            ? { imageUrl: normalizedStudioUrl }
+            : selectedCustomStudioKey
+            ? { imageUrl: activePreviewImage }
+            : {}),
         },
       });
       onClose();
@@ -656,30 +661,44 @@ export default function GlasswareSmartAIModal({
                       يمكنك اعتماد صورة الاستوديو المقترحة آلياً أو اختيار أقرب شكل منفرد من مكتبة الصور القياسية أدناه:
                     </p>
                     <div className="grid grid-cols-5 sm:grid-cols-6 gap-1.5 max-h-40 overflow-y-auto p-1.5 rounded-xl bg-surface border border-outline/10">
-                      {STUDIO_GALLERY_ITEMS.map(item => (
-                        <button
-                          key={item.key}
-                          type="button"
-                          onClick={() => {
-                            setSelectedImageKey(item.key);
-                            setImageSourceMode('studio_catalog');
-                          }}
-                          title={item.label}
-                          aria-label={`اختيار صورة ${item.label}`}
-                          className={cn(
-                            'aspect-[4/3] rounded-lg overflow-hidden border-2 transition-all bg-[#dfe3e8]',
-                            imageSourceMode === 'studio_catalog' && selectedImageKey === item.key
-                              ? 'border-primary ring-2 ring-primary/25 scale-[1.03]'
-                              : 'border-transparent hover:border-outline/40 opacity-85 hover:opacity-100'
-                          )}
-                        >
-                          <img
-                            src={item.image}
-                            alt={item.label}
-                            className="w-full h-full object-cover"
-                          />
-                        </button>
-                      ))}
+                      {studioGalleryItems.map(item => {
+                        const isItemSelected =
+                          imageSourceMode === 'studio_catalog' &&
+                          (item.isCustomStudio
+                            ? selectedCustomStudioKey === item.key
+                            : !selectedCustomStudioKey && selectedImageKey === item.key);
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => {
+                              if (item.isCustomStudio) {
+                                setSelectedCustomStudioKey(item.key);
+                                const inferred = inferCategoryAndImageKey(`${item.labelAr} ${item.labelFr}`);
+                                setSelectedImageKey(inferred.imageKey);
+                              } else {
+                                setSelectedCustomStudioKey(null);
+                                setSelectedImageKey(item.key as GlasswareImageKey);
+                              }
+                              setImageSourceMode('studio_catalog');
+                            }}
+                            title={item.labelAr}
+                            aria-label={`اختيار صورة ${item.labelAr}`}
+                            className={cn(
+                              'aspect-[4/3] rounded-lg overflow-hidden border-2 transition-all bg-[#dfe3e8]',
+                              isItemSelected
+                                ? 'border-primary ring-2 ring-primary/25 scale-[1.03]'
+                                : 'border-transparent hover:border-outline/40 opacity-85 hover:opacity-100'
+                            )}
+                          >
+                            <img
+                              src={item.image}
+                              alt={item.labelAr}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>

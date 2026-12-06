@@ -258,6 +258,38 @@
       },
       "required": ["id", "nameAr", "designationFr", "type", "category"]
     },
+    "glassware_studio_image": {
+      "title": "Approved Studio Glassware Image Library Entity",
+      "description": "Web-searched or studio-normalized glassware photographs saved to expand the approved studio gallery.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "key": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "labelAr": { "type": "string", "maxLength": 180 },
+        "labelFr": { "type": "string", "maxLength": 180 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "heating_mixing",
+            "volumetric_measuring",
+            "titration_pipetting",
+            "tubes_rods",
+            "distillation_separation",
+            "biology_containers",
+            "storage_general"
+          ]
+        },
+        "image": { "type": "string", "maxLength": 450000 },
+        "sourceUrl": { "type": "string", "maxLength": 1024 },
+        "sourcePageUrl": { "type": "string", "maxLength": 1024 },
+        "sourceName": { "type": "string", "maxLength": 120 },
+        "license": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "key", "labelAr", "labelFr", "category", "image", "createdBy", "updatedAt"]
+    },
     "teacher_claim": {
       "title": "Teacher Claim Index Entity",
       "description": "Verification index mapping normalized functional code to school, teacher metadata, and claimed Firebase Auth UID (without exposing PII email/phone).",
@@ -435,6 +467,10 @@
     "schools/{userId}/glassware_models": {
       "schema": "glassware_model",
       "description": "School-isolated custom, AI-added, and auto-detected glassware catalog models."
+    },
+    "schools/{userId}/glassware_studio_images": {
+      "schema": "glassware_studio_image",
+      "description": "School-isolated expanded approved studio glassware image gallery imported from web search or custom photos."
     },
     "schools/{userId}/glassware_inventory": {
       "schema": "generic_school_record",

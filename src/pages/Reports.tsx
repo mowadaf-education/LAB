@@ -5,6 +5,7 @@ import { usePrintSettings } from '../context/PrintSettingsContext';
 import { addDoc, serverTimestamp, getDocs, onSnapshot, query, orderBy } from 'firebase/firestore';
 import { auth, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
 import { useNavigate } from 'react-router-dom';
+import { useRegisterPageAi } from '../context/PageAiContext';
 import { ROUTES } from '../config/routes';
 import {
   FileText,
@@ -286,6 +287,50 @@ export default function Reports() {
       icon: Wrench,
     },
   ];
+
+  useRegisterPageAi({
+    pageId: 'periodic-reports',
+    titleAr: 'التقارير الإحصائية الدورية',
+    snapshotSummary: useMemo(
+      () => ({
+        draftTitle,
+        periodType,
+        selectedMonth,
+        selectedTerm,
+        selectedYear,
+        stats,
+        subjectBreakdown,
+        weeklyActivity,
+        archivedCount: archivedPeriodic.length,
+        currentNotes: notes,
+      }),
+      [
+        draftTitle,
+        periodType,
+        selectedMonth,
+        selectedTerm,
+        selectedYear,
+        stats,
+        subjectBreakdown,
+        weeklyActivity,
+        archivedPeriodic.length,
+        notes,
+      ]
+    ),
+    editableFieldsHint: [
+      { key: 'notes', label: 'الخلاصة والتوصيات الإدارية والبيداغوجية للتقرير', currentValue: notes },
+    ],
+    onApplyProposal: (proposal, selectedKeys) => {
+      const map = Object.fromEntries(
+        proposal.fields.filter((f) => selectedKeys.includes(f.key)).map((f) => [f.key, f.proposedValue])
+      );
+      const nextNotes = map.notes || map.summary || proposal.draftText || '';
+      if (nextNotes) {
+        setNotes(nextNotes);
+        notify('تم إدراج خلاصة التقرير المقترحة في خانة الملاحظات للمراجعة والحفظ.', 'success');
+      }
+    },
+  });
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto px-4 sm:px-6 pb-24 rtl font-sans" dir="rtl">

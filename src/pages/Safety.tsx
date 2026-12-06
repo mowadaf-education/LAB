@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useSchool } from '../context/SchoolContext';
+import { useRegisterPageAi } from '../context/PageAiContext';
 import { onSnapshot, query, addDoc, serverTimestamp, orderBy, limit, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { getUserCollection } from '../firebase';
 import { useFeedback } from '../context/FeedbackContext';
@@ -267,6 +268,73 @@ export default function Safety() {
   const validEquipRatio = safetyItems.length > 0
     ? Math.round((safetyItems.filter((item) => item.status === 'صالح').length / safetyItems.length) * 100)
     : 0;
+
+  useRegisterPageAi({
+    pageId: 'safety-management',
+    titleAr: 'السلامة والأمان المخبري',
+    supportsCamera: true,
+    snapshotSummary: useMemo(
+      () => ({
+        safetyItemsCount: safetyItems.length,
+        validEquipRatio,
+        daysSinceLastIncident,
+        nextAuditDate: auditSchedule.nextDateIso,
+        auditDaysLeft: auditSchedule.daysLeft,
+        incidentsCount: incidents.length,
+        recentIncidents: incidents.slice(0, 6).map((inc) => ({
+          type: inc.type,
+          severity: inc.severity,
+          status: inc.status,
+          description: inc.description,
+        })),
+        safetyItemsSample: safetyItems.slice(0, 8).map((s) => ({
+          name: s.name,
+          type: s.type,
+          status: s.status,
+          lastCheck: s.lastCheck,
+        })),
+      }),
+      [safetyItems, validEquipRatio, daysSinceLastIncident, auditSchedule, incidents]
+    ),
+    editableFieldsHint: [
+      { key: 'nameAr', label: 'اسم معدات السلامة أو وصف الحادث', currentValue: newEquip.name || '' },
+      { key: 'status', label: 'الحالة التشغيلية', currentValue: newEquip.status || 'صالح' },
+      { key: 'notes', label: 'توصيات الوقاية والملاحظات', currentValue: newIncident.description || '' },
+    ],
+    onApplyImageInspection: (inspection, editedFields) => {
+      const nameVal = (editedFields.nameAr || inspection.detectedNameAr || '').trim();
+      const statusText = (editedFields.status || inspection.conditionStatus || '').toLowerCase();
+      const mappedStatus: 'صالح' | 'تحتاج تحديث' | 'منتهي' =
+        statusText.includes('منته') || statusText.includes('expired')
+          ? 'منتهي'
+          : statusText.includes('عطل') ||
+            statusText.includes('تالف') ||
+            statusText.includes('صيانة') ||
+            statusText.includes('تحديث')
+          ? 'تحتاج تحديث'
+          : 'صالح';
+      setEditingEquip(null);
+      setNewEquip((prev) => ({
+        ...prev,
+        name: nameVal || prev.name || '',
+        status: mappedStatus,
+      }));
+      setIsAddEquipModalOpen(true);
+      notify('تم تمرير بيانات فحص وسيلة السلامة إلى الاستمارة للمراجعة والحفظ.', 'success');
+    },
+    onApplyProposal: (proposal, selectedKeys) => {
+      const map = Object.fromEntries(
+        proposal.fields.filter((f) => selectedKeys.includes(f.key)).map((f) => [f.key, f.proposedValue])
+      );
+      setNewIncident((prev) => ({
+        ...prev,
+        type: map.type || map.nameAr || prev.type || 'تقرير معاينة سلامة',
+        description: map.notes || map.description || proposal.draftText || prev.description || '',
+      }));
+      setIsLogIncidentModalOpen(true);
+      notify('تمت تعبئة مسودة التبليغ/المعاينة للمراجعة والحفظ.', 'success');
+    },
+  });
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto px-4 pb-24 rtl" dir="rtl">

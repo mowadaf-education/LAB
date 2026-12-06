@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useSchool } from '../context/SchoolContext';
+import { useRegisterPageAi } from '../context/PageAiContext';
 import { 
   Plus, 
   Search, 
@@ -194,6 +195,65 @@ export default function Maintenance() {
       }
     );
   };
+
+  useRegisterPageAi({
+    pageId: 'maintenance-logs',
+    titleAr: 'سجل الصيانة الدورية والأعطال',
+    supportsCamera: true,
+    snapshotSummary: useMemo(
+      () => ({
+        totalLogs: logs.length,
+        pendingCount: logs.filter((l) => l.status === 'pending').length,
+        inProgressCount: logs.filter((l) => l.status === 'in-progress').length,
+        completedCount: logs.filter((l) => l.status === 'completed').length,
+        equipmentCatalogCount: equipment.length,
+        recentLogs: filteredLogs.slice(0, 8).map((l) => ({
+          equipmentName: l.equipmentName,
+          issue: l.issue,
+          priority: l.priority,
+          status: l.status,
+          startDate: l.startDate,
+        })),
+      }),
+      [logs, equipment.length, filteredLogs]
+    ),
+    editableFieldsHint: [
+      { key: 'issue', label: 'وصف العطل أو التدخل المطلوب', currentValue: newLog.issue || '' },
+      { key: 'notes', label: 'ملاحظات تقنية / خطوات الإصلاح', currentValue: newLog.notes || '' },
+    ],
+    onApplyImageInspection: (inspection, editedFields) => {
+      const detected = (editedFields.nameAr || inspection.detectedNameAr || '').toLowerCase();
+      const matched = equipment.find((eq) =>
+        detected && eq.name.toLowerCase().includes(detected)
+      );
+      setNewLog((prev) => ({
+        ...prev,
+        equipmentId: matched?.id || prev.equipmentId,
+        issue:
+          editedFields.status ||
+          inspection.conditionStatus ||
+          editedFields.nameAr ||
+          inspection.detectedNameAr ||
+          prev.issue ||
+          '',
+        notes: editedFields.notes || inspection.hazardNotes || prev.notes || '',
+      }));
+      setIsAddingLog(true);
+      notify('تمت تعبئة بلاغ الصيانة من الفحص البصري للمراجعة والحفظ.', 'success');
+    },
+    onApplyProposal: (proposal, selectedKeys) => {
+      const map = Object.fromEntries(
+        proposal.fields.filter((f) => selectedKeys.includes(f.key)).map((f) => [f.key, f.proposedValue])
+      );
+      setNewLog((prev) => ({
+        ...prev,
+        issue: map.issue || map.nameAr || prev.issue || '',
+        notes: map.notes || proposal.draftText || prev.notes || '',
+      }));
+      setIsAddingLog(true);
+      notify('تم نقل تفاصيل العطل المقترحة إلى نموذج الصيانة للمراجعة والحفظ.', 'success');
+    },
+  });
 
   return (
     <div className="p-4 md:p-8 space-y-8 max-w-7xl mx-auto rtl" dir="rtl">

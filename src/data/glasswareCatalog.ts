@@ -95,7 +95,106 @@ export const GLASSWARE_IMAGE_MAP: Record<GlasswareImageKey, string> = {
   footed_glass: singleFootedGlassImg,
 };
 
-export function resolveImageForGlasswareKey(imageKey?: string): string {
+export interface GlasswareImageGalleryOption {
+  key: string;
+  labelAr: string;
+  labelFr: string;
+  category: GlasswareCategoryId;
+  image: string;
+  isCustomStudio?: boolean;
+  id?: string;
+  sourceName?: string;
+  sourcePageUrl?: string;
+  license?: string;
+}
+
+export const GLASSWARE_IMAGE_GALLERY: GlasswareImageGalleryOption[] = [
+  { key: 'beaker', labelAr: 'بيشر مدرج بيريكس', labelFr: 'Bécher gradué', category: 'heating_mixing', image: GLASSWARE_IMAGE_MAP.beaker },
+  { key: 'erlenmeyer', labelAr: 'حوجلة مخروطية (إرلنماير)', labelFr: 'Fiole Erlenmeyer', category: 'heating_mixing', image: GLASSWARE_IMAGE_MAP.erlenmeyer },
+  { key: 'round_flask', labelAr: 'حوجلة كروية القاع / التقطير', labelFr: 'Ballon à fond rond', category: 'heating_mixing', image: GLASSWARE_IMAGE_MAP.round_flask },
+  { key: 'alcohol_lamp', labelAr: 'مصباح كحولي زجاجي', labelFr: 'Lampe à alcool', category: 'heating_mixing', image: GLASSWARE_IMAGE_MAP.alcohol_lamp },
+  { key: 'evaporating_dish', labelAr: 'جفنة تبخير خزفية', labelFr: 'Capsule d’évaporation', category: 'heating_mixing', image: GLASSWARE_IMAGE_MAP.evaporating_dish },
+  { key: 'porcelain_crucible', labelAr: 'جفنة / بوتقة خزفية بغطاء', labelFr: 'Creuset en porcelaine', category: 'heating_mixing', image: GLASSWARE_IMAGE_MAP.porcelain_crucible },
+  { key: 'graduated_cylinder', labelAr: 'مخبار مدرج بقاعدة سداسية', labelFr: 'Éprouvette graduée', category: 'volumetric_measuring', image: GLASSWARE_IMAGE_MAP.graduated_cylinder },
+  { key: 'volumetric_flask', labelAr: 'حوجلة عيارية بسدادة', labelFr: 'Fiole jaugée', category: 'volumetric_measuring', image: GLASSWARE_IMAGE_MAP.volumetric_flask },
+  { key: 'lab_thermometer', labelAr: 'مقياس حرارة مخبري (محرار)', labelFr: 'Thermomètre de laboratoire', category: 'volumetric_measuring', image: GLASSWARE_IMAGE_MAP.lab_thermometer },
+  { key: 'gas_syringe', labelAr: 'محقنة غازية مدرجة', labelFr: 'Seringue à gaz', category: 'volumetric_measuring', image: GLASSWARE_IMAGE_MAP.gas_syringe },
+  { key: 'mohr_burette', labelAr: 'سحاحة مدرجة بحنفية للمعايرة', labelFr: 'Burette graduée', category: 'titration_pipetting', image: GLASSWARE_IMAGE_MAP.mohr_burette },
+  { key: 'volumetric_pipette', labelAr: 'ماصة عيارية (بخط أو خطين)', labelFr: 'Pipette jaugée', category: 'titration_pipetting', image: GLASSWARE_IMAGE_MAP.volumetric_pipette },
+  { key: 'graduated_pipette', labelAr: 'ماصة مدرجة دقيقة', labelFr: 'Pipette graduée', category: 'titration_pipetting', image: GLASSWARE_IMAGE_MAP.graduated_pipette },
+  { key: 'test_tube', labelAr: 'أنبوب اختبار بيريكس', labelFr: 'Tube à essais', category: 'tubes_rods', image: GLASSWARE_IMAGE_MAP.test_tube },
+  { key: 'side_arm_test_tube', labelAr: 'أنبوب اختبار بذراع جانبي', labelFr: 'Tube à dégagement latéral', category: 'tubes_rods', image: GLASSWARE_IMAGE_MAP.side_arm_test_tube },
+  { key: 'u_tube_electrolysis', labelAr: 'أنبوب على شكل حرف U', labelFr: 'Tube en U', category: 'tubes_rods', image: GLASSWARE_IMAGE_MAP.u_tube_electrolysis },
+  { key: 'stirring_rod', labelAr: 'قضيب زجاجي للتحريك والتوصيل', labelFr: 'Agitateur / Baguette en verre', category: 'tubes_rods', image: GLASSWARE_IMAGE_MAP.stirring_rod },
+  { key: 'separatory_funnel', labelAr: 'حباب الإبانة (قمع فصل)', labelFr: 'Ampoule à décanter', category: 'distillation_separation', image: GLASSWARE_IMAGE_MAP.separatory_funnel },
+  { key: 'dropping_funnel', labelAr: 'قمع إضافة وتنقيط متوازن الضغط', labelFr: 'Ampoule de coulée', category: 'distillation_separation', image: GLASSWARE_IMAGE_MAP.dropping_funnel },
+  { key: 'liebig_condenser', labelAr: 'مكثف ليبيق المستقيم للتقطير', labelFr: 'Réfrigérant de Liebig', category: 'distillation_separation', image: GLASSWARE_IMAGE_MAP.liebig_condenser },
+  { key: 'allihn_condenser', labelAr: 'مكثف كروي للارتداد (أليهن)', labelFr: 'Réfrigérant à boules d’Allihn', category: 'distillation_separation', image: GLASSWARE_IMAGE_MAP.allihn_condenser },
+  { key: 'vigreux_column', labelAr: 'عمود التقطير المجزأ (فيغرو)', labelFr: 'Colonne de Vigreux', category: 'distillation_separation', image: GLASSWARE_IMAGE_MAP.vigreux_column },
+  { key: 'soxhlet_extractor', labelAr: 'جهاز سوكسليه للاستخلاص', labelFr: 'Extracteur de Soxhlet', category: 'distillation_separation', image: GLASSWARE_IMAGE_MAP.soxhlet_extractor },
+  { key: 'filter_funnel', labelAr: 'قمع ترشيح زجاجي', labelFr: 'Entonnoir en verre', category: 'distillation_separation', image: GLASSWARE_IMAGE_MAP.filter_funnel },
+  { key: 'buchner_funnel', labelAr: 'قمع بوخنر الخزفي للترشيح', labelFr: 'Entonnoir Büchner', category: 'distillation_separation', image: GLASSWARE_IMAGE_MAP.buchner_funnel },
+  { key: 'buchner_vacuum_flask', labelAr: 'حوجلة الترشيح بالشفط (تحت الفراغ)', labelFr: 'Fiole à vide (Büchner)', category: 'distillation_separation', image: GLASSWARE_IMAGE_MAP.buchner_vacuum_flask },
+  { key: 'woulfe_bottle', labelAr: 'قارورة وولف / غسل الغازات', labelFr: 'Flacon de Woulfe / Drechsel', category: 'distillation_separation', image: GLASSWARE_IMAGE_MAP.woulfe_bottle },
+  { key: 'kipp_apparatus', labelAr: 'جهاز كيب لتوليد الغازات', labelFr: 'Appareil de Kipp', category: 'distillation_separation', image: GLASSWARE_IMAGE_MAP.kipp_apparatus },
+  { key: 'petri_dish', labelAr: 'علبة بيتري زجاجية', labelFr: 'Boîte de Petri', category: 'biology_containers', image: GLASSWARE_IMAGE_MAP.petri_dish },
+  { key: 'microscope_slides', labelAr: 'شرائح مجهرية وساترات', labelFr: 'Lames et lamelles', category: 'biology_containers', image: GLASSWARE_IMAGE_MAP.microscope_slides },
+  { key: 'watch_glass', labelAr: 'زجاجة ساعة', labelFr: 'Verre de montre', category: 'biology_containers', image: GLASSWARE_IMAGE_MAP.watch_glass },
+  { key: 'dropper_bottle', labelAr: 'قارورة تقطير كاشف (قطارة)', labelFr: 'Flacon compte-gouttes', category: 'biology_containers', image: GLASSWARE_IMAGE_MAP.dropper_bottle },
+  { key: 'reagent_bottle_clear', labelAr: 'قارورة كواشف شفافة بسدادة', labelFr: 'Flacon de réactif clair', category: 'storage_general', image: GLASSWARE_IMAGE_MAP.reagent_bottle_clear },
+  { key: 'reagent_bottle', labelAr: 'قارورة كواشف عسلية معتمة', labelFr: 'Flacon de réactif ambré', category: 'storage_general', image: GLASSWARE_IMAGE_MAP.reagent_bottle },
+  { key: 'wash_bottle', labelAr: 'قارورة غسيل ورش (بيسيت)', labelFr: 'Pissette de lavage', category: 'storage_general', image: GLASSWARE_IMAGE_MAP.wash_bottle },
+  { key: 'crystallizer', labelAr: 'حوض التبلور الزجاجي', labelFr: 'Cristallisoir en verre', category: 'storage_general', image: GLASSWARE_IMAGE_MAP.crystallizer },
+  { key: 'desiccator', labelAr: 'مجفف زجاجي بغطاء', labelFr: 'Dessiccateur en verre', category: 'storage_general', image: GLASSWARE_IMAGE_MAP.desiccator },
+  { key: 'vacuum_bell_jar', labelAr: 'ناقوس زجاجي تحت الفراغ', labelFr: 'Cloche à vide', category: 'storage_general', image: GLASSWARE_IMAGE_MAP.vacuum_bell_jar },
+  { key: 'mortar_pestle', labelAr: 'هاون ومدقة خزفية للسحق', labelFr: 'Mortier et pilon en porcelaine', category: 'storage_general', image: GLASSWARE_IMAGE_MAP.mortar_pestle },
+  { key: 'footed_glass', labelAr: 'كأس زجاجي بقاعدة غير مدرج', labelFr: 'Verre à pied', category: 'storage_general', image: GLASSWARE_IMAGE_MAP.footed_glass },
+];
+
+export interface CustomStudioImageRef {
+  id?: string;
+  key: string;
+  labelAr: string;
+  labelFr: string;
+  category: GlasswareCategoryId;
+  image: string;
+  sourceName?: string;
+  sourcePageUrl?: string;
+  license?: string;
+}
+
+export function mergeGlasswareStudioGallery(
+  customImages: readonly CustomStudioImageRef[] = []
+): GlasswareImageGalleryOption[] {
+  const customOptions: GlasswareImageGalleryOption[] = customImages
+    .filter((img) => Boolean(img && img.key && img.image))
+    .map((img) => ({
+      id: img.id || img.key,
+      key: img.key,
+      labelAr: img.labelAr,
+      labelFr: img.labelFr || '',
+      category: img.category,
+      image: img.image,
+      isCustomStudio: true,
+      sourceName: img.sourceName,
+      sourcePageUrl: img.sourcePageUrl,
+      license: img.license,
+    }));
+  return [...customOptions, ...GLASSWARE_IMAGE_GALLERY];
+}
+
+export function isValidGlasswareImageKey(key?: string): key is GlasswareImageKey {
+  return Boolean(key && key in GLASSWARE_IMAGE_MAP);
+}
+
+export function resolveImageForGlasswareKey(
+  imageKey?: string,
+  customImages?: readonly { key: string; image: string }[]
+): string {
+  if (imageKey && customImages && customImages.length > 0) {
+    const customHit = customImages.find((c) => c.key === imageKey);
+    if (customHit?.image) return customHit.image;
+  }
   if (imageKey && imageKey in GLASSWARE_IMAGE_MAP) {
     return GLASSWARE_IMAGE_MAP[imageKey as GlasswareImageKey];
   }
@@ -146,10 +245,21 @@ export function resolveGlasswareImage(
   type?: string,
   quickModelId?: string,
   extraCatalog?: readonly GlasswareCatalogTemplate[],
-  customImageUrl?: string
+  customImageUrl?: string,
+  explicitImageKey?: string,
+  customStudioImages?: readonly { key: string; image: string }[]
 ): string {
   if (customImageUrl && customImageUrl.trim()) {
     return customImageUrl;
+  }
+
+  if (explicitImageKey && customStudioImages && customStudioImages.length > 0) {
+    const studioHit = customStudioImages.find((img) => img.key === explicitImageKey);
+    if (studioHit?.image) return studioHit.image;
+  }
+
+  if (explicitImageKey && isValidGlasswareImageKey(explicitImageKey)) {
+    return GLASSWARE_IMAGE_MAP[explicitImageKey];
   }
 
   const combined =
@@ -169,4 +279,27 @@ export function resolveGlasswareImage(
   }
 
   return matchGlasswareCatalogFromList(combined, nameAr, designationFr, type).image;
+}
+
+export function resolveGlasswareItemImage(
+  item: {
+    nameAr?: string;
+    designationFr?: string;
+    type?: string;
+    imageKey?: string;
+    imageUrl?: string;
+  },
+  extraCatalog?: readonly GlasswareCatalogTemplate[],
+  customStudioImages?: readonly { key: string; image: string }[]
+): string {
+  return resolveGlasswareImage(
+    item.nameAr,
+    item.designationFr,
+    item.type,
+    undefined,
+    extraCatalog,
+    item.imageUrl,
+    item.imageKey,
+    customStudioImages
+  );
 }

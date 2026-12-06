@@ -7,6 +7,7 @@ import { useSchool } from '../context/SchoolContext';
 import { useSqlCollection } from './useSqlCollection';
 import * as XLSX from 'xlsx';
 import { getEquipmentIntelligence, ensureApiKey } from '../services/geminiService';
+import { AiServiceError } from '../utils/aiEndpointUtils';
 import { PDFService } from '../services/pdfService';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
@@ -50,6 +51,17 @@ import {
   buildEquipmentTemplateWorkbook,
   parseEquipmentExcelBuffer,
 } from '../utils/equipmentExcelService';
+import {
+  buildEquipmentLocalFallbackSuggestion,
+  createEquipmentDiffPreviewItem,
+  EquipmentDiffFieldKey,
+  EquipmentDiffPreviewItem,
+  EquipmentSmartPatch,
+  EquipmentSmartUpdateOptions,
+  isEquipmentMissingInfo,
+  normalizeEquipmentSuggestion,
+  selectEquipmentSmartUpdateTargets,
+} from '../utils/equipmentSmartUpdateUtils';
 
 export { getPriceNumeric, getDateNumeric, getSerialNumeric, normalizeArabicForSort };
 
@@ -127,6 +139,12 @@ export function useEquipmentLogic(_isNested = false) {
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [isBulkConfirmOpen, setIsBulkConfirmOpen] = useState(false);
   const [selectedEquipment, setSelectedEquipment] = useState<Equipment | null>(null);
+  const [smartAiError, setSmartAiError] = useState<{ message: string; code?: string } | null>(null);
+  const [isDiffPreviewOpen, setIsDiffPreviewOpen] = useState(false);
+  const [diffPreviewItems, setDiffPreviewItems] = useState<EquipmentDiffPreviewItem[]>([]);
+  const [diffOverwriteExisting, setDiffOverwriteExisting] = useState(false);
+  const [isApplyingSmartUpdates, setIsApplyingSmartUpdates] = useState(false);
+  const cancelSmartAnalysisRef = useRef(false);
   
   const [newEquipment, setNewEquipment] = useState<Partial<Equipment>>({
     name: '',
@@ -1017,26 +1035,40 @@ export function useEquipmentLogic(_isNested = false) {
     }
   };
 
-  const handleRequestSmartUpdate = async (item: Equipment) => {
-    const hasKey = await ensureApiKey();
-    if (!hasKey) {
-      notifyGlobal('يرجى التأكد من تفعيل مفتاح Gemini API لاستخدام الميزات الذكية.', 'warning');
-      return;
-    }
+  const smartMissingCount = useMemo(
+    () => equipment.filter((item) => isEquipmentMissingInfo(item)).length,
+    [equipment]
+  );
 
+  const handleRequestSmartUpdate = async (item: Equipment) => {
+    setSmartAiError(null);
     setIsAnalyzing(true);
     setSelectedEquipment(item);
     try {
-      const result = await getEquipmentIntelligence([{ id: item.id, name: item.name }]);
-      if (result && result.length > 0) {
-        setSuggestedUpdate(result[0]);
-        setIsReviewModalOpen(true);
+      const result = await getEquipmentIntelligence([
+        {
+          id: item.id,
+          name: item.name,
+          type: item.type,
+          location: item.location,
+          notes: item.notes,
+          smartNameAr: item.smartNameAr,
+        },
+      ]);
+      const aiHit = result && result.length > 0 ? result[0] : null;
+      const suggestion = normalizeEquipmentSuggestion(item, aiHit);
+      const previewEntry = createEquipmentDiffPreviewItem(item, suggestion, true);
+      setDiffOverwriteExisting(true);
+      setDiffPreviewItems([previewEntry]);
+      setIsDiffPreviewOpen(true);
+    } catch (error: any) {
+      if (error instanceof AiServiceError) {
+        setSmartAiError({ message: error.message, code: error.code });
+        notifyGlobal(error.message, 'error');
       } else {
-        notifyGlobal('فشل الذكاء الاصطناعي في تحليل هذا الصنف.', 'error');
+        console.error(error);
+        notifyGlobal('حدث خطأ أثناء تحليل الصنف.', 'error');
       }
-    } catch (error) {
-      console.error(error);
-      notifyGlobal('حدث خطأ أثناء تحليل الصنف.', 'error');
     } finally {
       setIsAnalyzing(false);
     }
@@ -1061,43 +1093,249 @@ export function useEquipmentLogic(_isNested = false) {
     }
   };
 
-  const handleBulkSmartUpdate = async () => {
-    setIsBulkConfirmOpen(false);
-    const hasKey = await ensureApiKey();
-    if (!hasKey) {
-      notifyGlobal('يرجى التأكد من تفعيل مفتاح Gemini API لاستخدام الميزات الذكية.', 'warning');
+  const handleCancelSmartAnalysis = () => {
+    cancelSmartAnalysisRef.current = true;
+  };
+
+  const handleBulkSmartUpdate = async (
+    options: EquipmentSmartUpdateOptions = {
+      scope: selectedIds.length > 0 ? 'selected' : smartMissingCount > 0 ? 'missing' : 'all',
+      overwriteExisting: false,
+    }
+  ) => {
+    const targets = selectEquipmentSmartUpdateTargets(
+      equipment,
+      selectedIds,
+      options.scope
+    );
+
+    if (targets.length === 0) {
+      setIsBulkConfirmOpen(false);
+      notifyGlobal('لا توجد وسائل مطابقة للنطاق المحدد للتحليل.', 'info');
       return;
     }
 
+    setSmartAiError(null);
+    setIsBulkConfirmOpen(false);
     setIsBulkUpdating(true);
-    const CHUNK_SIZE = 5;
-    let processed = 0;
-    const total = equipment.length;
+    cancelSmartAnalysisRef.current = false;
+
+    const CHUNK_SIZE = 8;
+    const total = targets.length;
     setBulkProgress({ current: 0, total });
+
+    const previewBuffer: EquipmentDiffPreviewItem[] = [];
+    let abortedWithError: AiServiceError | null = null;
+    let processed = 0;
 
     try {
       for (let i = 0; i < total; i += CHUNK_SIZE) {
-        const chunk = equipment.slice(i, i + CHUNK_SIZE);
-        const chunkResults = await getEquipmentIntelligence(chunk.map(e => ({ id: e.id, name: e.name })));
-        
-        if (chunkResults) {
-          const { updateEquipment } = await import('../lib/api/equipment');
-          await Promise.all(chunkResults.map(res => updateEquipment(res.id, {
-            smartNameAr: res.smartNameAr,
-            smartDescriptionAr: res.smartDescriptionAr,
-            imageKeyword: res.imageKeyword,
-          })));
+        if (cancelSmartAnalysisRef.current) break;
+
+        const chunk = targets.slice(i, i + CHUNK_SIZE);
+        let chunkResults = null;
+
+        try {
+          chunkResults = await getEquipmentIntelligence(
+            chunk.map((e) => ({
+              id: e.id,
+              name: e.name,
+              type: e.type,
+              location: e.location,
+              notes: e.notes,
+              smartNameAr: e.smartNameAr,
+            }))
+          );
+        } catch (err: any) {
+          if (err instanceof AiServiceError) {
+            abortedWithError = err;
+            break;
+          }
+          // Fall back cleanly to local deterministic enrichment on non-auth transient errors
+          chunkResults = null;
         }
-        
+
+        const aiMap = new Map(
+          (chunkResults || []).map((entry) => [entry.id, entry])
+        );
+
+        for (const item of chunk) {
+          const aiHit = aiMap.get(item.id);
+          const suggestion = aiHit
+            ? normalizeEquipmentSuggestion(item, aiHit)
+            : buildEquipmentLocalFallbackSuggestion(item);
+          previewBuffer.push(
+            createEquipmentDiffPreviewItem(item, suggestion, options.overwriteExisting)
+          );
+        }
+
         processed += chunk.length;
         setBulkProgress({ current: processed, total });
       }
-      notifyGlobal('تم تحديث جميع العتاد ذكياً بنجاح!', 'success');
-    } catch (error) {
+
+      if (abortedWithError && previewBuffer.length === 0) {
+        setSmartAiError({
+          message: abortedWithError.message,
+          code: abortedWithError.code,
+        });
+        setIsBulkConfirmOpen(true);
+        return;
+      }
+
+      if (abortedWithError && previewBuffer.length > 0) {
+        setSmartAiError({
+          message: `${abortedWithError.message} — تم عرض ما جرى تحليله للمعاينة.`,
+          code: abortedWithError.code,
+        });
+      }
+
+      if (previewBuffer.length > 0) {
+        setDiffOverwriteExisting(options.overwriteExisting);
+        setDiffPreviewItems(previewBuffer);
+        setIsDiffPreviewOpen(true);
+      } else if (cancelSmartAnalysisRef.current) {
+        notifyGlobal('تم إلغاء عملية التحليل قبل المعاينة.', 'info');
+      }
+    } catch (error: any) {
       console.error(error);
-      notifyGlobal('حدث خطأ أثناء التحديث الجماعي.', 'error');
+      notifyGlobal('حدث خطأ أثناء تحليل الوسائل التعليمية.', 'error');
     } finally {
       setIsBulkUpdating(false);
+    }
+  };
+
+  const handleToggleDiffOverwriteMode = (nextOverwrite: boolean) => {
+    setDiffOverwriteExisting(nextOverwrite);
+    setDiffPreviewItems((prev) =>
+      prev.map((entry) =>
+        createEquipmentDiffPreviewItem(entry.item, entry.suggestion, nextOverwrite)
+      )
+    );
+  };
+
+  const handleToggleDiffItemApproved = (itemId: string) => {
+    setDiffPreviewItems((prev) =>
+      prev.map((entry) =>
+        entry.item.id === itemId ? { ...entry, approved: !entry.approved } : entry
+      )
+    );
+  };
+
+  const handleSetAllDiffApproved = (approved: boolean) => {
+    setDiffPreviewItems((prev) =>
+      prev.map((entry) =>
+        entry.hasAnyChange ? { ...entry, approved } : { ...entry, approved: false }
+      )
+    );
+  };
+
+  const handleUpdateDiffItemDraftPatch = (
+    itemId: string,
+    partial: Partial<EquipmentSmartPatch>
+  ) => {
+    setDiffPreviewItems((prev) =>
+      prev.map((entry) => {
+        if (entry.item.id !== itemId) return entry;
+        const nextPatch: EquipmentSmartPatch = {
+          ...entry.draftPatch,
+          ...partial,
+        };
+        return createEquipmentDiffPreviewItem(
+          entry.item,
+          entry.suggestion,
+          diffOverwriteExisting,
+          nextPatch,
+          true
+        );
+      })
+    );
+  };
+
+  const handleKeepDiffFieldCurrentValue = (
+    itemId: string,
+    field: EquipmentDiffFieldKey
+  ) => {
+    setDiffPreviewItems((prev) =>
+      prev.map((entry) => {
+        if (entry.item.id !== itemId) return entry;
+        const { item, draftPatch } = entry;
+        const nextPatch: EquipmentSmartPatch = { ...draftPatch };
+
+        if (field === 'name') {
+          nextPatch.name = item.name || '';
+        } else if (field === 'type') {
+          nextPatch.type = resolveEffectiveEquipmentType(item);
+          nextPatch.typeManuallySet = Boolean(item.typeManuallySet);
+        } else if (field === 'location') {
+          nextPatch.location = item.location || '';
+        } else if (field === 'notes') {
+          nextPatch.notes = item.notes || '';
+          nextPatch.smartDescriptionAr = item.smartDescriptionAr || item.notes || '';
+        } else if (field === 'smartNameAr') {
+          nextPatch.smartNameAr = item.smartNameAr || '';
+        }
+
+        return createEquipmentDiffPreviewItem(
+          item,
+          entry.suggestion,
+          diffOverwriteExisting,
+          nextPatch,
+          entry.approved
+        );
+      })
+    );
+  };
+
+  const handleApplyApprovedSmartUpdates = async () => {
+    const approvedEntries = diffPreviewItems.filter(
+      (entry) => entry.approved && entry.hasAnyChange
+    );
+    if (approvedEntries.length === 0) {
+      setIsDiffPreviewOpen(false);
+      return;
+    }
+
+    setIsApplyingSmartUpdates(true);
+    try {
+      const { updateEquipment } = await import('../lib/api/equipment');
+      const SAVE_CHUNK = 10;
+      for (let i = 0; i < approvedEntries.length; i += SAVE_CHUNK) {
+        const batch = approvedEntries.slice(i, i + SAVE_CHUNK);
+        await Promise.all(
+          batch.map((entry) =>
+            updateEquipment(entry.item.id, {
+              name: entry.draftPatch.name,
+              smartNameAr: entry.draftPatch.smartNameAr,
+              type: entry.draftPatch.type,
+              typeManuallySet: entry.draftPatch.typeManuallySet,
+              location: entry.draftPatch.location,
+              notes: entry.draftPatch.notes,
+              smartDescriptionAr: entry.draftPatch.smartDescriptionAr,
+              imageKeyword: entry.draftPatch.imageKeyword,
+            })
+          )
+        );
+      }
+
+      await logActivity(
+        schoolId,
+        LogAction.UPDATE,
+        LogModule.EQUIPMENT,
+        `تحديث ذكي معتمد بعد المعاينة لـ ${approvedEntries.length} وسيلة تعليمية`
+      );
+
+      setIsDiffPreviewOpen(false);
+      setDiffPreviewItems([]);
+      setSelectedEquipment(null);
+      notifyGlobal(
+        `تم اعتماد وحفظ التحديثات الذكية على ${approvedEntries.length} وسيلة بنجاح!`,
+        'success'
+      );
+    } catch (error) {
+      console.error('Failed to apply approved equipment smart updates', error);
+      notifyGlobal('حدث خطأ أثناء حفظ التحديثات المعتمدة.', 'error');
+    } finally {
+      setIsApplyingSmartUpdates(false);
     }
   };
 
@@ -1222,6 +1460,21 @@ export function useEquipmentLogic(_isNested = false) {
     handleRequestSmartUpdate,
     handleApproveUpdate,
     handleBulkSmartUpdate,
+    handleCancelSmartAnalysis,
+    smartMissingCount,
+    smartAiError,
+    setSmartAiError,
+    isDiffPreviewOpen,
+    setIsDiffPreviewOpen,
+    diffPreviewItems,
+    diffOverwriteExisting,
+    isApplyingSmartUpdates,
+    handleToggleDiffOverwriteMode,
+    handleToggleDiffItemApproved,
+    handleSetAllDiffApproved,
+    handleUpdateDiffItemDraftPatch,
+    handleKeepDiffFieldCurrentValue,
+    handleApplyApprovedSmartUpdates,
     handleAutoClassifyAll,
     isClassifyingTypes,
     filteredEquipment,

@@ -123,7 +123,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'خزانة الزجاجيات — الرف A1',
     suggestedQuantity: 10,
-    keywords: ['بيشر', 'becher', 'bécher', 'beaker', 'كأس زجاجي'],
+    keywords: ['بيشر', 'بيشر مدرج', 'كأس بيشر', 'كأس مدرج', 'becher', 'bécher', 'beaker', 'كأس زجاجي'],
   },
   {
     id: 'beaker_tall_form',
@@ -203,7 +203,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'خزانة الزجاجيات — الرف A3',
     suggestedQuantity: 4,
-    keywords: ['كروية', 'حوجلة كروية', 'ballon', 'fond rond'],
+    keywords: ['كروية القاع', 'حوجلة كروية', 'كروية', 'ballon fond rond', 'ballon rond', 'fond rond'],
   },
   {
     id: 'flat_bottom_flask',
@@ -303,7 +303,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'خزانة التسخين — الرف A4',
     suggestedQuantity: 6,
-    keywords: ['جفنة خزفية', 'جفنة', 'بوتقة', 'خزف', 'creuset', 'porcelaine', 'crucible'],
+    keywords: ['جفنة خزفية', 'جفنة', 'بوتقة', 'بوتقة خزفية', 'creuset', 'crucible'],
   },
 
   // =========================================================
@@ -327,7 +327,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'خزانة القياسات — الرف B1',
     suggestedQuantity: 8,
-    keywords: ['مخبار', 'مدرج', 'eprouvette', 'éprouvette', 'cylinder'],
+    keywords: ['مخبار مدرج', 'مخبار', 'eprouvette', 'éprouvette', 'graduated cylinder', 'cylinder'],
   },
   {
     id: 'volumetric_flask',
@@ -347,7 +347,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'خزانة القياسات — الرف B2',
     suggestedQuantity: 6,
-    keywords: ['عيارية', 'بمعيار', 'دورق عياري', 'fiole jaugée', 'fiole jaugee', 'volumetric'],
+    keywords: ['حوجلة عيارية', 'دورق عياري', 'بمعيار', 'ذات معيار', 'fiole jaugée', 'fiole jaugee', 'ballon jauge', 'volumetric flask', 'volumetric'],
   },
   {
     id: 'pycnometer_glass',
@@ -451,7 +451,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'حامل السحاحات الرأسي — الرف C1',
     suggestedQuantity: 6,
-    keywords: ['سحاحة', 'موهر', 'burette', 'mohr', 'حنفية'],
+    keywords: ['سحاحة', 'سحاحة مدرجة', 'موهر', 'burette', 'mohr'],
   },
   {
     id: 'volumetric_pipette',
@@ -471,7 +471,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'درج الماصات الأفقي — الرف C2',
     suggestedQuantity: 10,
-    keywords: ['ماصة عيارية', 'ماصة', 'عيارية', 'pipette jaugée', 'pipette jaugee', 'بخطين'],
+    keywords: ['ماصة عيارية', 'ماصات عيارية', 'pipette jaugée', 'pipette jaugee', 'volumetric pipette', 'بخطين', 'بخط عيار'],
   },
   {
     id: 'graduated_pipette',
@@ -491,7 +491,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'درج الماصات الأفقي — الرف C2',
     suggestedQuantity: 12,
-    keywords: ['ماصة مدرجة', 'pipette graduée', 'pipettes'],
+    keywords: ['ماصة مدرجة', 'ماصات مدرجة', 'ماصة', 'pipette graduée', 'pipette graduee', 'graduated pipette'],
   },
   {
     id: 'pasteur_pipette_glass',
@@ -535,7 +535,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'خزانة الأنابيب — الرف D1',
     suggestedQuantity: 50,
-    keywords: ['أنبوب', 'انابيب', 'اختبار', 'tubes à essais', 'tube', 'pyrex'],
+    keywords: ['أنبوب اختبار', 'أنابيب اختبار', 'انبوب اختبار', 'انابيب اختبار', 'tubes à essais', 'tube à essais', 'test tube'],
   },
   {
     id: 'side_arm_test_tube',
@@ -557,9 +557,9 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     suggestedQuantity: 12,
     keywords: [
       'أنبوب اختبار بذراع جانبي',
+      'أنبوب بذراع جانبي',
       'اختبار بذراع جانبي',
       'أنبوب اختبار جانبي',
-      'ذراع جانبي',
       'dégagement latéral',
     ],
   },
@@ -685,7 +685,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'خزانة الفصل والتقطير — الرف E1',
     suggestedQuantity: 4,
-    keywords: ['إبانة', 'ابانه', 'قمع فصل', 'فصل', 'ampoule à décanter', 'ampoule', 'décanter', 'decanter'],
+    keywords: ['إبانة', 'ابانه', 'قمع فصل', 'قمع الفصل', 'حباب الإبانة', 'ampoule à décanter', 'ampoule a decanter', 'separatory funnel', 'decanter'],
   },
   {
     id: 'dropping_addition_funnel',
@@ -705,7 +705,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'خزانة الفصل والتقطير — الرف E1',
     suggestedQuantity: 3,
-    keywords: ['قمع إضافة', 'تنقيط', 'متوازن الضغط', 'ampoule de coulée', 'isobare', 'dropping funnel'],
+    keywords: ['قمع إضافة', 'قمع تنقيط', 'تنقيط', 'متوازن الضغط', 'ampoule de coulée', 'isobare', 'dropping funnel'],
   },
   {
     id: 'liebig_condenser',
@@ -725,7 +725,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'خزانة الفصل والتقطير — الرف E2',
     suggestedQuantity: 3,
-    keywords: ['مكثف', 'مبرد', 'ليبيق', 'تبريد', 'réfrigérant', 'refrigerant', 'liebig'],
+    keywords: ['مكثف ليبيق', 'مكثف', 'مبرد', 'ليبيق', 'réfrigérant', 'refrigerant', 'liebig'],
   },
   {
     id: 'allihn_condenser',
@@ -805,7 +805,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'خزانة الفصل والتقطير — الرف E2',
     suggestedQuantity: 3,
-    keywords: ['حوجلة تقطير', 'ذراع جانبي', 'ballon à distiller'],
+    keywords: ['حوجلة تقطير', 'حوجلة تقطير بذراع جانبي', 'ballon à distiller'],
   },
   {
     id: 'filter_funnel',
@@ -825,7 +825,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'خزانة الفصل والتقطير — الرف E1',
     suggestedQuantity: 8,
-    keywords: ['قمع ترشيح', 'قمع', 'ترشيح', 'entonnoir', 'funnel'],
+    keywords: ['قمع ترشيح', 'قمع زجاجي', 'قمع', 'entonnoir', 'funnel'],
   },
   {
     id: 'buchner_funnel_porcelain',
@@ -949,7 +949,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'خزانة علوم الطبيعة والحياة — الرف F1',
     suggestedQuantity: 12,
-    keywords: ['بيتري', 'بيتر', 'petri', 'علب'],
+    keywords: ['علبة بيتري', 'علب بيتري', 'بيتري', 'بيتر', 'petri'],
   },
   {
     id: 'microscope_slides_covers',
@@ -989,7 +989,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'درج أدوات الوزن والملاحظة — F2',
     suggestedQuantity: 10,
-    keywords: ['ساعة', 'زجاجة ساعة', 'verre de montre', 'watch glass'],
+    keywords: ['زجاجة ساعة', 'زجاج ساعة', 'verre de montre', 'watch glass'],
   },
   {
     id: 'dropper_bottle',
@@ -1262,7 +1262,7 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
     defaultUnit: 'قطعة',
     defaultLocation: 'درج الماصات الأفقي — الرف C2',
     suggestedQuantity: 10,
-    keywords: ['إجاصة سحب', 'propipette', 'poire à pipeter', 'ماصات'],
+    keywords: ['إجاصة سحب', 'propipette', 'poire à pipeter'],
   },
   {
     id: 'glassware_cleaning_brush',
@@ -1286,30 +1286,149 @@ export const GLASSWARE_CATALOG_DATA: GlasswareCatalogBaseTemplate[] = [
   },
 ];
 
+function normalizeGlasswareMatchText(value?: string): string {
+  if (!value) return '';
+  return value
+    .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[éèêë]/g, 'e')
+    .replace(/[àâ]/g, 'a')
+    .replace(/[ûùü]/g, 'u')
+    .replace(/[îï]/g, 'i')
+    .replace(/[ôö]/g, 'o')
+    .replace(/ç/g, 'c')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b\d+(?:[.,×x*]\d+)*\s*(?:ml|l|cl|cc|mm|cm|مل|لتر|سل|مم)\b/gi, ' ')
+    .replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const MATCH_STOPWORDS = new Set([
+  'من',
+  'في',
+  'على',
+  'مع',
+  'او',
+  'و',
+  'زجاج',
+  'زجاجي',
+  'زجاجيه',
+  'مخبري',
+  'مخبريه',
+  'سعه',
+  'للتحضير',
+  'en',
+  'verre',
+  'de',
+  'du',
+  'la',
+  'le',
+  'les',
+  'a',
+  'au',
+  'avec',
+  'pour',
+  'borosilicate',
+  'pyrex',
+  'classe',
+  'laboratoire',
+]);
+
+function extractMatchTokens(value?: string): string[] {
+  const norm = normalizeGlasswareMatchText(value);
+  if (!norm) return [];
+  return norm
+    .split(/\s+/)
+    .map((t) => (t.startsWith('ال') && t.length > 4 ? t.slice(2) : t))
+    .filter((t) => t.length >= 2 && !MATCH_STOPWORDS.has(t));
+}
+
+function inferFallbackImageKey(normalizedHaystack: string): GlasswareImageKey | null {
+  if (!normalizedHaystack) return null;
+  if (/سحاحه|burette/.test(normalizedHaystack)) return 'mohr_burette';
+  if (/ماصه عياريه|pipette jaugee/.test(normalizedHaystack)) return 'volumetric_pipette';
+  if (/ماصه|pipette/.test(normalizedHaystack)) return 'graduated_pipette';
+  if (/حوجله عياريه|دورق عياري|fiole jaugee/.test(normalizedHaystack)) return 'volumetric_flask';
+  if (/ارلنماير|مخروطيه|erlenmeyer/.test(normalizedHaystack)) return 'erlenmeyer';
+  if (/بوخنر|buchner/.test(normalizedHaystack)) {
+    return /شفط|فراغ|fiole a vide/.test(normalizedHaystack)
+      ? 'buchner_vacuum_flask'
+      : 'buchner_funnel';
+  }
+  if (/ابانه|فصل|decanter/.test(normalizedHaystack)) return 'separatory_funnel';
+  if (/تنقيط|اضافه|coulee|isobare/.test(normalizedHaystack)) return 'dropping_funnel';
+  if (/قمع|entonnoir|funnel/.test(normalizedHaystack)) return 'filter_funnel';
+  if (/الييهن|اليهن|allihn|كروي/.test(normalizedHaystack)) return 'allihn_condenser';
+  if (/مكثف|مبرد|ليبيق|refrigerant|liebig/.test(normalizedHaystack)) return 'liebig_condenser';
+  if (/مخبار|eprouvette/.test(normalizedHaystack)) return 'graduated_cylinder';
+  if (/ذراع جانبي|degagement lateral/.test(normalizedHaystack)) return 'side_arm_test_tube';
+  if (/حرف u|تحليل كهربائي|tube en u/.test(normalizedHaystack)) return 'u_tube_electrolysis';
+  if (/انبوب|انابيب|tube/.test(normalizedHaystack)) return 'test_tube';
+  if (/حوجله|كرويه|ballon/.test(normalizedHaystack)) return 'round_flask';
+  if (/بيشر|becher|beaker/.test(normalizedHaystack)) return 'beaker';
+  if (/مجفف|dessiccateur|desiccator/.test(normalizedHaystack)) return 'desiccator';
+  if (/بيتري|بيتر|petri/.test(normalizedHaystack)) return 'petri_dish';
+  if (/شرائح|شريحه|lames|lamelles/.test(normalizedHaystack)) return 'microscope_slides';
+  if (/زجاجه ساعه|verre de montre/.test(normalizedHaystack)) return 'watch_glass';
+  if (/قطاره|compte gouttes/.test(normalizedHaystack)) return 'dropper_bottle';
+  if (/محرار|حراره|thermometre|thermometer/.test(normalizedHaystack)) return 'lab_thermometer';
+  if (/هاون|مدقه|mortier|pilon/.test(normalizedHaystack)) return 'mortar_pestle';
+  if (/مصباح كحولي|lampe a alcool/.test(normalizedHaystack)) return 'alcohol_lamp';
+  if (/تبلور|حوض|cristallisoir/.test(normalizedHaystack)) return 'crystallizer';
+  if (/قاروره غسيل|بيسيت|pissette/.test(normalizedHaystack)) return 'wash_bottle';
+  if (/عسليه|ambre/.test(normalizedHaystack)) return 'reagent_bottle';
+  if (/قاروره|كواشف|flacon/.test(normalizedHaystack)) return 'reagent_bottle_clear';
+  return null;
+}
+
 export function scoreGlasswareCatalogMatch(
   item: Pick<GlasswareCatalogBaseTemplate, 'nameAr' | 'designationFr' | 'type' | 'keywords'>,
   haystack: string
 ): number {
   let bestScore = 0;
 
-  const normalizedName = item.nameAr.toLowerCase();
-  const normalizedType = item.type.toLowerCase();
-  const normalizedFr = item.designationFr.toLowerCase();
+  const normHaystack = normalizeGlasswareMatchText(haystack);
+  const rawLower = haystack.toLowerCase();
+  const normalizedName = normalizeGlasswareMatchText(item.nameAr);
+  const normalizedType = normalizeGlasswareMatchText(item.type);
+  const normalizedFr = normalizeGlasswareMatchText(item.designationFr);
 
-  if (haystack.includes(normalizedName)) {
-    bestScore = Math.max(bestScore, normalizedName.length * 2 + 40);
+  if (normalizedName && (rawLower.includes(item.nameAr.toLowerCase()) || normHaystack.includes(normalizedName))) {
+    bestScore = Math.max(bestScore, normalizedName.length * 2 + 45);
   }
-  if (haystack.includes(normalizedFr)) {
-    bestScore = Math.max(bestScore, normalizedFr.length * 2 + 35);
+  if (normalizedFr && (rawLower.includes(item.designationFr.toLowerCase()) || normHaystack.includes(normalizedFr))) {
+    bestScore = Math.max(bestScore, normalizedFr.length * 2 + 40);
   }
-  if (haystack.includes(normalizedType)) {
-    bestScore = Math.max(bestScore, normalizedType.length * 2 + 20);
+  if (normalizedType && (rawLower.includes(item.type.toLowerCase()) || normHaystack.includes(normalizedType))) {
+    bestScore = Math.max(bestScore, normalizedType.length * 2 + 25);
   }
 
   for (const kw of item.keywords) {
-    const normalizedKw = kw.toLowerCase();
-    if (normalizedKw && haystack.includes(normalizedKw)) {
-      bestScore = Math.max(bestScore, normalizedKw.length * 2 + 10);
+    const rawKw = kw.toLowerCase();
+    const normKw = normalizeGlasswareMatchText(kw);
+    if (
+      (rawKw && rawLower.includes(rawKw)) ||
+      (normKw && normHaystack.includes(normKw))
+    ) {
+      bestScore = Math.max(bestScore, (normKw || rawKw).length * 2 + 15);
+    }
+  }
+
+  // Token overlap bonus for queries like "حوجلة عيارية 100 ml" vs "حوجلة عيارية بسدادة (ذات معيار)"
+  const queryTokens = extractMatchTokens(haystack);
+  if (queryTokens.length > 0) {
+    const itemTokenSet = new Set([
+      ...extractMatchTokens(item.nameAr),
+      ...extractMatchTokens(item.designationFr),
+      ...extractMatchTokens(item.type),
+    ]);
+    const overlapCount = queryTokens.filter((t) => itemTokenSet.has(t)).length;
+    if (overlapCount >= 2 || (overlapCount === 1 && queryTokens.length === 1)) {
+      const tokenScore = overlapCount * 22 + Math.round((overlapCount / queryTokens.length) * 35);
+      bestScore = Math.max(bestScore, tokenScore);
     }
   }
 
@@ -1338,13 +1457,16 @@ export function matchGlasswareCatalogFromList<T extends GlasswareCatalogBaseTemp
     }
   }
 
-  if (bestItem) {
+  if (bestItem && bestScore > 0) {
     return bestItem;
   }
 
-  if (haystack.includes('verre') || haystack.includes('كأس')) {
-    return catalog[0];
+  const inferredKey = inferFallbackImageKey(normalizeGlasswareMatchText(haystack));
+  if (inferredKey) {
+    const keyMatch = catalog.find((item) => item.imageKey === inferredKey);
+    if (keyMatch) return keyMatch;
   }
+
   return catalog[0];
 }
 

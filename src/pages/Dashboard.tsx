@@ -5,6 +5,7 @@ import { onSnapshot, doc, writeBatch, serverTimestamp, getDocs } from 'firebase/
 import { db, handleFirestoreError, OperationType, getUserCollection, auth, isProjectOwner } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { useNavigate } from 'react-router-dom';
+import { useRegisterPageAi } from '../context/PageAiContext';
 import { ensureApiKey, getEquipmentIntelligence } from '../services/geminiService';
 import {
   exportComprehensiveProjectExcel,
@@ -590,6 +591,39 @@ export default function Dashboard() {
     ];
     return allActions.filter((action) => isRouteAllowedForRole(currentRole, action.path));
   }, [currentRole]);
+
+  useRegisterPageAi({
+    pageId: 'dashboard-home',
+    titleAr: 'لوحة القيادة الرئيسية',
+    snapshotSummary: useMemo(
+      () => ({
+        schoolName,
+        academicYear,
+        counts,
+        labReadinessPercent,
+        glasswareStats,
+        todaySessionsCount: todaySessions.length,
+        lowStockSample: lowStockItems.slice(0, 5).map((c) => ({ name: c.nameAr || c.nameEn, qty: c.quantity, unit: c.unit })),
+        expiringSample: expiringItems.slice(0, 5).map((c) => ({ name: c.nameAr, expiryDate: c.expiryDate })),
+        brokenEquipSample: brokenItems.slice(0, 5).map((e) => ({ name: e.name, status: e.status, location: e.location })),
+        incidentsSample: incidentList.slice(0, 5).map((i) => ({ title: i.title, severity: i.severity, status: i.status })),
+        latestPeriodicInfo,
+      }),
+      [
+        schoolName,
+        academicYear,
+        counts,
+        labReadinessPercent,
+        glasswareStats,
+        todaySessions.length,
+        lowStockItems,
+        expiringItems,
+        brokenItems,
+        incidentList,
+        latestPeriodicInfo,
+      ]
+    ),
+  });
 
   return (
     <div className="space-y-10 max-w-7xl mx-auto px-4 sm:px-6 pb-24 rtl font-sans" dir="rtl">

@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { Helmet } from 'react-helmet-async';
+import { useRegisterPageAi } from '../context/PageAiContext';
 import {
   Beaker,
   Plus,
@@ -47,6 +48,9 @@ import { QRCodeSVG } from 'qrcode.react';
 import { cn, formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import QRScanner from '../components/QRScanner';
 import EquipmentStickerModal from '../components/EquipmentStickerModal';
+import { EquipmentSmartConfirmModal } from '../components/EquipmentSmartConfirmModal';
+import { EquipmentSmartDiffPreviewModal } from '../components/EquipmentSmartDiffPreviewModal';
+import UserAiKeyQuickPrompt from '../components/UserAiKeyQuickPrompt';
 import {
   createGlasswarePrintPreviewData,
   resolveGlasswareCardSchoolInfo,
@@ -142,11 +146,8 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     setIsHistoryModalOpen,
     selectedEquipHistory,
     currentEquipName,
+    isAnalyzing,
     isBulkUpdating,
-    suggestedUpdate,
-    setSuggestedUpdate,
-    isReviewModalOpen,
-    setIsReviewModalOpen,
     isBulkConfirmOpen,
     setIsBulkConfirmOpen,
     newEquipment,
@@ -174,8 +175,23 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     handleSelectAll,
     handleBulkDelete,
     handleBulkStatusUpdate,
-    handleApproveUpdate,
+    handleRequestSmartUpdate,
     handleBulkSmartUpdate,
+    handleCancelSmartAnalysis,
+    smartMissingCount,
+    smartAiError,
+    setSmartAiError,
+    isDiffPreviewOpen,
+    setIsDiffPreviewOpen,
+    diffPreviewItems,
+    diffOverwriteExisting,
+    isApplyingSmartUpdates,
+    handleToggleDiffOverwriteMode,
+    handleToggleDiffItemApproved,
+    handleSetAllDiffApproved,
+    handleUpdateDiffItemDraftPatch,
+    handleKeepDiffFieldCurrentValue,
+    handleApplyApprovedSmartUpdates,
     handleAutoClassifyAll,
     isClassifyingTypes,
     filteredEquipment,
@@ -284,6 +300,97 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
   };
 
   const activeOfficerRank = resolveActiveLabRank(jobTitle, userProfile?.grade);
+
+  useRegisterPageAi({
+    pageId: 'equipment-inventory',
+    titleAr: 'سجل الوسائل التعليمية والعتاد',
+    supportsCamera: true,
+    snapshotSummary: useMemo(
+      () => ({
+        totalTypes,
+        totalPieces,
+        totalAvailable,
+        totalBroken,
+        totalEstimatedValue,
+        filteredCount: filteredEquipment.length,
+        statusCounts,
+        typeCounts,
+        sampleItems: filteredEquipment.slice(0, 10).map((e) => ({
+          name: e.name,
+          type: getEquipmentTypeLabel(resolveEffectiveEquipmentType(e)),
+          status: getEquipmentStatusLabel(e.status),
+          qty: e.totalQuantity,
+          available: e.availableQuantity,
+          location: e.location,
+        })),
+      }),
+      [
+        totalTypes,
+        totalPieces,
+        totalAvailable,
+        totalBroken,
+        totalEstimatedValue,
+        filteredEquipment,
+        statusCounts,
+        typeCounts,
+      ]
+    ),
+    editableFieldsHint: [
+      { key: 'nameAr', label: 'التسمية بالعربية', currentValue: newEquipment.name || '' },
+      { key: 'status', label: 'الحالة (functional/maintenance/broken)', currentValue: newEquipment.status || 'functional' },
+      { key: 'quantity', label: 'الكمية الإجمالية', currentValue: String(newEquipment.totalQuantity || 1) },
+      { key: 'location', label: 'موقع التخزين', currentValue: newEquipment.location || '' },
+      { key: 'notes', label: 'ملاحظات إضافية', currentValue: newEquipment.notes || '' },
+    ],
+    onApplyImageInspection: (inspection, editedFields) => {
+      const nameVal = (editedFields.nameAr || inspection.detectedNameAr || '').trim();
+      const qtyRaw = parseInt(editedFields.quantity || inspection.suggestedQuantity || '1', 10);
+      const safeQty = Number.isFinite(qtyRaw) && qtyRaw > 0 ? qtyRaw : 1;
+      const statusText = (editedFields.status || inspection.conditionStatus || '').toLowerCase();
+      const mappedStatus =
+        statusText.includes('عطل') || statusText.includes('تالف') || statusText.includes('broken')
+          ? 'broken'
+          : statusText.includes('صيانة') || statusText.includes('maintenance')
+          ? 'maintenance'
+          : 'functional';
+      const inferredType = classifyEquipmentType({
+        name: nameVal || inspection.detectedNameFr || '',
+      });
+
+      setEditingEquipment(null);
+      setNewEquipment((prev) => ({
+        ...prev,
+        name: nameVal || prev.name || '',
+        type: inferredType,
+        status: mappedStatus,
+        totalQuantity: safeQty,
+        availableQuantity: mappedStatus === 'broken' ? 0 : safeQty,
+        brokenQuantity: mappedStatus === 'broken' ? safeQty : 0,
+        location: editedFields.location || inspection.suggestedLocation || prev.location || '',
+        notes: editedFields.notes || inspection.hazardNotes || prev.notes || '',
+      }));
+      setIsAddModalOpen(true);
+      notifyGlobal('تمت تعبئة نموذج الوسيلة التعليمية من الفحص البصري. راجعها واضغط حفظ.', 'success');
+    },
+    onApplyProposal: (proposal, selectedKeys) => {
+      const map = Object.fromEntries(
+        proposal.fields.filter((f) => selectedKeys.includes(f.key)).map((f) => [f.key, f.proposedValue])
+      );
+      const qtyRaw = map.quantity ? parseInt(map.quantity, 10) : NaN;
+      setEditingEquipment(null);
+      setNewEquipment((prev) => ({
+        ...prev,
+        name: map.nameAr || map.name || prev.name || '',
+        location: map.location || prev.location || '',
+        notes: map.notes || proposal.draftText || prev.notes || '',
+        ...(Number.isFinite(qtyRaw) && qtyRaw > 0
+          ? { totalQuantity: qtyRaw, availableQuantity: qtyRaw }
+          : {}),
+      }));
+      setIsAddModalOpen(true);
+      notifyGlobal('تم تمرير الاقتراح إلى استمارة إضافة العتاد للمراجعة والحفظ.', 'success');
+    },
+  });
 
   return (
     <div
@@ -572,7 +679,8 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
               <button
                 type="button"
                 onClick={() => setIsBulkConfirmOpen(true)}
-                disabled={isBulkUpdating}
+                disabled={isBulkUpdating || equipment.length === 0}
+                title="فتح نافذة التحديث الذكي ومقارنة البيانات"
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold text-primary hover:bg-surface-container-low transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {isBulkUpdating ? (
@@ -580,7 +688,12 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                 ) : (
                   <Sparkles size={15} />
                 )}
-                <span>{t('equipment.btn_smart_update', 'تحديث ذكي للكل')}</span>
+                <span>تحديث ذكي</span>
+                {smartMissingCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-primary/10 text-primary text-[10px] font-mono tabular-nums font-black">
+                    {smartMissingCount}
+                  </span>
+                )}
               </button>
               <span className="h-4 w-px bg-outline/15" aria-hidden="true" />
               <button
@@ -633,6 +746,33 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
             </button>
           </div>
         </header>
+      )}
+
+      {/* Inline AI Key / Error Prompt Banner */}
+      {smartAiError && !isBulkConfirmOpen && (
+        <section
+          aria-label="تنبيه التحليل الذكي"
+          className="rounded-2xl border border-rose-200 dark:border-rose-800/60 bg-rose-50/70 dark:bg-rose-950/25 p-4 space-y-3"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs font-bold text-rose-800 dark:text-rose-200 leading-relaxed">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+              <span>{smartAiError.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSmartAiError(null)}
+              aria-label="إغلاق التنبيه"
+              className="p-1 text-rose-700 dark:text-rose-300 hover:opacity-75 cursor-pointer"
+            >
+              <X size={15} />
+            </button>
+          </div>
+          <UserAiKeyQuickPrompt
+            errorCode={smartAiError.code}
+            onKeyReady={() => setSmartAiError(null)}
+          />
+        </section>
       )}
 
       {/* 5-Column KPI Summary Strip (Tabular Numerals, Single Elevation) */}
@@ -1594,6 +1734,17 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                           <div className="flex items-center justify-center gap-0.5 opacity-85 group-hover:opacity-100 transition-opacity">
                             <button
                               type="button"
+                              onClick={() => handleRequestSmartUpdate(e)}
+                              disabled={isAnalyzing}
+                              aria-label={`تحديث ذكي ومقارنة ${displayName}`}
+                              title="تحديث ذكي ومقارنة الفرق قبل الحفظ"
+                              className="p-1.5 text-primary/80 hover:text-primary hover:bg-primary/10 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
+                            >
+                              <Sparkles size={13} />
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => openEditModal(e)}
                               aria-label={`تعديل ${displayName}`}
                               title="تعديل تفصيلي"
@@ -1794,6 +1945,14 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                   </option>
                 ))}
               </select>
+              <button
+                type="button"
+                onClick={() => setIsBulkConfirmOpen(true)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-on-primary hover:bg-primary/90 transition-colors font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Sparkles size={13} />
+                <span>تحديث ذكي للمحدد</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -2273,134 +2432,43 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
         )}
       </AnimatePresence>
 
-      {/* Smart Bulk Update Confirmation Modal */}
-      <AnimatePresence>
-        {isBulkConfirmOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bulk-smart-title"
-            className="fixed inset-0 z-[95] flex items-center justify-center p-4"
-          >
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsBulkConfirmOpen(false)}
-              className="absolute inset-0 bg-black/50 backdrop-blur-xs"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.96 }}
-              className="relative bg-surface w-full max-w-md rounded-2xl border border-outline/15 shadow-2xl p-6 text-center space-y-4"
-            >
-              <div className="w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mx-auto text-primary">
-                <Sparkles size={24} />
-              </div>
-              <div className="space-y-1.5">
-                <h2 id="bulk-smart-title" className="text-lg font-black text-primary">
-                  تحديث ذكي شامل للوسائل التعليمية
-                </h2>
-                <p className="text-on-surface/70 text-xs font-medium leading-relaxed">
-                  سيقوم النظام بتحسين المسميات والأوصاف العلمية لجميع الوسائل المسجلة في القائمة. هل تود المتابعة؟
-                </p>
-              </div>
-              <div className="flex gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsBulkConfirmOpen(false)}
-                  className="flex-1 bg-surface-container-low text-on-surface/75 py-2.5 rounded-xl text-xs font-bold hover:bg-surface-container transition-colors cursor-pointer"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="button"
-                  onClick={handleBulkSmartUpdate}
-                  className="flex-1 bg-primary text-on-primary py-2.5 rounded-xl text-xs font-black hover:bg-primary/90 transition-colors cursor-pointer"
-                >
-                  تأكيد التحديث
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      {/* Smart Update Configuration Modal */}
+      <EquipmentSmartConfirmModal
+        isOpen={isBulkConfirmOpen}
+        totalCount={equipment.length}
+        missingCount={smartMissingCount}
+        selectedCount={selectedIds.length}
+        aiErrorMessage={smartAiError?.message}
+        aiErrorCode={smartAiError?.code}
+        onDismissError={() => setSmartAiError(null)}
+        onClose={() => setIsBulkConfirmOpen(false)}
+        onConfirm={(options) => handleBulkSmartUpdate(options)}
+      />
 
-      {/* Review Suggested Update Modal */}
-      <AnimatePresence>
-        {isReviewModalOpen && suggestedUpdate && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="review-smart-title"
-            className="fixed inset-0 z-[95] flex items-center justify-center p-4"
-          >
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="absolute inset-0 bg-black/50 backdrop-blur-xs"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.96 }}
-              className="relative bg-surface w-full max-w-lg rounded-2xl border border-outline/15 shadow-2xl p-6 space-y-5"
-            >
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-primary/10 rounded-xl text-primary">
-                  <Sparkles size={20} />
-                </div>
-                <h2 id="review-smart-title" className="text-lg font-black text-primary">
-                  اقتراح تحسين بيانات الوسيلة
-                </h2>
-              </div>
-
-              <div className="space-y-3">
-                <div className="p-4 bg-surface-container-low rounded-xl border border-outline/10">
-                  <p className="text-[11px] font-bold text-primary/65 mb-1">الاسم المقترح</p>
-                  <p className="text-base font-black text-primary">{suggestedUpdate.smartNameAr}</p>
-                </div>
-                <div className="p-4 bg-surface-container-low rounded-xl border border-outline/10">
-                  <p className="text-[11px] font-bold text-primary/65 mb-1">الوصف المقترح</p>
-                  <p className="text-xs font-medium text-on-surface/80 leading-relaxed">
-                    {suggestedUpdate.smartDescriptionAr}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsReviewModalOpen(false);
-                    setSuggestedUpdate(null);
-                  }}
-                  className="flex-1 bg-surface-container-low text-on-surface/75 py-2.5 rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  تجاهل
-                </button>
-                <button
-                  type="button"
-                  onClick={handleApproveUpdate}
-                  className="flex-1 bg-primary text-on-primary py-2.5 rounded-xl text-xs font-black hover:bg-primary/90 cursor-pointer"
-                >
-                  اعتماد التحديث
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      {/* Smart Update Side-by-Side Diff Preview Modal */}
+      <EquipmentSmartDiffPreviewModal
+        isOpen={isDiffPreviewOpen}
+        items={diffPreviewItems}
+        overwriteExisting={diffOverwriteExisting}
+        isSaving={isApplyingSmartUpdates}
+        onToggleOverwriteMode={handleToggleDiffOverwriteMode}
+        onToggleItemApproved={handleToggleDiffItemApproved}
+        onSetAllApproved={handleSetAllDiffApproved}
+        onUpdateItemDraftPatch={handleUpdateDiffItemDraftPatch}
+        onKeepFieldCurrentValue={handleKeepDiffFieldCurrentValue}
+        onClose={() => {
+          setIsDiffPreviewOpen(false);
+        }}
+        onApplyApproved={handleApplyApprovedSmartUpdates}
+      />
 
       {/* Progress Overlay */}
       <AnimatePresence>
-        {isBulkUpdating && (
+        {(isBulkUpdating || isAnalyzing) && (
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="تقدم التحديث الذكي"
+            aria-label="تقدم التحليل الذكي"
             className="fixed inset-0 z-[105] flex items-center justify-center p-4"
           >
             <div className="absolute inset-0 bg-black/45 backdrop-blur-xs" />
@@ -2411,26 +2479,41 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
             >
               <RefreshCw className="w-10 h-10 text-primary mx-auto animate-spin" />
               <div>
-                <h2 className="text-lg font-black text-primary">جاري التحديث الذكي</h2>
+                <h2 className="text-lg font-black text-primary">
+                  {isAnalyzing
+                    ? 'جاري تحليل الوسيلة وإعداد المقارنة'
+                    : 'جاري تحليل البيانات وإعداد المعاينة'}
+                </h2>
                 <p className="text-on-surface/65 text-xs font-medium mt-1">
-                  يرجى عدم إغلاق الصفحة حتى اكتمال المعالجة
+                  لن يتم تعديل أو استبدال أي بيانات إلا بعد معاينة الفروقات واعتمادها
                 </p>
               </div>
-              <div className="h-2.5 bg-surface-container-low rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-primary transition-all duration-300"
-                  style={{
-                    width: `${
-                      bulkProgress.total > 0
-                        ? (bulkProgress.current / bulkProgress.total) * 100
-                        : 0
-                    }%`,
-                  }}
-                />
-              </div>
-              <p className="text-xs font-mono tabular-nums font-bold text-primary">
-                {bulkProgress.current} / {bulkProgress.total}
-              </p>
+              {isBulkUpdating && (
+                <>
+                  <div className="h-2.5 bg-surface-container-low rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-primary transition-all duration-300"
+                      style={{
+                        width: `${
+                          bulkProgress.total > 0
+                            ? (bulkProgress.current / bulkProgress.total) * 100
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+                  <p className="text-xs font-mono tabular-nums font-bold text-primary">
+                    {bulkProgress.current} / {bulkProgress.total}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCancelSmartAnalysis}
+                    className="px-4 py-2 rounded-xl border border-outline/20 bg-surface-container-low text-xs font-bold text-secondary hover:text-primary transition-colors cursor-pointer"
+                  >
+                    إيقاف التحليل
+                  </button>
+                </>
+              )}
             </motion.div>
           </div>
         )}

@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { useRegisterPageAi } from '../context/PageAiContext';
 import {
   Monitor,
   Search,
@@ -206,6 +207,33 @@ export default function TechInventory({ isNested = false }: { isNested?: boolean
       extraOptions
     );
   };
+
+  useRegisterPageAi({
+    pageId: 'tech-inventory',
+    titleAr: 'جرد الأجهزة الحساسة والتكنولوجية',
+    supportsCamera: true,
+    snapshotSummary: useMemo(
+      () => ({
+        totalDevices: devices.length,
+        functional: devices.filter((d) => d.status === 'functional').length,
+        maintenance: devices.filter((d) => d.status === 'maintenance').length,
+        broken: devices.filter((d) => d.status === 'broken').length,
+        sensitiveCount: devices.filter((d) => d.isSensitive).length,
+        sampleDevices: filteredDevices.slice(0, 10).map((d) => ({
+          name: d.smartNameAr || d.name,
+          serial: d.serialNumber,
+          status: d.status,
+          nextCalibration: d.nextCalibration,
+          location: d.location,
+        })),
+      }),
+      [devices, filteredDevices]
+    ),
+    onApplyImageInspection: (inspection, editedFields) => {
+      const term = (editedFields.nameAr || inspection.detectedNameAr || '').trim();
+      if (term) setSearchTerm(term);
+    },
+  });
 
   return (
     <div className={cn("space-y-12 max-w-7xl mx-auto pb-24 rtl font-sans", !isNested && "px-6")} dir="rtl">

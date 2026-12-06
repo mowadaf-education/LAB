@@ -66,7 +66,13 @@ export function formatGeminiHttpError(
   if (errorCode === 'SHARED_KEY_MISSING' || errorCode === 'SHARED_KEY_INVALID') {
     return cleanMsg || 'مفتاح الخادم المشترك غير متاح حالياً. يمكنك ربط مفتاح Gemini الشخصي للمتابعة فوراً.';
   }
-  if (errorCode === 'ENCRYPTION_NOT_CONFIGURED' || errorCode === 'VAULT_DECRYPT_FAILED') {
+  if (errorCode === 'VAULT_DECRYPT_FAILED') {
+    return (
+      cleanMsg ||
+      'تعذر فك تشفير المفتاح الشخصي المحفوظ (تغيّر سر التشفير على الخادم). يمكنك إزالته بنقرة واحدة أو إعادة حفظه من هنا.'
+    );
+  }
+  if (errorCode === 'ENCRYPTION_NOT_CONFIGURED') {
     return cleanMsg || 'تعذر التحقق من المفتاح المشفر على الخادم. يرجى مراجعة الإعدادات.';
   }
 

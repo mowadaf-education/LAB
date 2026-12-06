@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
+import { useRegisterPageAi } from '../context/PageAiContext';
 import { Download, FolderInput, Printer, Sparkles, Trash2, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
@@ -151,6 +152,93 @@ export default function Chemicals({ isNested = false }: { isNested?: boolean }) 
 
   const activeSafetyGuide = selectedChemical ? safetyGuidesCache[selectedChemical.id] : undefined;
   const isGuideLoading = Boolean(selectedChemical && loadingSafetyGuideId === selectedChemical.id);
+
+  useRegisterPageAi({
+    pageId: 'chemicals-inventory',
+    titleAr: 'مخزن الكواشف والمواد الكيميائية',
+    supportsCamera: true,
+    snapshotSummary: useMemo(
+      () => ({
+        totalChemicals: chemicals.length,
+        filteredCount: filteredChemicals.length,
+        lowStockCount,
+        dangerCount,
+        expiringOrExpiredCount,
+        missingDataCount: missingChemicalsCount,
+        duplicateIdsCount: duplicateIds.size,
+        selectedChemical: selectedChemical
+          ? {
+              nameAr: selectedChemical.nameAr,
+              nameEn: selectedChemical.nameEn,
+              formula: selectedChemical.formula,
+              quantity: selectedChemical.quantity,
+              unit: selectedChemical.unit,
+              shelf: selectedChemical.shelf,
+              hazardClass: selectedChemical.hazardClass,
+              expiryDate: selectedChemical.expiryDate,
+            }
+          : null,
+        sampleList: filteredChemicals.slice(0, 10).map((c) => ({
+          nameAr: c.nameAr,
+          formula: c.formula,
+          qty: c.quantity,
+          unit: c.unit,
+          hazard: c.hazardClass,
+        })),
+      }),
+      [
+        chemicals.length,
+        filteredChemicals,
+        lowStockCount,
+        dangerCount,
+        expiringOrExpiredCount,
+        missingChemicalsCount,
+        duplicateIds.size,
+        selectedChemical,
+      ]
+    ),
+    editableFieldsHint: [
+      { key: 'nameAr', label: 'الاسم بالعربية', currentValue: selectedChemical?.nameAr || '' },
+      { key: 'nameEn', label: 'الاسم العلمي / اللاتيني', currentValue: selectedChemical?.nameEn || '' },
+      { key: 'formula', label: 'الصيغة الكيميائية', currentValue: selectedChemical?.formula || '' },
+      { key: 'quantity', label: 'الكمية', currentValue: String(selectedChemical?.quantity || '') },
+      { key: 'location', label: 'الرف / الخزانة', currentValue: selectedChemical?.shelf || '' },
+      { key: 'notes', label: 'ملاحظات السلامة والتخزين', currentValue: selectedChemical?.notes || '' },
+    ],
+    onApplyImageInspection: (inspection, editedFields) => {
+      const qtyRaw = parseFloat(editedFields.quantity || inspection.suggestedQuantity || '100');
+      setEditingChemical(null);
+      setNewChemical((prev) => ({
+        ...prev,
+        nameAr: editedFields.nameAr || inspection.detectedNameAr || prev.nameAr || '',
+        nameEn: editedFields.nameFr || inspection.detectedNameFr || prev.nameEn || '',
+        formula: editedFields.formula || prev.formula || '',
+        quantity: Number.isFinite(qtyRaw) && qtyRaw >= 0 ? qtyRaw : prev.quantity || 0,
+        shelf: editedFields.location || inspection.suggestedLocation || prev.shelf || '',
+        notes: editedFields.notes || inspection.hazardNotes || prev.notes || '',
+      }));
+      setIsAddModalOpen(true);
+      setToast({ type: 'success', message: 'تمت تعبئة بطاقة الكاشف الكيميائي من الصورة. راجعها واضغط حفظ.' });
+    },
+    onApplyProposal: (proposal, selectedKeys) => {
+      const map = Object.fromEntries(
+        proposal.fields.filter((f) => selectedKeys.includes(f.key)).map((f) => [f.key, f.proposedValue])
+      );
+      const qtyRaw = map.quantity ? parseFloat(map.quantity) : NaN;
+      setEditingChemical(null);
+      setNewChemical((prev) => ({
+        ...prev,
+        nameAr: map.nameAr || prev.nameAr || '',
+        nameEn: map.nameEn || map.nameFr || prev.nameEn || '',
+        formula: map.formula || prev.formula || '',
+        shelf: map.location || map.shelf || prev.shelf || '',
+        notes: map.notes || proposal.draftText || prev.notes || '',
+        ...(Number.isFinite(qtyRaw) && qtyRaw >= 0 ? { quantity: qtyRaw } : {}),
+      }));
+      setIsAddModalOpen(true);
+      setToast({ type: 'success', message: 'تم نقل البيانات المقترحة إلى نموذج الكاشف للمراجعة والحفظ.' });
+    },
+  });
 
   return (
     <div

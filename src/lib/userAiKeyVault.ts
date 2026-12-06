@@ -24,7 +24,16 @@ export interface UserAiKeyStatus {
   keySource: AiKeySource;
   storageMode?: AiVaultStorageMode;
   persistentEncryption?: boolean;
+  needsResave?: boolean;
   encryptedEnvelope?: EncryptedApiKeyEnvelope & { uid: string };
+}
+
+export interface UserAiKeyVerifyResult {
+  hasPersonalKey: boolean;
+  decryptable: boolean;
+  needsResave: boolean;
+  persistentEncryption: boolean;
+  storageMode: AiVaultStorageMode;
 }
 
 export interface UserAiKeyTestResult {
@@ -41,12 +50,20 @@ export class VaultHttpError extends Error {
   statusCode: number;
   code: string;
   keySource?: AiKeySource;
+  canDelegateToFunctions?: boolean;
 
-  constructor(statusCode: number, code: string, message: string, keySource?: AiKeySource) {
+  constructor(
+    statusCode: number,
+    code: string,
+    message: string,
+    keySource?: AiKeySource,
+    canDelegateToFunctions = false
+  ) {
     super(message);
     this.statusCode = statusCode;
     this.code = code;
     this.keySource = keySource;
+    this.canDelegateToFunctions = canDelegateToFunctions;
   }
 }
 
@@ -72,6 +89,15 @@ function getEncryptionSecret(): { secret: string; isEphemeral: boolean } {
     );
   }
   return { secret: ephemeralServerSecret, isEphemeral: true };
+}
+
+function canDecryptEnvelopeWithSecret(envelope: EncryptedApiKeyEnvelope, secret: string): boolean {
+  try {
+    const plain = decryptApiKey(envelope, secret);
+    return Boolean(plain);
+  } catch {
+    return false;
+  }
 }
 
 function formatFirestoreTimestamp(value: unknown): string | null {
@@ -148,7 +174,8 @@ export function sanitizeClientEncryptedEnvelope(
 
 function buildStatusFromDoc(
   data: Record<string, any> | undefined,
-  persistentEncryption: boolean
+  persistentEncryption: boolean,
+  secret: string
 ): UserAiKeyStatus {
   const sharedFallbackAvailable = Boolean(getSharedGeminiKey());
   if (!data || !data.encryptedKey) {
@@ -161,8 +188,11 @@ function buildStatusFromDoc(
       keySource: sharedFallbackAvailable ? 'shared' : 'none',
       storageMode: 'server',
       persistentEncryption,
+      needsResave: false,
     };
   }
+
+  const decryptable = canDecryptEnvelopeWithSecret(data as EncryptedApiKeyEnvelope, secret);
 
   return {
     hasPersonalKey: true,
@@ -170,14 +200,15 @@ function buildStatusFromDoc(
     verifiedAt: formatFirestoreTimestamp(data.verifiedAt),
     updatedAt: formatFirestoreTimestamp(data.updatedAt),
     sharedFallbackAvailable,
-    keySource: 'personal',
+    keySource: decryptable ? 'personal' : sharedFallbackAvailable ? 'shared' : 'personal',
     storageMode: 'server',
     persistentEncryption,
+    needsResave: !decryptable,
   };
 }
 
 export async function getUserAiKeyStatus(uid: string): Promise<UserAiKeyStatus> {
-  const { isEphemeral } = getEncryptionSecret();
+  const { secret, isEphemeral } = getEncryptionSecret();
   const sharedFallbackAvailable = Boolean(getSharedGeminiKey());
 
   try {
@@ -185,7 +216,8 @@ export async function getUserAiKeyStatus(uid: string): Promise<UserAiKeyStatus> 
     const snap = await db.collection(USER_AI_SECRETS_COLLECTION).doc(uid).get();
     return buildStatusFromDoc(
       snap.exists ? (snap.data() as Record<string, any>) : undefined,
-      !isEphemeral
+      !isEphemeral,
+      secret
     );
   } catch (err) {
     if (isVaultInfraUnavailableError(err)) {
@@ -198,10 +230,59 @@ export async function getUserAiKeyStatus(uid: string): Promise<UserAiKeyStatus> 
         keySource: sharedFallbackAvailable ? 'shared' : 'none',
         storageMode: 'client_firestore',
         persistentEncryption: !isEphemeral,
+        needsResave: false,
       };
     }
     throw err;
   }
+}
+
+export async function verifyStoredEnvelope(
+  uid: string,
+  clientEncryptedEnvelope?: unknown
+): Promise<UserAiKeyVerifyResult> {
+  const { secret, isEphemeral } = getEncryptionSecret();
+  let serverDocData: Record<string, any> | undefined;
+  let adminAvailable = true;
+
+  try {
+    const db = getAdminFirestore();
+    const snap = await db.collection(USER_AI_SECRETS_COLLECTION).doc(uid).get();
+    serverDocData = snap.exists ? (snap.data() as Record<string, any>) : undefined;
+  } catch (err) {
+    if (isVaultInfraUnavailableError(err)) {
+      adminAvailable = false;
+    } else {
+      throw err;
+    }
+  }
+
+  const envelopeToUse: EncryptedApiKeyEnvelope | null =
+    serverDocData?.encryptedKey
+      ? (serverDocData as EncryptedApiKeyEnvelope)
+      : sanitizeClientEncryptedEnvelope(clientEncryptedEnvelope, uid);
+
+  const storageMode: AiVaultStorageMode =
+    adminAvailable && serverDocData?.encryptedKey ? 'server' : 'client_firestore';
+
+  if (!envelopeToUse) {
+    return {
+      hasPersonalKey: false,
+      decryptable: false,
+      needsResave: false,
+      persistentEncryption: !isEphemeral,
+      storageMode,
+    };
+  }
+
+  const decryptable = canDecryptEnvelopeWithSecret(envelopeToUse, secret);
+  return {
+    hasPersonalKey: true,
+    decryptable,
+    needsResave: !decryptable,
+    persistentEncryption: !isEphemeral,
+    storageMode,
+  };
 }
 
 export async function saveUserAiKey(uid: string, rawApiKey: string): Promise<UserAiKeyStatus> {
@@ -243,6 +324,7 @@ export async function saveUserAiKey(uid: string, rawApiKey: string): Promise<Use
       keySource: 'personal',
       storageMode: 'server',
       persistentEncryption: !isEphemeral,
+      needsResave: false,
     };
   } catch (err) {
     if (isVaultInfraUnavailableError(err)) {
@@ -255,6 +337,7 @@ export async function saveUserAiKey(uid: string, rawApiKey: string): Promise<Use
         keySource: 'personal',
         storageMode: 'client_firestore',
         persistentEncryption: !isEphemeral,
+        needsResave: false,
         encryptedEnvelope: {
           uid,
           ...envelope,
@@ -281,6 +364,7 @@ export async function deleteUserAiKey(uid: string): Promise<UserAiKeyStatus> {
       keySource: sharedFallbackAvailable ? 'shared' : 'none',
       storageMode: 'server',
       persistentEncryption: !isEphemeral,
+      needsResave: false,
     };
   } catch (err) {
     if (isVaultInfraUnavailableError(err)) {
@@ -293,6 +377,7 @@ export async function deleteUserAiKey(uid: string): Promise<UserAiKeyStatus> {
         keySource: sharedFallbackAvailable ? 'shared' : 'none',
         storageMode: 'client_firestore',
         persistentEncryption: !isEphemeral,
+        needsResave: false,
       };
     }
     throw err;
@@ -391,7 +476,7 @@ export async function testUserAiKey(
     adminAvailable && serverDocData?.encryptedKey ? 'server' : 'client_firestore';
 
   if (envelopeToUse) {
-    const { secret } = getEncryptionSecret();
+    const { secret, isEphemeral } = getEncryptionSecret();
 
     let decrypted: string;
     try {
@@ -400,8 +485,9 @@ export async function testUserAiKey(
       throw new VaultHttpError(
         500,
         'VAULT_DECRYPT_FAILED',
-        'تعذر فك تشفير المفتاح المحفوظ. يرجى إعادة حفظ مفتاحك الشخصي.',
-        'personal'
+        'تعذر فك تشفير المفتاح الشخصي المحفوظ. يرجى إعادة حفظه أو إزالته في الإعدادات.',
+        'personal',
+        isEphemeral
       );
     }
 
@@ -459,8 +545,14 @@ export async function testUserAiKey(
 export async function resolveGeminiKeyForUser(
   uid?: string,
   options?: { preferPersonalKey?: boolean; encryptedEnvelope?: unknown }
-): Promise<{ apiKey: string; keySource: 'personal' | 'shared'; keyLast4: string | null }> {
+): Promise<{
+  apiKey: string;
+  keySource: 'personal' | 'shared';
+  keyLast4: string | null;
+  vaultDecryptFailed?: boolean;
+}> {
   const sharedKey = getSharedGeminiKey();
+  let vaultDecryptFailed = false;
 
   if (uid) {
     let serverEnvelope: EncryptedApiKeyEnvelope | null = null;
@@ -487,7 +579,7 @@ export async function resolveGeminiKeyForUser(
 
     const envelopeToUse = serverEnvelope || sanitizeClientEncryptedEnvelope(options?.encryptedEnvelope, uid);
     if (envelopeToUse) {
-      const { secret } = getEncryptionSecret();
+      const { secret, isEphemeral } = getEncryptionSecret();
       try {
         const decrypted = decryptApiKey(envelopeToUse, secret);
         return {
@@ -496,12 +588,24 @@ export async function resolveGeminiKeyForUser(
           keyLast4: envelopeToUse.keyLast4 || decrypted.slice(-4),
         };
       } catch {
+        vaultDecryptFailed = true;
+        // If this server only has an ephemeral session secret and a shared server key is configured,
+        // fall back cleanly to the shared key instead of locking the user out after a server restart.
+        if (isEphemeral && sharedKey) {
+          return {
+            apiKey: sharedKey,
+            keySource: 'shared',
+            keyLast4: null,
+            vaultDecryptFailed: true,
+          };
+        }
         if (options?.preferPersonalKey || !sharedKey) {
           throw new VaultHttpError(
             500,
             'VAULT_DECRYPT_FAILED',
             'تعذر فك تشفير المفتاح الشخصي المحفوظ. يرجى إعادة حفظه أو إزالته في الإعدادات.',
-            'personal'
+            'personal',
+            isEphemeral
           );
         }
       }
@@ -521,5 +625,6 @@ export async function resolveGeminiKeyForUser(
     apiKey: sharedKey,
     keySource: 'shared',
     keyLast4: null,
+    ...(vaultDecryptFailed ? { vaultDecryptFailed: true } : {}),
   };
 }

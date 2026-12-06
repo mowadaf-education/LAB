@@ -1,9 +1,17 @@
 import { useNavigate } from 'react-router-dom';
+import { useRegisterPageAi } from '../context/PageAiContext';
 import { ArrowLeft, Zap, Construction } from 'lucide-react';
 import { motion } from 'motion/react';
 
 export default function PhysicsSimulations() {
   const navigate = useNavigate();
+
+  useRegisterPageAi({
+    pageId: 'physics-simulations',
+    titleAr: 'محاكاة الظواهر الفيزيائية',
+    supportsStemTutor: true,
+    stemState: { domains: ['الميكانيك', 'الكهرباء', 'البصريات'], readiness: 'interactive_tutor_enabled' },
+  });
 
   return (
     <div className="flex flex-col h-screen bg-surface rtl font-sans" dir="rtl">

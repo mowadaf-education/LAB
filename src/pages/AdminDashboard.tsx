@@ -70,6 +70,8 @@ import AdminExecutiveOverview from '../components/admin/AdminExecutiveOverview';
 import AdminLabOversight from '../components/admin/AdminLabOversight';
 import AdminUsersAndPolicies from '../components/admin/AdminUsersAndPolicies';
 import AdminSystemAndAudit from '../components/admin/AdminSystemAndAudit';
+import { useRegisterPageAi } from '../context/PageAiContext';
+import InlinePageAiBar from '../components/ai/InlinePageAiBar';
 
 interface SidebarGroup {
   title: string;
@@ -427,6 +429,24 @@ export default function AdminDashboard() {
     () => incidents.filter((i) => i.status !== 'resolved' && i.status !== 'closed').length,
     [incidents]
   );
+
+  useRegisterPageAi({
+    pageId: 'admin_dashboard',
+    titleAr: 'لوحة الإدارة المركزية للمشروع',
+    snapshotSummary: {
+      activeWorkspace,
+      usersCount: users.length,
+      schoolsCount: schoolHealthScores.length,
+      chemicalsCount: chemicals.length,
+      equipmentCount: equipment.length,
+      openTicketsCount,
+      openIncidentsCount,
+      purchasesCount: purchases.length,
+      experimentLogsCount,
+      maintenanceMode: systemConfig.maintenanceMode,
+      dbHealthy,
+    },
+  });
 
   const sidebarGroups: SidebarGroup[] = useMemo(
     () => [
@@ -815,6 +835,7 @@ export default function AdminDashboard() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+          <InlinePageAiBar />
           {activeWorkspace === 'overview' && (
             <AdminExecutiveOverview
               users={users}

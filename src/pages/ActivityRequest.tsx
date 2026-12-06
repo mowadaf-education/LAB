@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
+import { useRegisterPageAi } from '../context/PageAiContext';
 import { onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
 import { getUserCollection } from '../firebase';
 import {
@@ -399,6 +400,68 @@ export default function ActivityRequest() {
       autoPrint: false
     });
   };
+
+  useRegisterPageAi({
+    pageId: 'activity-request',
+    titleAr: 'طلب تحضير نشاط مخبري',
+    snapshotSummary: useMemo(
+      () => ({
+        orderNum,
+        teacherName,
+        activityTitle,
+        activityType,
+        className,
+        timing,
+        executionDate,
+        lab,
+        equipItems: equipItems.filter((e) => e.name.trim()),
+        chemItems: chemItems.filter((c) => c.name.trim()),
+        readinessSummary: {
+          shortagesCount: readinessReport.shortages.length,
+          shortages: readinessReport.shortages,
+          stockDeductionsCount: readinessReport.stockDeductions.length,
+        },
+        availableTeachersCount: teachers.length,
+        availableEquipmentCount: equipmentList.length,
+        availableChemicalsCount: chemicalsList.length,
+      }),
+      [
+        orderNum,
+        teacherName,
+        activityTitle,
+        activityType,
+        className,
+        timing,
+        executionDate,
+        lab,
+        equipItems,
+        chemItems,
+        readinessReport,
+        teachers.length,
+        equipmentList.length,
+        chemicalsList.length,
+      ]
+    ),
+    editableFieldsHint: [
+      { key: 'activityTitle', label: 'عنوان النشاط التجريبي', currentValue: activityTitle },
+      { key: 'className', label: 'القسم / الفوج التربوي', currentValue: className },
+      { key: 'activityType', label: 'نوع النشاط (عملي / عرض)', currentValue: activityType },
+      { key: 'timing', label: 'التوقيت الزمني', currentValue: timing },
+      { key: 'lab', label: 'قاعة المخبر', currentValue: lab },
+    ],
+    onApplyProposal: (proposal, selectedKeys) => {
+      const map = Object.fromEntries(
+        proposal.fields.filter((f) => selectedKeys.includes(f.key)).map((f) => [f.key, f.proposedValue])
+      );
+      if (map.activityTitle) setActivityTitle(map.activityTitle);
+      if (map.className) setClassName(map.className);
+      if (map.activityType) setActivityType(map.activityType);
+      if (map.timing) setTiming(map.timing);
+      if (map.lab) setLab(map.lab);
+      if (map.teacherName) setTeacherName(map.teacherName);
+      notify('تمت تعبئة بيانات طلب النشاط المخبري بنجاح. راجع المواد واضغط حفظ.', 'success');
+    },
+  });
 
   return (
     <div className="min-h-screen bg-background pb-24 rtl font-sans" dir="rtl">

@@ -31,7 +31,6 @@ import {
 } from '../utils/aiEndpointUtils';
 import { getFraudDefenseAuthErrorMessage } from '../utils/fraudDefense';
 import { isInIframeSession } from '../utils/authSessionBootstrap';
-import { isInIframeSession } from '../utils/authSessionBootstrap';
 
 export type AiKeySource = 'personal' | 'shared' | 'none';
 export type AiVaultStorageMode = 'server' | 'client_firestore';

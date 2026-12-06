@@ -16,6 +16,7 @@ export interface StockLikeItem {
   quantity?: number;
   location?: string;
   notes?: string;
+  imageKey?: GlasswareImageKey;
   imageUrl?: string;
   catalogId?: string;
 }
@@ -319,7 +320,7 @@ export function findStrongCatalogMatch<T extends GlasswareCatalogBaseTemplate>(
     const itemTokens = new Set([
       ...tokenizeMeaningful(item.nameAr),
       ...tokenizeMeaningful(item.designationFr),
-      ...item.keywords.flatMap(k => tokenizeMeaningful(k)),
+      ...(item.keywords || []).flatMap(k => tokenizeMeaningful(k)),
       ...tokenizeMeaningful(item.type),
     ]);
 
@@ -384,6 +385,7 @@ export function findMissingCatalogModelsFromInventory(
     quantity: number;
     location: string;
     notes: string;
+    imageKey?: GlasswareImageKey;
     imageUrl?: string;
   }) => {
     const rawName = (candidate.nameAr || '').trim();
@@ -423,6 +425,7 @@ export function findMissingCatalogModelsFromInventory(
     }
 
     const inferred = inferCategoryAndImageKey(`${rawName} ${rawFr} ${candidate.type}`);
+    const chosenImageKey = candidate.imageKey || inferred.imageKey;
     const capacities = extractedCaps.length > 0 ? extractedCaps : ['قياسي'];
     const cleanFr = stripCapacityFromName(rawFr) || rawFr || `${cleanBaseName} (Verrerie de laboratoire)`;
 
@@ -433,8 +436,8 @@ export function findMissingCatalogModelsFromInventory(
       type: (candidate.type && candidate.type !== 'أخرى' ? candidate.type : inferred.defaultType),
       category: inferred.category,
       categoryAr: inferred.categoryAr,
-      imageKey: inferred.imageKey,
-      image: candidate.imageUrl || resolveImageByKey(inferred.imageKey),
+      imageKey: chosenImageKey,
+      image: candidate.imageUrl || resolveImageByKey(chosenImageKey),
       material: 'زجاج البوروسيليكات المخبري (مضاف آلياً من المخزن)',
       capacities,
       defaultCapacity: capacities[0],
@@ -464,6 +467,7 @@ export function findMissingCatalogModelsFromInventory(
       quantity: Number(item.quantity) || 1,
       location: item.location || 'خزانة الزجاجيات',
       notes: item.notes || '',
+      imageKey: item.imageKey,
       imageUrl: item.imageUrl,
     });
   }

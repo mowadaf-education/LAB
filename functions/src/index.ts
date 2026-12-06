@@ -310,6 +310,55 @@ export const manageUserAiKey = onCall({ cors: true }, async (request) => {
   }
 });
 
+async function resolveUserGeminiKeyForCallable(
+  uid: string
+): Promise<{ apiKey: string; keySource: "personal" | "shared" }> {
+  let apiKey = "";
+  let keySource: "personal" | "shared" = "shared";
+
+  const db = getDb();
+  const userSecretSnap = await db.collection(USER_AI_SECRETS_COLLECTION).doc(uid).get();
+  if (userSecretSnap.exists) {
+    const secretData = userSecretSnap.data() as EncryptedApiKeyEnvelope | undefined;
+    if (secretData?.encryptedKey) {
+      const encSecret = getEncryptionSecret();
+      if (encSecret.length < 16) {
+        throw new HttpsError(
+          "failed-precondition",
+          "مفتاح التشفير AI_KEY_ENCRYPTION_SECRET غير مهيأ في Firebase Functions لفك تشفير مفتاحك الشخصي.",
+          { code: "ENCRYPTION_NOT_CONFIGURED", keySource: "personal" }
+        );
+      }
+      try {
+        apiKey = decryptApiKey(secretData, encSecret);
+        keySource = "personal";
+      } catch {
+        throw new HttpsError(
+          "internal",
+          "تعذر فك تشفير مفتاحك الشخصي. يرجى تحديثه أو إزالته من الإعدادات.",
+          { code: "VAULT_DECRYPT_FAILED", keySource: "personal" }
+        );
+      }
+    }
+  }
+
+  if (!apiKey) {
+    apiKey = getSharedKey();
+    keySource = "shared";
+  }
+
+  if (!apiKey) {
+    logger.error("No personal or shared Gemini API key available.");
+    throw new HttpsError(
+      "failed-precondition",
+      "لا يتوفر مفتاح Gemini على الخادم حالياً. يمكنك ربط مفتاحك الشخصي من الإعدادات أو من هذه النافذة.",
+      { code: "SHARED_KEY_MISSING", keySource: "none" }
+    );
+  }
+
+  return { apiKey, keySource };
+}
+
 export const generateContent = onCall({ cors: true }, async (request) => {
   try {
     // 1. Enforce strict authentication
@@ -349,48 +398,7 @@ export const generateContent = onCall({ cors: true }, async (request) => {
         : undefined;
 
     // 2. Resolve per-user encrypted key first, or fall back to shared server key
-    let apiKey = "";
-    let keySource: "personal" | "shared" = "shared";
-
-    const db = getDb();
-    const userSecretSnap = await db.collection(USER_AI_SECRETS_COLLECTION).doc(request.auth.uid).get();
-    if (userSecretSnap.exists) {
-      const secretData = userSecretSnap.data() as EncryptedApiKeyEnvelope | undefined;
-      if (secretData?.encryptedKey) {
-        const encSecret = getEncryptionSecret();
-        if (encSecret.length < 16) {
-          throw new HttpsError(
-            "failed-precondition",
-            "مفتاح التشفير AI_KEY_ENCRYPTION_SECRET غير مهيأ في Firebase Functions لفك تشفير مفتاحك الشخصي.",
-            { code: "ENCRYPTION_NOT_CONFIGURED", keySource: "personal" }
-          );
-        }
-        try {
-          apiKey = decryptApiKey(secretData, encSecret);
-          keySource = "personal";
-        } catch {
-          throw new HttpsError(
-            "internal",
-            "تعذر فك تشفير مفتاحك الشخصي. يرجى تحديثه أو إزالته من الإعدادات.",
-            { code: "VAULT_DECRYPT_FAILED", keySource: "personal" }
-          );
-        }
-      }
-    }
-
-    if (!apiKey) {
-      apiKey = getSharedKey();
-      keySource = "shared";
-    }
-
-    if (!apiKey) {
-      logger.error("No personal or shared Gemini API key available.");
-      throw new HttpsError(
-        "failed-precondition",
-        "لا يتوفر مفتاح Gemini على الخادم حالياً. يمكنك ربط مفتاحك الشخصي من الإعدادات أو من هذه النافذة.",
-        { code: "SHARED_KEY_MISSING", keySource: "none" }
-      );
-    }
+    const { apiKey, keySource } = await resolveUserGeminiKeyForCallable(request.auth.uid);
 
     const ai = new GoogleGenAI({
       apiKey,
@@ -432,5 +440,155 @@ export const generateContent = onCall({ cors: true }, async (request) => {
     logger.error("Error calling Gemini API:", error);
     if (error instanceof HttpsError) throw error;
     throw new HttpsError("internal", "Failed to generate content", error?.message || "");
+  }
+});
+
+export const transcribeAudio = onCall({ cors: true }, async (request) => {
+  try {
+    if (!request.auth?.uid) {
+      throw new HttpsError("unauthenticated", "يرجى تسجيل الدخول لاستخدام الإملاء الصوتي.");
+    }
+
+    const data = request.data || {};
+    const rawAudioBase64 = typeof data.audioBase64 === "string" ? data.audioBase64.trim() : "";
+    const rawMimeType = typeof data.mimeType === "string" ? data.mimeType.trim().split(";")[0] : "audio/webm";
+    const languageHint = typeof data.languageHint === "string" ? data.languageHint.trim().slice(0, 120) : "Arabic or French";
+
+    if (!rawAudioBase64) {
+      throw new HttpsError("invalid-argument", "لم يتم استلام أي تسجيل صوتي للنسخ.");
+    }
+    if (rawAudioBase64.length > 5_000_000) {
+      throw new HttpsError("invalid-argument", "مدة التسجيل الصوتي تتجاوز الحد المسموح به.");
+    }
+
+    const ALLOWED_AUDIO_MIME = [
+      "audio/webm",
+      "audio/mp3",
+      "audio/mpeg",
+      "audio/wav",
+      "audio/ogg",
+      "audio/mp4",
+      "audio/aac",
+    ];
+    const safeMimeType = ALLOWED_AUDIO_MIME.includes(rawMimeType) ? rawMimeType : "audio/webm";
+
+    const { apiKey, keySource } = await resolveUserGeminiKeyForCallable(request.auth.uid);
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+
+    try {
+      const response = await ai.models.generateContent({
+        model: "gemini-3.5-transcribe",
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType: safeMimeType,
+                data: rawAudioBase64,
+              },
+            },
+            {
+              text: `Transcribe this voice recording accurately as clean plain text in ${languageHint}. Keep scientific terms and numbers accurate. Return only the transcribed text without extra commentary.`,
+            },
+          ],
+        },
+      });
+      return {
+        text: (response.text ?? "").trim(),
+        keySource,
+      };
+    } catch (err: any) {
+      throw mapClassifiedErrorToHttpsError(classifyGeminiApiError(err, keySource), keySource);
+    }
+  } catch (error: any) {
+    logger.error("Error in transcribeAudio:", error);
+    if (error instanceof HttpsError) throw error;
+    throw new HttpsError("internal", "Failed to transcribe audio", error?.message || "");
+  }
+});
+
+export const generateSpeech = onCall({ cors: true }, async (request) => {
+  try {
+    if (!request.auth?.uid) {
+      throw new HttpsError("unauthenticated", "يرجى تسجيل الدخول لاستخدام القراءة الصوتية.");
+    }
+
+    const data = request.data || {};
+    const rawText = typeof data.text === "string" ? data.text.trim() : "";
+    if (!rawText) {
+      throw new HttpsError("invalid-argument", "النص المطلوب قراءته صوتياً فارغ.");
+    }
+    const safeText = rawText.slice(0, 3500);
+    const allowedVoices = ["Puck", "Charon", "Kore", "Fenrir", "Zephyr"];
+    const requestedVoice = typeof data.voiceName === "string" ? data.voiceName.trim() : "Kore";
+    const voiceName = allowedVoices.includes(requestedVoice) ? requestedVoice : "Kore";
+    const styleHint =
+      typeof data.style === "string" && data.style.trim()
+        ? data.style.trim().slice(0, 160)
+        : "Clear, calm, articulate Modern Standard Arabic laboratory assistant";
+
+    const { apiKey, keySource } = await resolveUserGeminiKeyForCallable(request.auth.uid);
+
+    const ttsAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: "v1beta",
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+
+    try {
+      const response = await ttsAi.models.generateContent({
+        model: "gemini-3.8-flash-lite-tts",
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: safeText,
+                speechMetadata: {
+                  style: styleHint,
+                },
+              } as any,
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
+          },
+        },
+      });
+
+      const audioBase64 = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!audioBase64) {
+        throw new HttpsError("internal", "تعذر توليد الصوت من نموذج Gemini TTS.");
+      }
+
+      return {
+        audioBase64,
+        mimeType: "audio/wav",
+        keySource,
+      };
+    } catch (err: any) {
+      if (err instanceof HttpsError) throw err;
+      throw mapClassifiedErrorToHttpsError(classifyGeminiApiError(err, keySource), keySource);
+    }
+  } catch (error: any) {
+    logger.error("Error in generateSpeech:", error);
+    if (error instanceof HttpsError) throw error;
+    throw new HttpsError("internal", "Failed to generate speech", error?.message || "");
   }
 });

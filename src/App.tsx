@@ -26,6 +26,11 @@ import OfflineBanner from './components/OfflineBanner';
 import { ThemeProvider } from './context/ThemeContext';
 import { FeedbackProvider } from './context/FeedbackContext';
 import { SystemConfigProvider } from './context/SystemConfigContext';
+import { PageAiProvider } from './context/PageAiContext';
+import GlobalAiCopilotDrawer from './components/ai/GlobalAiCopilotDrawer';
+import CameraInspectionModal from './components/ai/CameraInspectionModal';
+import StemTutorPanel from './components/ai/StemTutorPanel';
+import AiProposalPreviewModal from './components/ai/AiProposalPreviewModal';
 
 // Lazy-loaded pages
 const Dashboard = React.lazy(() => import('./pages/Dashboard'));
@@ -161,10 +166,15 @@ function AppRoutes({
 
   return (
     <Router>
-      <OfflineBanner />
-      <PrintPreviewModal />
-      <PrintSettingsModal />
-      <PdfReviewModal />
+      <PageAiProvider>
+        <OfflineBanner />
+        <PrintPreviewModal />
+        <PrintSettingsModal />
+        <PdfReviewModal />
+        {user && <GlobalAiCopilotDrawer />}
+        {user && <CameraInspectionModal />}
+        {user && <StemTutorPanel />}
+        {user && <AiProposalPreviewModal />}
       {user && connectionError && (
         <div className="fixed bottom-4 end-4 z-[100] bg-error text-on-error px-6 py-4 rounded-2xl shadow-2xl flex flex-col gap-3 animate-in fade-in slide-in-from-bottom-4 duration-300 max-w-sm w-[calc(100vw-2rem)]">
           <div className="flex items-center justify-between">
@@ -286,6 +296,7 @@ function AppRoutes({
           </Routes>
         </Suspense>
       </ErrorBoundary>
+      </PageAiProvider>
     </Router>
   );
 }

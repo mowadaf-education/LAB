@@ -1,9 +1,17 @@
 import { useNavigate } from 'react-router-dom';
+import { useRegisterPageAi } from '../context/PageAiContext';
 import { ArrowLeft, Microscope, Construction } from 'lucide-react';
 import { motion } from 'motion/react';
 
 export default function VirtualMicroscope() {
   const navigate = useNavigate();
+
+  useRegisterPageAi({
+    pageId: 'virtual-microscope',
+    titleAr: 'المجهر الافتراضي',
+    supportsStemTutor: true,
+    stemState: { magnifications: ['4x', '10x', '40x', '100x'], subject: 'علوم الطبيعة والحياة' },
+  });
 
   return (
     <div className="flex flex-col h-screen bg-surface rtl font-sans" dir="rtl">

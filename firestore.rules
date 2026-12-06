@@ -204,9 +204,63 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // --- School-Scoped Isolated Data (All Subcollections: chemicals, equipment, etc.) ---
-    match /schools/{schoolId}/{allPaths=**} {
-      allow read, write: if isSchoolMember(schoolId);
+    function isValidStudioImageId(imageId) {
+      return imageId is string &&
+        imageId.size() >= 2 &&
+        imageId.size() <= 128 &&
+        imageId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidGlasswareStudioImage(data) {
+      return data.keys().hasAll(['id', 'key', 'labelAr', 'labelFr', 'category', 'image', 'createdBy', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'key', 'labelAr', 'labelFr', 'category', 'image',
+          'sourceUrl', 'sourcePageUrl', 'sourceName', 'license',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 2 && data.id.size() <= 128 &&
+        data.key is string && data.key.size() >= 2 && data.key.size() <= 128 &&
+        data.labelAr is string && data.labelAr.size() >= 1 && data.labelAr.size() <= 180 &&
+        data.labelFr is string && data.labelFr.size() <= 180 &&
+        data.category in [
+          'heating_mixing',
+          'volumetric_measuring',
+          'titration_pipetting',
+          'tubes_rods',
+          'distillation_separation',
+          'biology_containers',
+          'storage_general'
+        ] &&
+        data.image is string && data.image.size() >= 10 && data.image.size() <= 450000 &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 1024)) &&
+        (!('sourcePageUrl' in data) || (data.sourcePageUrl is string && data.sourcePageUrl.size() <= 1024)) &&
+        (!('sourceName' in data) || (data.sourceName is string && data.sourceName.size() <= 120)) &&
+        (!('license' in data) || (data.license is string && data.license.size() <= 120)) &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        data.updatedAt == request.time;
+    }
+
+    // --- Approved Expanded Studio Glassware Image Library ---
+    match /schools/{schoolId}/glassware_studio_images/{imageId} {
+      allow read: if isSchoolMember(schoolId);
+      allow create: if isSchoolMember(schoolId) &&
+        isValidStudioImageId(imageId) &&
+        isValidGlasswareStudioImage(request.resource.data) &&
+        request.resource.data.id == imageId &&
+        (request.resource.data.createdBy == request.auth.uid || isProjectOwner());
+      allow update: if isSchoolMember(schoolId) &&
+        isValidStudioImageId(imageId) &&
+        isValidGlasswareStudioImage(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.createdBy == resource.data.createdBy &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isSchoolMember(schoolId) && isValidStudioImageId(imageId);
+    }
+
+    // --- School-Scoped Isolated Data (All Other Subcollections: chemicals, equipment, etc.) ---
+    match /schools/{schoolId}/{collectionName}/{docId} {
+      allow read, write: if collectionName != 'glassware_studio_images' && isSchoolMember(schoolId);
     }
     match /schools/{schoolId} {
       allow read, write: if isSchoolMember(schoolId);

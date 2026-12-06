@@ -37,6 +37,8 @@ import {
 } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { ROUTES } from '../config/routes';
+import { useRegisterPageAi } from '../context/PageAiContext';
+import { notifyGlobal } from '../context/FeedbackContext';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   cn,
@@ -271,6 +273,72 @@ export default function DailyReport() {
     docSigners[0] || docSender || institution?.jobTitle
   );
   const nextWorkingReleaseDate = getNextWorkingDay(date);
+
+  useRegisterPageAi({
+    pageId: 'daily-report',
+    titleAr: 'التقرير اليومي للمخبر',
+    snapshotSummary: useMemo(
+      () => ({
+        date,
+        dayName: getDayName(date),
+        reportNumber,
+        activeTab,
+        noActivities,
+        noActivitiesReason,
+        sessionsCount: rows.length,
+        rowsSample: rows.slice(0, 12).map((r) => ({
+          time: r.time,
+          teacher: r.teacher,
+          subject: r.teacherSubject || '',
+          class: r.class,
+          activityTitle: r.activityTitle,
+          activityType: r.activityType,
+          equipment: r.equipment,
+        })),
+        labNotes,
+        supervisorNotes,
+        directorNotes,
+        archiveCount: history.length,
+        stats,
+      }),
+      [
+        date,
+        getDayName,
+        reportNumber,
+        activeTab,
+        noActivities,
+        noActivitiesReason,
+        rows,
+        labNotes,
+        supervisorNotes,
+        directorNotes,
+        history.length,
+        stats,
+      ]
+    ),
+    editableFieldsHint: [
+      { key: 'labNotes', label: 'ملاحظات مسؤول المخبر', currentValue: labNotes },
+      { key: 'supervisorNotes', label: 'توجيهات وملاحظات المقتصد/الناظر', currentValue: supervisorNotes },
+      { key: 'directorNotes', label: 'تأشيرة وملاحظات مدير المؤسسة', currentValue: directorNotes },
+      { key: 'noActivitiesReason', label: 'مبرر عدم تسجيل حصص تطبيقية', currentValue: noActivitiesReason },
+    ],
+    onApplyProposal: (proposal, selectedKeys) => {
+      const map = Object.fromEntries(
+        proposal.fields.filter((f) => selectedKeys.includes(f.key)).map((f) => [f.key, f.proposedValue])
+      );
+      if (map.labNotes) setLabNotes(map.labNotes);
+      else if (!map.supervisorNotes && !map.directorNotes && !map.noActivitiesReason && proposal.draftText) {
+        setLabNotes(proposal.draftText);
+      }
+      if (map.supervisorNotes) setSupervisorNotes(map.supervisorNotes);
+      if (map.directorNotes) setDirectorNotes(map.directorNotes);
+      if (map.noActivitiesReason) {
+        setNoActivities(true);
+        setNoActivitiesReason(map.noActivitiesReason);
+      }
+      notifyGlobal('تم إدراج الصياغة المقترحة في التقرير اليومي. راجع الحقول ثم احفظ التقرير.', 'success');
+    },
+  });
 
   return (
     <div

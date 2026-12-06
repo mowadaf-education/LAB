@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useRegisterPageAi } from '../context/PageAiContext';
+import { notifyGlobal } from '../context/FeedbackContext';
 import {
   Calculator,
   Beaker,
@@ -49,6 +51,55 @@ export default function LabCalculators() {
     if (activeTab === 'molarity') setMolarity({ mass: '', volume: '', molarMass: '', concentration: '' });
     else setDilution({ c1: '', v1: '', c2: '', v2: '' });
   };
+
+  useRegisterPageAi({
+    pageId: 'lab-calculators',
+    titleAr: 'الحاسبة المخبرية لتحضير المحاليل',
+    supportsStemTutor: true,
+    stemState: useMemo(
+      () => ({
+        activeMode: activeTab,
+        molarityInputs: molarity,
+        dilutionInputs: dilution,
+      }),
+      [activeTab, molarity, dilution]
+    ),
+    editableFieldsHint:
+      activeTab === 'molarity'
+        ? [
+            { key: 'concentration', label: 'التركيز المولي C (mol/L)', currentValue: molarity.concentration },
+            { key: 'volume', label: 'الحجم النهائي V (mL)', currentValue: molarity.volume },
+            { key: 'molarMass', label: 'الكتلة المولية M (g/mol)', currentValue: molarity.molarMass },
+            { key: 'mass', label: 'الكتلة المطلوبة m (g)', currentValue: molarity.mass },
+          ]
+        : [
+            { key: 'c1', label: 'التركيز الابتدائي C1', currentValue: dilution.c1 },
+            { key: 'v1', label: 'الحجم المأخوذ V1', currentValue: dilution.v1 },
+            { key: 'c2', label: 'التركيز الهدف C2', currentValue: dilution.c2 },
+            { key: 'v2', label: 'الحجم النهائي V2', currentValue: dilution.v2 },
+          ],
+    onApplyProposal: (proposal, selectedKeys) => {
+      const map = Object.fromEntries(
+        proposal.fields.filter((f) => selectedKeys.includes(f.key)).map((f) => [f.key, f.proposedValue])
+      );
+      if (activeTab === 'molarity') {
+        setMolarity((prev) => ({
+          concentration: map.concentration || prev.concentration,
+          volume: map.volume || prev.volume,
+          molarMass: map.molarMass || prev.molarMass,
+          mass: map.mass || prev.mass,
+        }));
+      } else {
+        setDilution((prev) => ({
+          c1: map.c1 || prev.c1,
+          v1: map.v1 || prev.v1,
+          c2: map.c2 || prev.c2,
+          v2: map.v2 || prev.v2,
+        }));
+      }
+      notifyGlobal('تم إدراج المعطيات الحسابية المقترحة. اضغط احسب الآن للتحقق.', 'success');
+    },
+  });
 
   return (
     <div className="p-8 pb-32 max-w-7xl mx-auto font-sans" dir="rtl">

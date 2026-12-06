@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useRegisterPageAi } from '../context/PageAiContext';
 import { ArrowLeft, Activity, Play, Pause, RotateCcw, Download, Check } from 'lucide-react';
 import { motion } from 'motion/react';
 import { 
@@ -127,6 +128,25 @@ export default function Exao() {
       if (animationRef.current) cancelAnimationFrame(animationRef.current);
     };
   }, [isPlaying, activeExperiment]);
+
+  useRegisterPageAi({
+    pageId: 'exao-lab',
+    titleAr: 'التجريب المدعم بالحاسوب (EXAO)',
+    supportsStemTutor: true,
+    stemState: useMemo(
+      () => ({
+        activeExperiment,
+        experimentName: currentExp.name,
+        xLabel: currentExp.xLabel,
+        yLabel: currentExp.yLabel,
+        isPlaying,
+        currentTimeOrVolume: Number(time.toFixed(2)),
+        recordedPointsCount: data.length,
+        latestPoints: data.slice(-5),
+      }),
+      [activeExperiment, currentExp.name, currentExp.xLabel, currentExp.yLabel, isPlaying, time, data]
+    ),
+  });
 
   return (
     <div className="flex flex-col h-screen bg-surface rtl font-sans" dir="rtl">

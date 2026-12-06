@@ -3,7 +3,8 @@
   "description": "منصة رقمية لتسيير المخابر المدرسية في المتوسطات والثانويات الجزائرية — الجرد، الجدولة، التقارير اليومية، السلامة والوثائق الرسمية.",
   "requestFramePermissions": [
     "geolocation",
-    "camera"
+    "camera",
+    "microphone"
   ],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
