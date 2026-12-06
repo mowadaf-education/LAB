@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useRegisterPageAi } from '../context/PageAiContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import {
   Beaker,
   Plus,
@@ -35,7 +36,6 @@ import {
   Coins,
   Tag,
   ShieldCheck,
-  ChevronDown,
   Eye,
   Gauge,
   Cpu,
@@ -104,8 +104,6 @@ function renderCategoryIcon(type: EquipmentCategory) {
       return <Package size={14} />;
   }
 }
-
-type HeaderMenuKind = 'print' | 'export' | null;
 
 export default function Equipment({ isNested = false }: { isNested?: boolean }) {
   const { t, i18n } = useTranslation();
@@ -214,27 +212,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
   const [saveIndicator, setSaveIndicator] = useState<{ [key: string]: boolean }>({});
   const [isOfficialRegistryModalOpen, setIsOfficialRegistryModalOpen] = useState<boolean>(false);
   const [isFitScreen, setIsFitScreen] = useState<boolean>(true);
-  const [openMenu, setOpenMenu] = useState<HeaderMenuKind>(null);
-  const menusRef = useRef<HTMLDivElement>(null);
   const isTypeManuallyChosenRef = useRef<boolean>(false);
-
-  useEffect(() => {
-    if (!openMenu) return;
-    const handlePointerDown = (event: MouseEvent) => {
-      if (menusRef.current && !menusRef.current.contains(event.target as Node)) {
-        setOpenMenu(null);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenMenu(null);
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [openMenu]);
 
   const resetEquipmentForm = () => {
     isTypeManuallyChosenRef.current = false;
@@ -392,6 +370,58 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     },
   });
 
+  useRegisterPageActions({
+    pageId: 'equipment',
+    title: t('equipment.title', 'سجل الوسائل التعليمية'),
+    subtitle: 'السجل الرسمي للوسائل التعليمية والأجهزة التقنية والزجاجيات',
+    priority: isNested ? 2 : 1,
+    onPrintPreview: () => handlePrintList(),
+    printPreviewLabel: t('equipment.btn_print_list', 'معاينة وطباعة القائمة'),
+    onDirectPrint: () => handlePrintList(),
+    extraPrintItems: [
+      {
+        id: 'official-registry-8col',
+        label: 'معاينة السجل الرسمي (8 أعمدة)',
+        icon: 'preview',
+        onClick: () => setIsOfficialRegistryModalOpen(true),
+      },
+      {
+        id: 'print-inventory-cards',
+        label: t('equipment.btn_print_cards', 'طباعة بطاقات / ملصقات الجرد'),
+        icon: 'cards',
+        onClick: () => handlePrintInventoryCards(),
+      },
+      ...EQUIPMENT_STATUS_PRINT_META.map((meta) => ({
+        id: `print-status-${meta.status}`,
+        label: meta.menuLabel,
+        badge: statusCounts[meta.status] || 0,
+        icon: 'list' as const,
+        onClick: () => handlePrintList(meta.status),
+      })),
+    ],
+    onExportExcel: handleExportGeneralInventoryXLS,
+    exportExcelLabel: 'تصدير السجل الشامل (Excel)',
+    onExportPdf: handleExportPDF,
+    onExportWord: handleExportWord,
+    onImportFile: () => fileInputRef.current?.click(),
+    importLabel: t('common.import_xls', 'استيراد سجل الجرد (Excel)'),
+    isImporting,
+    extraImportItems: [
+      {
+        id: 'download-general-template',
+        label: 'تحميل نموذج Excel الشامل (كافة البيانات)',
+        icon: 'download',
+        onClick: handleDownloadGeneralInventoryTemplate,
+      },
+      {
+        id: 'download-starter-template',
+        label: 'تحميل قالب فارغ لإضافة وسائل جديدة',
+        icon: 'template',
+        onClick: handleDownloadStarterExcelTemplate,
+      },
+    ],
+  });
+
   return (
     <div
       className={cn('space-y-6 max-w-7xl mx-auto pb-24 font-sans', !isNested && 'px-4 sm:px-6')}
@@ -452,220 +482,8 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
             </p>
           </div>
 
-          <div ref={menusRef} className="flex flex-wrap items-center gap-2.5 shrink-0">
-            {/* Grouped Menu 1: Print & Official Preview */}
-            <div className="relative">
-              <button
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={openMenu === 'print'}
-                onClick={() => setOpenMenu((prev) => (prev === 'print' ? null : 'print'))}
-                className={cn(
-                  'inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer',
-                  openMenu === 'print'
-                    ? 'bg-primary/10 border-primary/40 text-primary'
-                    : 'bg-surface border-outline/20 text-primary hover:bg-surface-container-low'
-                )}
-              >
-                <Printer size={16} />
-                <span>الطباعة والمعاينة</span>
-                <ChevronDown
-                  size={14}
-                  className={cn('transition-transform duration-150', openMenu === 'print' && 'rotate-180')}
-                />
-              </button>
-
-              {openMenu === 'print' && (
-                <div
-                  role="menu"
-                  aria-label="خيارات الطباعة والمعاينة"
-                  className="absolute end-0 mt-2 w-72 sm:w-80 max-h-[75vh] overflow-y-auto rounded-xl bg-surface border border-outline/15 shadow-xl p-1.5 z-40"
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      setIsOfficialRegistryModalOpen(true);
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
-                  >
-                    <FileText size={15} className="text-primary shrink-0" />
-                    <span>معاينة السجل الرسمي (8 أعمدة)</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      handlePrintList();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
-                  >
-                    <Printer size={15} className="text-primary shrink-0" />
-                    <span>{t('equipment.btn_print_list', 'طباعة القائمة')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      handlePrintInventoryCards();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
-                  >
-                    <Tag size={15} className="text-primary shrink-0" />
-                    <span>{t('equipment.btn_print_cards', 'طباعة بطاقات / ملصقات الجرد')}</span>
-                  </button>
-
-                  <div className="my-1.5 border-t border-outline/10" />
-                  <p className="px-3 py-1.5 text-[11px] font-bold text-on-surface/55">
-                    قوائم خاصة حسب الحالة
-                  </p>
-
-                  {EQUIPMENT_STATUS_PRINT_META.map((meta) => (
-                    <button
-                      key={meta.status}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setOpenMenu(null);
-                        handlePrintList(meta.status);
-                      }}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={cn('w-2 h-2 rounded-full shrink-0', meta.dotClass)}
-                          aria-hidden="true"
-                        />
-                        <span className="truncate">{meta.menuLabel}</span>
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded-md bg-surface-container text-[11px] font-mono tabular-nums text-on-surface/75 shrink-0">
-                        {statusCounts[meta.status] || 0}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Grouped Menu 2: Export & Import */}
-            <div className="relative">
-              <button
-                type="button"
-                aria-haspopup="menu"
-                aria-expanded={openMenu === 'export'}
-                onClick={() => setOpenMenu((prev) => (prev === 'export' ? null : 'export'))}
-                className={cn(
-                  'inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer',
-                  openMenu === 'export'
-                    ? 'bg-primary/10 border-primary/40 text-primary'
-                    : 'bg-surface border-outline/20 text-primary hover:bg-surface-container-low'
-                )}
-              >
-                <FileSpreadsheet size={16} />
-                <span>تصدير واستيراد</span>
-                <ChevronDown
-                  size={14}
-                  className={cn('transition-transform duration-150', openMenu === 'export' && 'rotate-180')}
-                />
-              </button>
-
-              {openMenu === 'export' && (
-                <div
-                  role="menu"
-                  aria-label="خيارات التصدير والاستيراد"
-                  className="absolute end-0 mt-2 w-68 rounded-xl bg-surface border border-outline/15 shadow-xl p-1.5 z-40"
-                >
-                  <p className="px-3 py-1.5 text-[11px] font-bold text-on-surface/50">
-                    تصدير السجل
-                  </p>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      handleExportGeneralInventoryXLS();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors text-start cursor-pointer"
-                  >
-                    <FileSpreadsheet size={15} className="text-emerald-600 shrink-0" />
-                    <span>تصدير السجل الشامل (Excel)</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      handleExportPDF();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
-                  >
-                    <FileText size={15} className="text-primary shrink-0" />
-                    <span>{t('common.export_pdf', 'تصدير PDF')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      handleExportWord();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-sky-500/10 hover:text-sky-700 dark:hover:text-sky-300 transition-colors text-start cursor-pointer"
-                  >
-                    <FileDown size={15} className="text-sky-600 shrink-0" />
-                    <span>{t('common.export_word', 'تصدير Word')}</span>
-                  </button>
-
-                  <div className="my-1.5 border-t border-outline/10" />
-                  <p className="px-3 py-1.5 text-[11px] font-bold text-on-surface/50">
-                    الاستيراد والقوالب
-                  </p>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={isImporting}
-                    onClick={() => {
-                      setOpenMenu(null);
-                      fileInputRef.current?.click();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start disabled:opacity-50 cursor-pointer"
-                  >
-                    <FileUp size={15} className="text-primary shrink-0" />
-                    <span>
-                      {isImporting ? 'جاري الاستيراد...' : t('common.import_xls', 'استيراد سجل الجرد (Excel)')}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      handleDownloadGeneralInventoryTemplate();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
-                  >
-                    <Download size={15} className="text-primary shrink-0" />
-                    <span>تحميل نموذج Excel الشامل (كافة البيانات)</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      handleDownloadStarterExcelTemplate();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-on-surface/80 hover:bg-primary/10 hover:text-primary transition-colors text-start cursor-pointer"
-                  >
-                    <FileSpreadsheet size={15} className="text-on-surface/60 shrink-0" />
-                    <span>تحميل قالب فارغ لإضافة وسائل جديدة</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Utility Segmented Actions: QR & Smart Update */}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {/* Utility Segmented Actions: QR, Smart Update & Auto Classify */}
             <div className="inline-flex items-center rounded-xl border border-outline/20 bg-surface p-0.5">
               <button
                 type="button"

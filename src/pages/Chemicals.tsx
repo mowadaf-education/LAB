@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { useRegisterPageAi } from '../context/PageAiContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { Download, FolderInput, Printer, Sparkles, Trash2, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
@@ -240,6 +241,42 @@ export default function Chemicals({ isNested = false }: { isNested?: boolean }) 
     },
   });
 
+  useRegisterPageActions({
+    pageId: 'chemicals',
+    title: t('chemicals.title', 'المخزن الكيميائي'),
+    subtitle: 'سجل الكواشف والمحاليل الكيميائية وسلامة التخزين',
+    priority: isNested ? 2 : 1,
+    onPrintPreview: handlePrintList,
+    printPreviewLabel: 'معاينة وطباعة قائمة الكواشف',
+    onDirectPrint: handlePrintList,
+    extraPrintItems: [
+      {
+        id: 'chem-inventory-cards',
+        label: 'طباعة بطاقات المخزون',
+        icon: 'cards',
+        badge: sortedChemicals.length,
+        onClick: () => handlePrintInventoryCards(sortedChemicals),
+      },
+    ],
+    onExportExcel: handleExportXLS,
+    exportExcelLabel: 'تصدير Excel (.xlsx)',
+    onExportPdf: handleExportPDF,
+    exportPdfLabel: 'تصدير PDF رسمي',
+    onExportWord: handleExportWord,
+    exportWordLabel: 'تصدير Word (.doc)',
+    onImportFile: () => fileInputRef.current?.click(),
+    importLabel: 'استيراد ملف Excel للكواشف',
+    isImporting,
+    extraImportItems: [
+      {
+        id: 'chem-smart-text-import',
+        label: 'استيراد ذكي من قائمة نصية',
+        icon: 'sparkle',
+        onClick: () => setIsSmartImportOpen(true),
+      },
+    ],
+  });
+
   return (
     <div
       className={cn('space-y-8 max-w-7xl mx-auto pb-24', !isNested && 'px-4')}
@@ -267,7 +304,6 @@ export default function Chemicals({ isNested = false }: { isNested?: boolean }) 
       <ChemicalsToolbar
         isNested={isNested}
         chemicals={chemicals}
-        sortedChemicals={sortedChemicals}
         uniqueShelves={uniqueShelves}
         statusFilter={statusFilter}
         setStatusFilter={setStatusFilter}
@@ -277,7 +313,6 @@ export default function Chemicals({ isNested = false }: { isNested?: boolean }) 
         expiringOrExpiredCount={expiringOrExpiredCount}
         lowStockCount={lowStockCount}
         missingChemicalsCount={missingChemicalsCount}
-        isImporting={isImporting}
         isBulkUpdating={isBulkUpdating}
         bulkProgress={bulkProgress}
         fileInputRef={fileInputRef}
@@ -285,12 +320,6 @@ export default function Chemicals({ isNested = false }: { isNested?: boolean }) 
         onOpenQRScanner={() => setIsQRScannerOpen(true)}
         onOpenLabCalc={() => setIsLabCalcOpen(true)}
         onOpenSafetyAudit={() => setIsSafetyAuditOpen(true)}
-        onPrintList={handlePrintList}
-        onPrintInventoryCards={handlePrintInventoryCards}
-        onExportPDF={handleExportPDF}
-        onExportWord={handleExportWord}
-        onExportXLS={handleExportXLS}
-        onOpenSmartImport={() => setIsSmartImportOpen(true)}
         onOpenBulkConfirm={() => setIsBulkConfirmOpen(true)}
         onCancelBulkUpdate={cancelBulkUpdate}
         onOpenAddModal={() => {

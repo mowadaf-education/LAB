@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { 
   Printer, 
@@ -22,11 +22,9 @@ import {
   Settings,
   Droplet,
   Stamp,
-  Download,
   ArrowUpDown,
   MapPin,
   Building2,
-  FileCode2,
   ExternalLink
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -60,6 +58,7 @@ import {
 import InventoryCardPrintModal from '../components/InventoryCardPrintModal';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { useFeedback } from '../context/FeedbackContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { 
   getDateNumeric, 
   getSerialNumeric, 
@@ -109,8 +108,6 @@ export default function InventoryCardsRegistry() {
   const [searchTerm, setSearchTerm] = useState('');
   const [supplierFilter, setSupplierFilter] = useState<string>('all');
   const [locationFilter, setLocationFilter] = useState<string>('all');
-  const [openMenu, setOpenMenu] = useState<'templates' | 'export' | null>(null);
-  const toolbarMenusRef = useRef<HTMLDivElement>(null);
 
   // Quick-Add Card Modal State
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
@@ -184,21 +181,13 @@ export default function InventoryCardsRegistry() {
   }, []);
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (toolbarMenusRef.current && !toolbarMenusRef.current.contains(e.target as Node)) {
-        setOpenMenu(null);
-      }
-    };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setOpenMenu(null);
         setIsQuickAddOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleClickOutside);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
@@ -945,6 +934,74 @@ export default function InventoryCardsRegistry() {
 
   const currentPreviewItem = filteredItems[selectedPreviewIndex] || filteredItems[0] || printingItem;
 
+  useRegisterPageActions({
+    pageId: 'inventory-cards',
+    title: 'سجل بطاقات الجرد',
+    subtitle: `${effectivePrintableItems.length} بطاقة جاهزة • ${paperFormat}`,
+    onPrintPreview: openBatchPreview,
+    printPreviewLabel: 'معاينة البطاقات (النافذة المخصصة)',
+    onDirectPrint: () => triggerPrint(printScope),
+    directPrintLabel: 'طباعة مباشرة بالإعدادات المحددة',
+    extraPrintItems: [
+      {
+        id: 'cards-new-tab',
+        label: 'فتح في تبويب مستقل للطباعة',
+        icon: 'print',
+        tone: 'emerald',
+        onClick: () => triggerPrintInNewTab(printScope),
+      },
+      {
+        id: 'cards-official-262',
+        label: 'بطاقة الجرد الرسمية (نموذج 2.6.2)',
+        icon: 'cards',
+        tone: 'primary',
+        onClick: openDidacticCardPreview,
+      },
+      {
+        id: 'cards-blank-form',
+        label: 'استمارة بطاقة جرد فارغة للملء اليدوي',
+        icon: 'template',
+        tone: 'amber',
+        onClick: openBlankPreview,
+      },
+      {
+        id: 'cards-unified-table',
+        label: 'معاينة السجل العام (A4 أفقي)',
+        icon: 'preview',
+        onClick: handleOpenUnifiedPreview,
+      },
+      {
+        id: 'cards-table-modal',
+        label: 'معاينة جدول السجل داخل نافذة البطاقات',
+        icon: 'list',
+        onClick: openTablePreview,
+      },
+      {
+        id: 'cards-qr-center',
+        label: 'مركز طباعة ملصقات QR',
+        icon: 'sparkle',
+        onClick: () => navigate(ROUTES.QR_PRINT_CENTER),
+      },
+    ],
+    onExportExcel: handleExportExcel,
+    exportExcelLabel: `تصدير Excel (${effectivePrintableItems.length} بطاقة)`,
+    extraExportItems: [
+      {
+        id: 'cards-csv',
+        label: 'تصدير CSV (UTF-8)',
+        icon: 'download',
+        onClick: handleExportCsv,
+      },
+      {
+        id: 'cards-html',
+        label: `تنزيل بطاقات الطباعة HTML (${paperFormat})`,
+        icon: 'word',
+        tone: 'amber',
+        onClick: handleExportHtmlCards,
+      },
+    ],
+  });
+
   const SortIcon = ({ field }: { field: SortField }) => {
     if (sortField !== field) return <ChevronsUpDown size={14} className="opacity-30 group-hover:opacity-100 transition-opacity" />;
     return sortDirection === 'asc' ? <ChevronUp size={14} /> : <ChevronDown size={14} />;
@@ -1534,9 +1591,8 @@ export default function InventoryCardsRegistry() {
         </header>
 
         {/* Grouped Action Toolbar + Search & Filters */}
-        <div ref={toolbarMenusRef} className="space-y-3 mb-6 no-print">
+        <div className="space-y-3 mb-6 no-print">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Left/Start Cluster: Primary Add + Unified Print & Templates + Unified Export */}
             <div className="flex flex-wrap items-center gap-2.5">
               {/* Primary CTA: Quick Add Card */}
               <button
@@ -1548,254 +1604,24 @@ export default function InventoryCardsRegistry() {
                 <span>بطاقة جرد جديدة</span>
               </button>
 
-              {/* Cluster 1: Print & Templates (الطباعة والنماذج) */}
-              <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-surface-container-low border border-outline/15">
-                <button
-                  type="button"
-                  onClick={() => triggerPrint(printScope)}
-                  disabled={isPrinting}
-                  className="flex items-center gap-1.5 px-3 py-2 bg-primary/10 hover:bg-primary hover:text-white text-primary rounded-lg font-black text-xs transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                  title="طباعة مباشرة بالإعدادات المحددة"
-                >
-                  {isPrinting ? (
-                    <div className="w-3.5 h-3.5 border-2 border-current/30 border-t-current rounded-full animate-spin" />
-                  ) : (
-                    <Printer size={15} />
-                  )}
-                  <span>طباعة</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => triggerPrintInNewTab(printScope)}
-                  disabled={isPrinting}
-                  className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600/10 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 rounded-lg font-black text-xs transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
-                  title="فتح وطباعة بطاقة الوسائل التعليمية في تبويب متصفح مستقل"
-                >
-                  <ExternalLink size={15} />
-                  <span>تبويب مستقل</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={openBatchPreview}
-                  className="flex items-center gap-1.5 px-3 py-2 text-on-surface/85 hover:bg-surface hover:text-primary rounded-lg font-black text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  title="معاينة نموذج البطاقة وتنسيقها في نافذة مخصصة"
-                >
-                  <Eye size={15} />
-                  <span>معاينة</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsPrintOptionsOpen(prev => !prev)}
-                  aria-expanded={isPrintOptionsOpen}
-                  className={cn(
-                    "flex items-center gap-1.5 px-3 py-2 rounded-lg font-black text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0",
-                    isPrintOptionsOpen
-                      ? "bg-amber-600 text-white"
-                      : "text-on-surface/85 hover:bg-surface hover:text-primary"
-                  )}
-                  title="فتح وإغلاق لوحة خيارات وإعدادات الطباعة الرسمية"
-                >
-                  <SlidersHorizontal size={15} />
-                  <span>خيارات الطباعة</span>
-                  <span className={cn("text-[10px] font-mono opacity-75", isPrintOptionsOpen ? "text-white" : "text-primary")}>
-                    ({paperFormat})
-                  </span>
-                </button>
-
-                {/* Templates Dropdown (النماذج ▾) */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    aria-expanded={openMenu === 'templates'}
-                    onClick={() => setOpenMenu(prev => (prev === 'templates' ? null : 'templates'))}
-                    className={cn(
-                      "flex items-center gap-1.5 px-3 py-2 rounded-lg font-black text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0",
-                      openMenu === 'templates'
-                        ? "bg-surface text-primary shadow-xs"
-                        : "text-on-surface/85 hover:bg-surface hover:text-primary"
-                    )}
-                    title="نماذج البطاقات والسجلات الرسمية"
-                  >
-                    <FileText size={15} />
-                    <span>النماذج</span>
-                    <ChevronDown size={13} className={cn("transition-transform", openMenu === 'templates' && "rotate-180")} />
-                  </button>
-
-                  {openMenu === 'templates' && (
-                    <div
-                      role="menu"
-                      className="absolute start-0 mt-2 w-72 bg-surface border border-outline/20 rounded-2xl shadow-xl p-1.5 z-30 space-y-1"
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setOpenMenu(null);
-                          openDidacticCardPreview();
-                        }}
-                        className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-primary flex items-center gap-2.5 cursor-pointer transition-colors"
-                      >
-                        <FileText size={15} className="shrink-0" />
-                        <div>
-                          <div>طباعة بطاقات الجرد الرسمية</div>
-                          <div className="text-[10px] font-medium text-on-surface/55">معاينة وإعدادات نموذج 2.6.2</div>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setOpenMenu(null);
-                          triggerPrintInNewTab(printScope === 'table' ? 'single' : printScope);
-                        }}
-                        className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-emerald-500/10 text-xs font-black text-emerald-700 dark:text-emerald-300 flex items-center gap-2.5 cursor-pointer transition-colors"
-                      >
-                        <ExternalLink size={15} className="shrink-0" />
-                        <div>
-                          <div>طباعة بطاقة الوسائل في تبويب مستقل</div>
-                          <div className="text-[10px] font-medium text-on-surface/55">فتح وطباعة في تبويب متصفح خارجي مستقل</div>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setOpenMenu(null);
-                          openBlankPreview();
-                        }}
-                        className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors"
-                      >
-                        <Edit3 size={15} className="shrink-0 text-amber-600" />
-                        <div>
-                          <div>استمارة فارغة للملء اليدوي</div>
-                          <div className="text-[10px] font-medium text-on-surface/55">بأسطر منقطة أو متصلة للطباعة الورقية</div>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setOpenMenu(null);
-                          handleOpenUnifiedPreview();
-                        }}
-                        className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors"
-                      >
-                        <FileSpreadsheet size={15} className="shrink-0 text-secondary" />
-                        <div>
-                          <div>معاينة السجل الموحدة (A4 أفقي)</div>
-                          <div className="text-[10px] font-medium text-on-surface/55">جدول الجرد العام الرسمي مع التوقيعات</div>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setOpenMenu(null);
-                          navigate(ROUTES.QR_PRINT_CENTER);
-                        }}
-                        className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors border-t border-outline/10 mt-1 pt-2"
-                      >
-                        <QrCode size={15} className="shrink-0 text-primary" />
-                        <div>
-                          <div>مركز طباعة ملصقات QR</div>
-                          <div className="text-[10px] font-medium text-on-surface/55">توليد ملصقات الترقيم للرفوف والأجهزة</div>
-                        </div>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Cluster 2: Unified Export Dropdown (تصدير ▾) */}
-              <div className="relative">
-                <button
-                  type="button"
-                  aria-expanded={openMenu === 'export'}
-                  onClick={() => setOpenMenu(prev => (prev === 'export' ? null : 'export'))}
-                  className={cn(
-                    "flex items-center gap-2 px-3.5 py-2.5 rounded-xl border font-black text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0",
-                    openMenu === 'export'
-                      ? "bg-emerald-700 text-white border-emerald-700"
-                      : "bg-surface-container-low hover:bg-surface-container text-emerald-800 dark:text-emerald-300 border-emerald-500/30"
-                  )}
-                  title="خيارات التصدير وجدول الطباعة"
-                >
-                  <Download size={15} />
-                  <span>تصدير</span>
-                  <ChevronDown size={13} className={cn("transition-transform", openMenu === 'export' && "rotate-180")} />
-                </button>
-
-                {openMenu === 'export' && (
-                  <div
-                    role="menu"
-                    className="absolute start-0 mt-2 w-72 bg-surface border border-outline/20 rounded-2xl shadow-xl p-1.5 z-30 space-y-1"
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setOpenMenu(null);
-                        handleExportExcel();
-                      }}
-                      className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-emerald-700 dark:text-emerald-400 flex items-center gap-2.5 cursor-pointer transition-colors"
-                    >
-                      <FileSpreadsheet size={15} className="shrink-0" />
-                      <div>
-                        <div>تصدير Excel (.xlsx)</div>
-                        <div className="text-[10px] font-medium text-on-surface/55">جدول منسق يشمل {effectivePrintableItems.length} تجهيز</div>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setOpenMenu(null);
-                        handleExportCsv();
-                      }}
-                      className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors"
-                    >
-                      <Download size={15} className="shrink-0 text-primary" />
-                      <div>
-                        <div>تصدير CSV (UTF-8)</div>
-                        <div className="text-[10px] font-medium text-on-surface/55">متوافق مع Excel وبرامج الجداول</div>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setOpenMenu(null);
-                        handleExportHtmlCards();
-                      }}
-                      className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors"
-                    >
-                      <FileCode2 size={15} className="shrink-0 text-amber-600" />
-                      <div>
-                        <div>تنزيل بطاقات الطباعة (HTML)</div>
-                        <div className="text-[10px] font-medium text-on-surface/55">ملف مستقل للطباعة أو الأرشفة ({paperFormat})</div>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setOpenMenu(null);
-                        openTablePreview();
-                      }}
-                      className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors border-t border-outline/10 mt-1 pt-2"
-                    >
-                      <Printer size={15} className="shrink-0 text-secondary" />
-                      <div>
-                        <div>طباعة السجل كجدول (A4 أفقي)</div>
-                        <div className="text-[10px] font-medium text-on-surface/55">معاينة جدول السجل داخل النافذة</div>
-                      </div>
-                    </button>
-                  </div>
+              <button
+                type="button"
+                onClick={() => setIsPrintOptionsOpen(prev => !prev)}
+                aria-expanded={isPrintOptionsOpen}
+                className={cn(
+                  "flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border font-black text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0",
+                  isPrintOptionsOpen
+                    ? "bg-amber-600 text-white border-amber-600"
+                    : "bg-surface-container-low text-on-surface/85 border-outline/15 hover:bg-surface hover:text-primary"
                 )}
-              </div>
+                title="فتح وإغلاق لوحة خيارات وإعدادات البطاقات (الصيغة والوجهين)"
+              >
+                <SlidersHorizontal size={15} />
+                <span>خيارات البطاقة والورق</span>
+                <span className={cn("text-[10px] font-mono opacity-75", isPrintOptionsOpen ? "text-white" : "text-primary")}>
+                  ({paperFormat})
+                </span>
+              </button>
 
               <button
                 type="button"

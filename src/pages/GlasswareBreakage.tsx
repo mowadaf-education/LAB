@@ -21,6 +21,7 @@ import { cn, formatSchoolWithCommune } from '../lib/utils';
 import { useSqlCollection } from '../hooks/useSqlCollection';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { useFeedback } from '../context/FeedbackContext';
 import { PDFService } from '../services/pdfService';
 import { Link } from 'react-router-dom';
@@ -389,6 +390,48 @@ export default function GlasswareBreakage({ isNested = false }: { isNested?: boo
   const brokenCount = items.filter(i => i.status === 'مكسورة').length;
   const goodCount = items.filter(i => i.status === 'جيدة').length;
 
+  useRegisterPageActions({
+    pageId: 'glassware-breakage',
+    title: 'سجل جرد الزجاجيات والكسور المخبرية',
+    subtitle: 'متابعة الأدوات الزجاجية وحساب القيمة المالية للفواقد',
+    priority: isNested ? 2 : 1,
+    onPrintPreview: handlePrint,
+    printPreviewLabel: 'معاينة وطباعة القائمة',
+    onPdfPreview: handlePreviewPdf,
+    onDirectPrint: handlePrint,
+    extraPrintItems: [
+      {
+        id: 'glassware-breakage-cards',
+        label: 'طباعة بطاقات المخزون',
+        icon: 'cards',
+        badge: items.length,
+        disabled: items.length === 0,
+        onClick: async () => {
+          if (!items.length) return;
+          const cardSchoolInfo = await resolveGlasswareCardSchoolInfo({
+            schoolName,
+            directorate,
+            commune,
+            academicYear,
+            jobTitle,
+            userGrade: userProfile?.grade,
+            educationLevel: userProfile?.educationLevel || educationLevel,
+            schoolLogo,
+          });
+          openPrintPreview(
+            createGlasswarePrintPreviewData({
+              items,
+              schoolInfo: cardSchoolInfo,
+              title: `بطاقات مخزون الزجاجيات (${items.length} صنف)`,
+            })
+          );
+        },
+      },
+    ],
+    onExportPdf: handleExportPdf,
+    onExportWord: handleDownloadWord,
+  });
+
   return (
     <div className={cn("space-y-8 max-w-7xl mx-auto pb-24 rtl font-sans", !isNested && "px-6")} dir="rtl">
       {/* Official Header (Print Only) */}
@@ -422,30 +465,6 @@ export default function GlasswareBreakage({ isNested = false }: { isNested?: boo
           </div>
           
           <div className="flex flex-wrap gap-3 relative z-10">
-            <button 
-              onClick={handleDownloadWord}
-              className="bg-blue-500/10 text-blue-700 dark:text-blue-300 border-2 border-blue-500/30 px-5 py-3 rounded-full font-black flex items-center gap-2 hover:bg-blue-500 hover:text-white transition-all shadow-md active:scale-95 text-sm"
-              title="تنزيل الجرد كملف Word (.doc) رسمي بنفس تفاصيل الـ PDF"
-            >
-              <FileDown size={18} />
-              تحميل Word
-            </button>
-            <button 
-              onClick={handleExportPdf}
-              className="bg-primary/10 text-primary border-2 border-primary/20 px-5 py-3 rounded-full font-black flex items-center gap-2 hover:bg-primary hover:text-white transition-all shadow-md active:scale-95 text-sm"
-              title="تنزيل الجرد كملف PDF رسمي"
-            >
-              <Download size={18} />
-              تحميل PDF
-            </button>
-            <button 
-              onClick={handlePreviewPdf}
-              className="bg-surface text-secondary border-2 border-outline/10 px-5 py-3 rounded-full font-black flex items-center gap-2 hover:bg-secondary/10 hover:text-primary transition-all shadow-md active:scale-95 text-sm"
-              title="معاينة ملف PDF بملء الشاشة"
-            >
-              <Eye size={18} />
-              معاينة
-            </button>
             <Link
               to={ROUTES.GLASSWARE_STORE}
               className="bg-sky-600 text-white px-5 py-3 rounded-full font-black flex items-center gap-2 hover:bg-sky-700 transition-all shadow-md active:scale-95 text-sm"
@@ -454,39 +473,6 @@ export default function GlasswareBreakage({ isNested = false }: { isNested?: boo
               مخزن الزجاجيات والنماذج المصورة
             </Link>
             <button
-              onClick={async () => {
-                if (!items.length) return;
-                const cardSchoolInfo = await resolveGlasswareCardSchoolInfo({
-                  schoolName,
-                  directorate,
-                  commune,
-                  academicYear,
-                  jobTitle,
-                  userGrade: userProfile?.grade,
-                  educationLevel: userProfile?.educationLevel || educationLevel,
-                  schoolLogo,
-                });
-                openPrintPreview(
-                  createGlasswarePrintPreviewData({
-                    items,
-                    schoolInfo: cardSchoolInfo,
-                    title: `بطاقات مخزون الزجاجيات (${items.length} صنف)`,
-                  })
-                );
-              }}
-              className="bg-surface text-primary border-2 border-primary/20 px-5 py-3 rounded-full font-black flex items-center gap-2 hover:bg-primary/5 transition-all shadow-md active:scale-95 text-sm"
-            >
-              <Printer size={18} />
-              طباعة بطاقات المخزون
-            </button>
-            <button 
-              onClick={handlePrint}
-              className="bg-surface text-primary border-2 border-primary/10 px-5 py-3 rounded-full font-black flex items-center gap-2 hover:bg-primary/5 transition-all shadow-md active:scale-95 text-sm"
-            >
-              <Printer size={18} />
-              طباعة القائمة
-            </button>
-            <button 
               onClick={handleSeedData}
               className="bg-surface text-primary border-2 border-primary/10 px-5 py-3 rounded-full font-black flex items-center gap-2 hover:bg-primary/5 transition-all shadow-md active:scale-95 text-sm"
             >

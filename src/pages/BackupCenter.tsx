@@ -29,6 +29,7 @@ import { db, auth, getUserCollection } from '../firebase';
 import { queryClient } from '../lib/queryClient';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { cn, resolveActiveLabRank } from '../lib/utils';
 import {
   ALL_PROJECT_SECTIONS,
@@ -656,6 +657,20 @@ export default function BackupCenter() {
   };
 
   const isBusy = busyAction !== null;
+
+  useRegisterPageActions({
+    pageId: 'backup-center',
+    title: 'مركز النسخ الاحتياطي والبيانات',
+    subtitle: `${schoolName || ''} · ${selectedIds.length} قسماً محدداً`,
+    onExportExcel: selectedIds.length > 0 ? () => handleExportExcel() : undefined,
+    exportExcelLabel: 'تصدير مصنف Excel الشامل (.xlsx)',
+    onExportJson: selectedIds.length > 0 ? () => handleExportJson() : undefined,
+    exportJsonLabel: 'تصدير نسخة احتياطية JSON شاملة',
+    onImportFile: () => fileInputRef.current?.click(),
+    importLabel: 'استيراد واستعادة من ملف (Excel / JSON)',
+    isExporting: busyAction === 'export_excel' || busyAction === 'export_json',
+    isImporting: busyAction === 'parsing_file' || busyAction === 'restoring',
+  });
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-24 space-y-8" dir="rtl">

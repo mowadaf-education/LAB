@@ -5,6 +5,7 @@ import { useUserRole } from '../context/UserRoleContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { useFeedback } from '../context/FeedbackContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { PDFService } from '../services/pdfService';
 import {
   onSnapshot,
@@ -575,6 +576,29 @@ export default function ArchivePage() {
 
   const isLoading = activeTab === 'periodic' ? loadingPeriodic : loadingDaily;
 
+  useRegisterPageActions({
+    pageId: 'archive',
+    title: activeTab === 'periodic' ? 'أرشيف التقارير الدورية' : 'أرشيف التقارير اليومية',
+    subtitle:
+      activeTab === 'periodic'
+        ? `${filteredPeriodic.length} تقرير دوري`
+        : `${filteredDaily.length} تقرير يومي`,
+    onExportExcel: () => {
+      if (activeTab === 'periodic') {
+        handleExportPeriodicExcel(
+          filteredPeriodic,
+          `أرشيف_التقارير_الدورية_${new Date().toISOString().split('T')[0]}.xlsx`
+        );
+      } else {
+        handleExportDailyExcel();
+      }
+    },
+    exportExcelLabel:
+      activeTab === 'periodic'
+        ? 'تصدير التقارير الدورية (Excel)'
+        : 'تصدير التقارير اليومية (Excel)',
+  });
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto px-4 sm:px-6 pb-24 rtl font-sans" dir="rtl">
       <Helmet>
@@ -710,24 +734,6 @@ export default function ArchivePage() {
               <span className="font-mono tabular-nums opacity-85">({dailySummary.totalCount})</span>
             </button>
           </div>
-
-          {/* Export Button */}
-          <button
-            type="button"
-            onClick={() =>
-              activeTab === 'periodic'
-                ? handleExportPeriodicExcel(
-                    filteredPeriodic,
-                    `أرشيف_التقارير_الدورية_${new Date().toISOString().split('T')[0]}.xlsx`
-                  )
-                : handleExportDailyExcel()
-            }
-            disabled={activeTab === 'periodic' ? filteredPeriodic.length === 0 : filteredDaily.length === 0}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600/10 text-emerald-700 dark:text-emerald-400 border border-emerald-600/20 hover:bg-emerald-600/15 text-xs font-bold transition-colors disabled:opacity-40 whitespace-nowrap self-start md:self-auto cursor-pointer"
-          >
-            <FileSpreadsheet size={15} />
-            <span>تصدير القائمة الحالية (Excel)</span>
-          </button>
         </div>
 
         {/* Search & Filters Row */}

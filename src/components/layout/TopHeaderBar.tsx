@@ -10,7 +10,6 @@ import {
   LogOut,
   Menu,
   Moon,
-  Printer,
   QrCode,
   Search,
   Settings,
@@ -37,7 +36,6 @@ interface TopHeaderBarProps {
   isDarkMode: boolean;
   setIsDarkMode: (dark: boolean) => void;
   onOpenQRScanner: () => void;
-  onOpenPrintSettings: () => void;
   onOpenSearch: () => void;
   onOpenCopilot: () => void;
   onOpenStatutoryModal: () => void;
@@ -55,7 +53,6 @@ export default function TopHeaderBar({
   isDarkMode,
   setIsDarkMode,
   onOpenQRScanner,
-  onOpenPrintSettings,
   onOpenSearch,
   onOpenCopilot,
   onOpenStatutoryModal,
@@ -140,14 +137,6 @@ export default function TopHeaderBar({
           title={t('header.scan_qr')}
         >
           <QrCode size={20} />
-        </button>
-
-        <button
-          onClick={onOpenPrintSettings}
-          className="p-2 hover:bg-secondary-container/50 rounded-xl text-primary transition-all hidden sm:block"
-          title="لوحة إعدادات وخيارات الطباعة"
-        >
-          <Printer size={20} />
         </button>
 
         <button

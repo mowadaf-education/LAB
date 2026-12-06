@@ -6,6 +6,7 @@ import { db, handleFirestoreError, OperationType, getUserCollection, auth, isPro
 import { onAuthStateChanged } from 'firebase/auth';
 import { useNavigate } from 'react-router-dom';
 import { useRegisterPageAi } from '../context/PageAiContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { ensureApiKey, getEquipmentIntelligence } from '../services/geminiService';
 import {
   exportComprehensiveProjectExcel,
@@ -625,6 +626,20 @@ export default function Dashboard() {
     ),
   });
 
+  useRegisterPageActions({
+    pageId: 'dashboard-home',
+    title: 'مركز القيادة والتحكم للمخابر',
+    subtitle: 'التقرير الإحصائي العام لحالة المخابر والمخزون والنشاطات',
+    onExportExcel: handleExportComprehensiveExcel,
+    exportExcelLabel: 'تصدير Excel شامل للمشروع',
+    onExportJson: handleExportComprehensiveJson,
+    exportJsonLabel: 'نسخة JSON كاملة للمشروع',
+    onImportFile: () => fileInputRef.current?.click(),
+    importLabel: 'استيراد شامل (Excel / JSON)',
+    isImporting,
+    isExporting: isExportingExcel || isExportingJson,
+  });
+
   return (
     <div className="space-y-10 max-w-7xl mx-auto px-4 sm:px-6 pb-24 rtl font-sans" dir="rtl">
       <Helmet>
@@ -655,11 +670,6 @@ export default function Dashboard() {
         currentTime={currentTime}
         fileInputRef={fileInputRef}
         onImportData={handleImportProjectData}
-        isImporting={isImporting}
-        onExportExcel={handleExportComprehensiveExcel}
-        isExportingExcel={isExportingExcel}
-        onExportJson={handleExportComprehensiveJson}
-        isExportingJson={isExportingJson}
         onSmartUpdate={handleSmartUpdate}
         isSmartUpdating={isSmartUpdating}
         activeLabRank={activeLabRank}

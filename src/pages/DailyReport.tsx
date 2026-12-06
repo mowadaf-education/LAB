@@ -38,6 +38,7 @@ import {
 import { Helmet } from 'react-helmet-async';
 import { ROUTES } from '../config/routes';
 import { useRegisterPageAi } from '../context/PageAiContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { notifyGlobal } from '../context/FeedbackContext';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -182,28 +183,9 @@ export default function DailyReport() {
     isLoading,
   } = useDailyReport();
 
-  const [isBlankMenuOpen, setIsBlankMenuOpen] = useState(false);
-  const blankMenuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!isBlankMenuOpen) return;
-    const handlePointerDown = (event: MouseEvent) => {
-      if (blankMenuRef.current && !blankMenuRef.current.contains(event.target as Node)) {
-        setIsBlankMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsBlankMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isBlankMenuOpen]);
+  const activePageTitle = activeTab === 'new' ? 'التقرير اليومي للمخبر' : 'سجل يوميات المخبر';
+  const showClearConfirmState = useState(false);
+  void showClearConfirmState;
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [showCopyConfirm, setShowCopyConfirm] = useState(false);
   const [isCopying, setIsCopying] = useState(false);
@@ -273,6 +255,74 @@ export default function DailyReport() {
     docSigners[0] || docSender || institution?.jobTitle
   );
   const nextWorkingReleaseDate = getNextWorkingDay(date);
+
+  useRegisterPageActions({
+    pageId: 'daily-report',
+    title: activePageTitle,
+    subtitle: `${date} · محضر ${reportNumber || '01'}`,
+    onPrintPreview: activeTab === 'new' ? handlePrint : undefined,
+    printPreviewLabel: activeTab === 'new' ? 'معاينة وطباعة الاستمارة' : undefined,
+    onPdfPreview: activeTab === 'new' ? handlePreviewPdf : undefined,
+    pdfPreviewLabel: activeTab === 'new' ? 'معاينة PDF تفاعلية (عربي)' : undefined,
+    onDirectPrint: activeTab === 'new' ? handlePrint : undefined,
+    directPrintLabel: activeTab === 'new' ? 'طباعة الاستمارة مباشرة' : undefined,
+    onExportPdf: activeTab === 'new' ? handleExportPDF : undefined,
+    exportPdfLabel: activeTab === 'new' ? 'تصدير الاستمارة PDF رسمي' : undefined,
+    onExportWord: activeTab === 'new' ? handleExportWord : undefined,
+    exportWordLabel: activeTab === 'new' ? 'تصدير الاستمارة Word (.doc)' : undefined,
+    onExportExcel: activeTab === 'history' && history.length > 0 ? exportHistorySummaryExcel : undefined,
+    exportExcelLabel: activeTab === 'history' ? 'تصدير سجل اليوميات إلى Excel' : undefined,
+    extraPrintItems:
+      activeTab === 'new'
+        ? [
+            {
+              id: 'print-blank-daily',
+              label: 'طباعة استمارة بيضاء (يدوي)',
+              icon: 'print',
+              onClick: printBlankReport,
+            },
+            {
+              id: 'print-no-activities-daily',
+              label: 'طباعة نموذج: يوم بدون نشاطات',
+              icon: 'print',
+              tone: 'amber',
+              onClick: printNoActivitiesReport,
+            },
+          ]
+        : [],
+    extraExportItems:
+      activeTab === 'new'
+        ? [
+            {
+              id: 'download-blank-pdf',
+              label: 'تحميل استمارة بيضاء (PDF)',
+              icon: 'pdf',
+              onClick: downloadBlankPDF,
+            },
+            {
+              id: 'download-blank-word',
+              label: 'تحميل استمارة بيضاء (Word)',
+              icon: 'word',
+              tone: 'sky',
+              onClick: downloadBlankWord,
+            },
+            {
+              id: 'download-no-act-pdf',
+              label: 'تحميل نموذج بدون نشاطات (PDF)',
+              icon: 'pdf',
+              tone: 'amber',
+              onClick: downloadNoActivitiesPDF,
+            },
+            {
+              id: 'download-no-act-word',
+              label: 'تحميل نموذج بدون نشاطات (Word)',
+              icon: 'word',
+              tone: 'amber',
+              onClick: downloadNoActivitiesWord,
+            },
+          ]
+        : [],
+  });
 
   useRegisterPageAi({
     pageId: 'daily-report',
@@ -707,40 +757,6 @@ export default function DailyReport() {
             {/* Primary Actions Bar */}
             {activeTab === 'new' ? (
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {/* Export & Preview Strip */}
-                <div className="inline-flex items-center rounded-xl border border-outline/15 bg-surface-container-low p-0.5 gap-0.5">
-                  <button
-                    type="button"
-                    onClick={handlePreviewPdf}
-                    aria-label="معاينة PDF تفاعلية"
-                    title="معاينة PDF"
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-primary hover:bg-surface-container-lowest transition-colors flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                  >
-                    <Eye size={14} />
-                    <span className="hidden sm:inline">معاينة</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportPDF}
-                    aria-label="تحميل PDF مباشر"
-                    title="تحميل PDF"
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-primary hover:bg-surface-container-lowest transition-colors flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                  >
-                    <FileDown size={14} />
-                    <span>PDF</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportWord}
-                    aria-label="تصدير مستند Word"
-                    title="تصدير Word"
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-primary hover:bg-surface-container-lowest transition-colors flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                  >
-                    <FileText size={14} />
-                    <span>Word</span>
-                  </button>
-                </div>
-
                 {/* Delete Current Report */}
                 <button
                   type="button"
@@ -762,7 +778,7 @@ export default function DailyReport() {
                     'px-4 py-2 rounded-xl flex items-center gap-2 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50',
                     saveSuccess
                       ? 'bg-emerald-600 text-white'
-                      : 'bg-surface-container-low text-primary border border-primary/25 hover:bg-primary/10'
+                      : 'bg-primary text-on-primary hover:bg-primary/90 shadow-xs'
                   )}
                 >
                   {isSaving ? (
@@ -774,16 +790,6 @@ export default function DailyReport() {
                   )}
                   <span>{saveSuccess ? 'تم الحفظ' : 'حفظ التقرير'}</span>
                 </button>
-
-                {/* Primary Print CTA */}
-                <button
-                  type="button"
-                  onClick={handlePrint}
-                  className="bg-primary text-on-primary px-4 py-2 rounded-xl flex items-center gap-2 text-xs font-bold hover:bg-primary/90 transition-colors shadow-xs whitespace-nowrap cursor-pointer"
-                >
-                  <Printer size={15} />
-                  <span>طباعة الاستمارة</span>
-                </button>
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -794,15 +800,6 @@ export default function DailyReport() {
                 >
                   <Archive size={15} />
                   <span>أرشيف التقارير الدورية</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={exportHistorySummaryExcel}
-                  disabled={history.length === 0}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl flex items-center gap-2 text-xs font-bold transition-colors disabled:opacity-45 whitespace-nowrap cursor-pointer"
-                >
-                  <FileSpreadsheet size={15} />
-                  <span>تصدير إلى Excel</span>
                 </button>
               </div>
             )}
@@ -895,97 +892,7 @@ export default function DailyReport() {
                   <span>بيانات الترويسة</span>
                 </button>
 
-                {/* Blank & Special Forms Menu */}
-                <div className="relative" ref={blankMenuRef}>
-                  <button
-                    type="button"
-                    aria-expanded={isBlankMenuOpen}
-                    onClick={() => setIsBlankMenuOpen(!isBlankMenuOpen)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container-low text-on-surface/80 hover:text-primary border border-outline/15 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <FileText size={14} />
-                    <span>استمارة فارغة</span>
-                    <ChevronDown size={13} />
-                  </button>
-                  {isBlankMenuOpen && (
-                    <div className="absolute start-0 sm:start-auto sm:end-0 top-full mt-2 w-64 bg-surface rounded-xl shadow-xl border border-outline/15 p-1.5 z-50 space-y-0.5">
-                      <div className="px-3 py-1 text-[11px] font-bold text-on-surface/55">
-                        استمارة بيضاء للتحرير اليدوي
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          printBlankReport();
-                          setIsBlankMenuOpen(false);
-                        }}
-                        className="w-full text-right px-3 py-2 rounded-lg text-xs font-bold text-primary hover:bg-surface-container-low flex items-center gap-2 cursor-pointer"
-                      >
-                        <Printer size={14} />
-                        <span>طباعة استمارة بيضاء</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          downloadBlankPDF();
-                          setIsBlankMenuOpen(false);
-                        }}
-                        className="w-full text-right px-3 py-2 rounded-lg text-xs font-bold text-primary hover:bg-surface-container-low flex items-center gap-2 cursor-pointer"
-                      >
-                        <FileDown size={14} />
-                        <span>تحميل استمارة بيضاء (PDF)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          downloadBlankWord();
-                          setIsBlankMenuOpen(false);
-                        }}
-                        className="w-full text-right px-3 py-2 rounded-lg text-xs font-bold text-primary hover:bg-surface-container-low flex items-center gap-2 cursor-pointer"
-                      >
-                        <FileText size={14} />
-                        <span>تحميل استمارة بيضاء (Word)</span>
-                      </button>
-
-                      <div className="border-t border-outline/10 my-1 pt-1.5 px-3 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
-                        <AlertCircle size={12} />
-                        <span>نموذج خاص: بدون نشاطات</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          printNoActivitiesReport();
-                          setIsBlankMenuOpen(false);
-                        }}
-                        className="w-full text-right px-3 py-2 rounded-lg text-xs font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-500/10 flex items-center gap-2 cursor-pointer"
-                      >
-                        <Printer size={14} />
-                        <span>طباعة نموذج بدون نشاطات</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          downloadNoActivitiesPDF();
-                          setIsBlankMenuOpen(false);
-                        }}
-                        className="w-full text-right px-3 py-2 rounded-lg text-xs font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-500/10 flex items-center gap-2 cursor-pointer"
-                      >
-                        <FileDown size={14} />
-                        <span>تحميل نموذج بدون نشاطات (PDF)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          downloadNoActivitiesWord();
-                          setIsBlankMenuOpen(false);
-                        }}
-                        className="w-full text-right px-3 py-2 rounded-lg text-xs font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-500/10 flex items-center gap-2 cursor-pointer"
-                      >
-                        <FileText size={14} />
-                        <span>تحميل نموذج بدون نشاطات (Word)</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
+                {/* Blank & No-Activities templates moved to UnifiedPageActions */}
 
                 {/* No Activities Toggle */}
                 <button

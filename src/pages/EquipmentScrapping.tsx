@@ -6,7 +6,6 @@ import { Helmet } from 'react-helmet-async';
 import { formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import { 
   Plus, 
-  Printer, 
   RotateCcw, 
   Trash2, 
   Save,
@@ -24,8 +23,6 @@ import {
   Upload,
   Eye,
   FileCheck,
-  FileDown,
-  Download
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
@@ -35,6 +32,7 @@ import { Equipment } from '../types/equipment';
 import { createEquipmentScrapping } from '../lib/api/equipmentScrapping';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { PDFService } from '../services/pdfService';
 import { confirmGlobal } from '../context/FeedbackContext';
 
@@ -411,6 +409,31 @@ export default function EquipmentScrapping() {
     });
   };
 
+  const scrapDocTab: Tab = activeTab === 'attachments' ? 'list' : activeTab;
+  const scrapTabLabel =
+    scrapDocTab === 'list' ? 'القائمة' : scrapDocTab === 'pv' ? 'المحضر' : 'نموذج الاقتراح';
+
+  useRegisterPageActions({
+    pageId: 'equipment-scrapping',
+    title: 'إسقاط التجهيزات',
+    subtitle:
+      scrapDocTab === 'list'
+        ? `قائمة التجهيزات المقترح إسقاطها (${scrapItems.length})`
+        : scrapDocTab === 'pv'
+        ? `محضر المعاينة التقنية ${pvData.num}`
+        : `نموذج اقتراح إسقاط ${proposalData.num}`,
+    onPrintPreview: () => handlePrintDocument(scrapDocTab),
+    printPreviewLabel: `معاينة وطباعة ${scrapTabLabel}`,
+    onPdfPreview: () => handlePreviewPDF(scrapDocTab),
+    pdfPreviewLabel: `معاينة ${scrapTabLabel} PDF (عربي)`,
+    onDirectPrint: () => handlePrintDocument(scrapDocTab),
+    directPrintLabel: `طباعة ${scrapTabLabel}`,
+    onExportPdf: () => handleDownloadPDF(scrapDocTab),
+    exportPdfLabel: `تصدير ${scrapTabLabel} PDF رسمي`,
+    onExportWord: () => handleDownloadWord(scrapDocTab),
+    exportWordLabel: `تصدير ${scrapTabLabel} Word (.doc)`,
+  });
+
   return (
     <div className="min-h-screen bg-background pb-24 rtl font-sans" dir="rtl">
       <Helmet>
@@ -431,41 +454,10 @@ export default function EquipmentScrapping() {
           </div>
           
           <div className="flex items-center gap-2.5 flex-wrap">
-            <button title="إعادة تهيئة النموذج" aria-label="إعادة تهيئة النموذج" onClick={handleReset} className="p-3.5 bg-surface border border-outline/10 text-on-surface/40 rounded-2xl hover:text-primary transition-all active:scale-95 shadow-sm"><RotateCcw size={20} /></button>
-            <button onClick={handleSave} disabled={isSaving} className="px-6 py-3.5 bg-surface text-primary border-2 border-primary/10 rounded-2xl font-black flex items-center gap-2 hover:border-primary transition-all shadow-xl active:scale-95 disabled:opacity-50 text-xs">
+            <button title="إعادة تهيئة النموذج" aria-label="إعادة تهيئة النموذج" onClick={handleReset} className="p-3.5 bg-surface border border-outline/10 text-on-surface/40 rounded-2xl hover:text-primary transition-all active:scale-95 shadow-sm cursor-pointer"><RotateCcw size={20} /></button>
+            <button onClick={handleSave} disabled={isSaving} className="px-6 py-3.5 bg-primary text-on-primary rounded-2xl font-black flex items-center gap-2 hover:bg-primary/90 transition-all shadow-md active:scale-95 disabled:opacity-50 text-xs cursor-pointer">
               {isSaving ? <RefreshCw className="animate-spin" size={18} /> : <Save size={18} />}
-              حفظ السجل
-            </button>
-            
-            <button 
-              onClick={() => handleDownloadWord(activeTab)} 
-              className="px-5 py-3.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/20 rounded-2xl font-black flex items-center gap-2 transition-all active:scale-95 text-xs shadow-sm"
-              title="تحميل كملف Word بنفس تفاصيل وهيئة الـ PDF (.doc)"
-            >
-              <FileDown size={18} />
-              تحميل Word
-            </button>
-
-            <button 
-              onClick={() => handleDownloadPDF(activeTab)} 
-              className="px-5 py-3.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/20 rounded-2xl font-black flex items-center gap-2 transition-all active:scale-95 text-xs shadow-sm"
-              title="تحميل كملف PDF رسمي"
-            >
-              <Download size={18} />
-              تحميل PDF
-            </button>
-
-            <button 
-              onClick={() => handlePreviewPDF(activeTab)} 
-              className="p-3.5 bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 rounded-2xl font-black flex items-center gap-2 transition-all active:scale-95 shadow-sm"
-              title="معاينة PDF في المتصفح"
-            >
-              <Eye size={18} />
-            </button>
-
-            <button onClick={() => handlePrintDocument(activeTab)} className="px-6 py-3.5 bg-primary text-on-primary rounded-2xl font-black flex items-center gap-2 hover:bg-primary-container shadow-2xl transition-all active:scale-95 text-xs">
-              <Printer size={18} />
-              طباعة {activeTab === 'list' ? 'القائمة' : activeTab === 'pv' ? 'المحضر' : 'النموذج'}
+              <span>حفظ السجل</span>
             </button>
           </div>
         </div>

@@ -4,7 +4,6 @@ import { onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
 import { handleFirestoreError, OperationType, getUserCollection } from '../firebase';
 import {
   Plus,
-  Printer,
   RotateCcw,
   Trash2,
   Save,
@@ -20,6 +19,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { cn, formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { PDFService } from '../services/pdfService';
 import { useFeedback } from '../context/FeedbackContext';
 
@@ -222,6 +222,34 @@ export default function LoanRequest() {
     });
   };
 
+  const handleExportPdf = async () => {
+    const data = getDocumentData();
+    await PDFService.exportLabReportPDF({
+      ...data,
+      fileName: `loan_request_${loanNum.replace(/[^\w\u0600-\u06FF]+/g, '_')}.pdf`,
+      save: true,
+    });
+  };
+
+  const handleExportWord = () => {
+    const data = getDocumentData();
+    PDFService.exportLabReportWord(data);
+  };
+
+  useRegisterPageActions({
+    pageId: 'loan-request',
+    title: 'طلب إعارة وسائل',
+    subtitle: `رقم السند: ${loanNum} · المستعير: ${teacherName || 'غير محدد'}`,
+    onPrintPreview: handlePrint,
+    printPreviewLabel: 'معاينة وطباعة سند الإعارة',
+    onDirectPrint: handlePrint,
+    directPrintLabel: 'طباعة سند الإعارة',
+    onExportPdf: handleExportPdf,
+    exportPdfLabel: 'تصدير السند PDF رسمي',
+    onExportWord: handleExportWord,
+    exportWordLabel: 'تصدير السند Word (.doc)',
+  });
+
   return (
     <div className="min-h-screen bg-background pb-24 rtl font-sans" dir="rtl">
       <div className="max-w-5xl mx-auto p-6 md:p-12">
@@ -240,26 +268,21 @@ export default function LoanRequest() {
           
           <div className="flex items-center gap-3">
             <button 
-              onClick={handleReset}
-              className="p-4 bg-surface-container-low text-on-surface/40 rounded-2xl hover:bg-surface-container hover:text-primary transition-all active:scale-95 shadow-sm"
+              type="button"
+              onClick={handleReset} 
+              className="p-4 bg-surface-container-low text-on-surface/40 rounded-2xl hover:bg-surface-container hover:text-primary transition-all active:scale-95 shadow-sm cursor-pointer"
               title="نموذج جديد"
             >
               <RotateCcw size={24} />
             </button>
             <button 
+              type="button"
               onClick={handleSave}
               disabled={isSaving}
-              className="px-8 py-4 bg-surface text-primary border-2 border-primary/10 rounded-2xl font-black flex items-center gap-2 hover:bg-primary/5 hover:border-primary transition-all shadow-xl active:scale-95 disabled:opacity-50"
+              className="px-8 py-4 bg-primary text-on-primary rounded-2xl font-black flex items-center gap-2 hover:bg-primary/90 transition-all shadow-xl active:scale-95 disabled:opacity-50 cursor-pointer"
             >
               {isSaving ? <RefreshCw size={20} className="animate-spin" /> : <Save size={20} />}
-              حفظ الطلب
-            </button>
-            <button 
-              onClick={handlePrint}
-              className="px-10 py-4 bg-primary text-on-primary rounded-2xl font-black flex items-center gap-2 hover:bg-primary-container shadow-2xl shadow-primary/30 transition-all active:scale-95"
-            >
-              <Printer size={20} />
-              طباعة الطلب
+              <span>حفظ الطلب</span>
             </button>
           </div>
         </div>

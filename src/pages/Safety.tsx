@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { useRegisterPageAi } from '../context/PageAiContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { onSnapshot, query, addDoc, serverTimestamp, orderBy, limit, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { getUserCollection } from '../firebase';
 import { useFeedback } from '../context/FeedbackContext';
@@ -334,6 +335,12 @@ export default function Safety() {
       setIsLogIncidentModalOpen(true);
       notify('تمت تعبئة مسودة التبليغ/المعاينة للمراجعة والحفظ.', 'success');
     },
+  });
+
+  useRegisterPageActions({
+    pageId: 'safety-management',
+    title: 'السلامة والأمان المخبري',
+    subtitle: `${safetyItems.length} معدات سلامة · ${incidents.length} سجل حادث`,
   });
 
   return (

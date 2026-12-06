@@ -32,6 +32,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { Teacher } from '../types/teachers';
 import { useTeachers } from '../hooks/useTeachers';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { useTranslation } from 'react-i18next';
 
 const SUGGESTED_LEVELS_CEM = ['1 متوسط', '2 متوسط', '3 متوسط', '4 متوسط'];
@@ -147,6 +148,59 @@ export default function Teachers() {
     );
   };
 
+  useRegisterPageActions({
+    pageId: 'teachers',
+    title: t('teachers.title', 'تسيير الأساتذة والموظفين'),
+    subtitle: `${schoolName} • السنة الدراسية ${academicYear}`,
+    onPrintPreview: () => handlePrintRoster(false),
+    printPreviewLabel: 'معاينة وطباعة قائمة الأساتذة',
+    onDirectPrint: () => handlePrintRoster(false),
+    extraPrintItems:
+      selectedIds.length > 0
+        ? [
+            {
+              id: 'teachers-print-selected',
+              label: 'طباعة الأساتذة المحددين',
+              icon: 'print',
+              badge: selectedIds.length,
+              onClick: () => handlePrintRoster(true),
+            },
+          ]
+        : [],
+    onExportExcel: () => handleExportXLS(false),
+    exportExcelLabel: 'تصدير قائمة الأساتذة (Excel)',
+    extraExportItems:
+      selectedIds.length > 0
+        ? [
+            {
+              id: 'teachers-export-selected',
+              label: 'تصدير المحددين (Excel)',
+              icon: 'excel',
+              badge: selectedIds.length,
+              onClick: () => handleExportXLS(true),
+            },
+          ]
+        : [],
+    onImportFile: () => fileInputRef.current?.click(),
+    importLabel: t('common.import_xls', 'استيراد أساتذة من Excel (.xlsx)'),
+    isImporting,
+    extraImportItems: [
+      {
+        id: 'teachers-import-csv',
+        label: 'استيراد ملف CSV للأساتذة',
+        icon: 'upload',
+        disabled: isImporting,
+        onClick: () => document.getElementById('csvInput')?.click(),
+      },
+      {
+        id: 'teachers-download-template',
+        label: 'تحميل نموذج Excel متوافق للاستيراد',
+        icon: 'template',
+        onClick: handleDownloadTemplateXLS,
+      },
+    ],
+  });
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto relative pb-8" dir={i18n.language === 'ar' ? 'rtl' : 'ltr'}>
       {/* Notification Toast */}
@@ -181,15 +235,6 @@ export default function Teachers() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => handlePrintRoster(false)}
-            disabled={filteredTeachers.length === 0}
-            className="bg-surface-container-lowest border border-outline/20 text-primary px-4 py-2.5 rounded-xl flex items-center gap-2 hover:bg-surface-container-low transition-colors text-sm font-bold whitespace-nowrap shrink-0 disabled:opacity-40"
-          >
-            <Printer size={17} />
-            <span>طباعة القائمة</span>
-          </button>
           <button
             type="button"
             onClick={openAddModal}
@@ -307,55 +352,10 @@ export default function Teachers() {
             </select>
           </div>
 
-          {/* Action Buttons */}
+          {/* Filter Toggle Action */}
           <div className="flex flex-wrap items-center gap-2">
             <input type="file" accept=".csv" className="hidden" id="csvInput" onChange={handleCSVImport} />
             <input type="file" accept=".xls,.xlsx" className="hidden" ref={fileInputRef} onChange={handleXLSImport} />
-
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isImporting}
-              className="bg-surface-container-low border border-outline/20 text-primary px-3.5 py-2 rounded-xl flex items-center gap-1.5 hover:bg-surface-container-high transition-colors text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 disabled:opacity-50"
-            >
-              {isImporting ? (
-                <div className="w-4 h-4 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
-              ) : (
-                <FileUp size={16} />
-              )}
-              <span>{t('common.import_xls', 'استيراد XLS')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => document.getElementById('csvInput')?.click()}
-              disabled={isImporting}
-              className="bg-surface-container-low border border-outline/20 text-secondary px-3.5 py-2 rounded-xl flex items-center gap-1.5 hover:bg-surface-container-high transition-colors text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 disabled:opacity-50"
-            >
-              <Upload size={16} />
-              <span>{t('common.import_csv', 'CSV')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleExportXLS(false)}
-              disabled={filteredTeachers.length === 0}
-              className="bg-surface-container-low border border-outline/20 text-secondary px-3.5 py-2 rounded-xl flex items-center gap-1.5 hover:bg-surface-container-high transition-colors text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 disabled:opacity-40"
-              title="تصدير القائمة الحالية إلى Excel"
-            >
-              <Download size={16} />
-              <span>تصدير Excel</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleDownloadTemplateXLS}
-              className="bg-surface-container-low border border-outline/20 text-secondary px-3.5 py-2 rounded-xl flex items-center gap-1.5 hover:bg-surface-container-high transition-colors text-xs sm:text-sm font-bold whitespace-nowrap shrink-0"
-              title="تحميل نموذج Excel متوافق للاستيراد"
-            >
-              <FileSpreadsheet size={16} />
-              <span>نموذج XLS</span>
-            </button>
 
             <button
               type="button"

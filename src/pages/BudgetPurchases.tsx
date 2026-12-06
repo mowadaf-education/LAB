@@ -48,6 +48,7 @@ import {
   PrintablePurchaseOrder 
 } from '../services/purchaseOrderPrintService';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { useFeedback } from '../context/FeedbackContext';
 import { formatSchoolWithCommune, getCurrentAcademicYear, getCurrentFiscalYear, resolveActiveFiscalYear } from '../lib/utils';
 
@@ -622,6 +623,12 @@ export default function BudgetPurchases() {
       default: return <FileText className={className} />;
     }
   };
+
+  useRegisterPageActions({
+    pageId: 'budget-purchases',
+    title: 'تسيير الميزانية وطلبيات المخبر',
+    subtitle: `${formatSchoolWithCommune(schoolName, commune)} · السنة المالية ${budgetConfig.fiscalYear}`,
+  });
 
   return (
     <div className="p-4 md:p-8 pb-32 max-w-7xl mx-auto font-sans" dir="rtl">

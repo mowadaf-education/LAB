@@ -23,10 +23,12 @@ import FirebaseSetup from './components/FirebaseSetup';
 import ErrorBoundary from './components/ErrorBoundary';
 import NotFound from './pages/NotFound';
 import OfflineBanner from './components/OfflineBanner';
+import ScrollToTop from './components/ScrollToTop';
 import { ThemeProvider } from './context/ThemeContext';
 import { FeedbackProvider } from './context/FeedbackContext';
 import { SystemConfigProvider } from './context/SystemConfigContext';
 import { PageAiProvider } from './context/PageAiContext';
+import { PageActionsProvider } from './context/PageActionsContext';
 import GlobalAiCopilotDrawer from './components/ai/GlobalAiCopilotDrawer';
 import CameraInspectionModal from './components/ai/CameraInspectionModal';
 import StemTutorPanel from './components/ai/StemTutorPanel';
@@ -166,11 +168,13 @@ function AppRoutes({
 
   return (
     <Router>
+      <ScrollToTop />
       <PageAiProvider>
-        <OfflineBanner />
-        <PrintPreviewModal />
-        <PrintSettingsModal />
-        <PdfReviewModal />
+        <PageActionsProvider>
+          <OfflineBanner />
+          <PrintPreviewModal />
+          <PrintSettingsModal />
+          <PdfReviewModal />
         {user && <GlobalAiCopilotDrawer />}
         {user && <CameraInspectionModal />}
         {user && <StemTutorPanel />}
@@ -296,6 +300,7 @@ function AppRoutes({
           </Routes>
         </Suspense>
       </ErrorBoundary>
+        </PageActionsProvider>
       </PageAiProvider>
     </Router>
   );

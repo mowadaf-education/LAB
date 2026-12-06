@@ -42,6 +42,7 @@ import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { usePdfPreview } from '../context/PdfPreviewContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { useSqlCollection } from '../hooks/useSqlCollection';
 import { PDFService } from '../services/pdfService';
 import { ROUTES } from '../config/routes';
@@ -1645,6 +1646,45 @@ export default function GlasswareStore() {
     reader.readAsBinaryString(file);
   };
 
+  useRegisterPageActions({
+    pageId: 'glassware-store',
+    title: 'مخزن الزجاجيات وبطاقات المخزون',
+    subtitle: 'سجل الأدوات الزجاجية وبطاقات المخزون الرسمية (A5 وجه وظهر)',
+    onPrintPreview: handlePrintTable,
+    printPreviewLabel: 'معاينة وطباعة السجل العام',
+    onPdfPreview: handlePreviewPDF,
+    onDirectPrint: handlePrintTable,
+    extraPrintItems: [
+      {
+        id: 'glassware-stock-cards',
+        label: 'طباعة بطاقات المخزون (A5)',
+        icon: 'cards',
+        badge: filteredItems.length,
+        disabled: filteredItems.length === 0,
+        onClick: () => handlePrintStockCards(filteredItems),
+      },
+    ],
+    onExportExcel: () => handleExportExcel(false),
+    exportExcelLabel: 'تصدير مخزن الزجاجيات (Excel)',
+    onExportPdf: handleExportPDF,
+    onExportWord: handleExportWord,
+    onImportFile: () => fileInputRef.current?.click(),
+    importLabel: 'استيراد زجاجيات من ملف Excel',
+    extraImportItems:
+      glasswareInEquipment.length > 0
+        ? [
+            {
+              id: 'glassware-import-from-equipment',
+              label: 'استيراد الزجاجيات من جدول العتاد',
+              icon: 'template',
+              badge: glasswareInEquipment.length,
+              disabled: isBusy,
+              onClick: handleImportFromEquipment,
+            },
+          ]
+        : [],
+  });
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-24 space-y-6 font-sans" dir="rtl">
       {/* Toast notification */}
@@ -1691,14 +1731,6 @@ export default function GlasswareStore() {
             className="hidden"
             onChange={handleImportExcel}
           />
-          <button
-            onClick={() => handlePrintStockCards(filteredItems)}
-            disabled={filteredItems.length === 0}
-            className="bg-primary text-on-primary px-5 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 shadow-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
-          >
-            <Printer size={17} />
-            <span>طباعة بطاقات المخزون ({filteredItems.length})</span>
-          </button>
           <button
             type="button"
             onClick={() => handleOpenSmartAI('')}
@@ -1929,48 +1961,6 @@ export default function GlasswareStore() {
             >
               <Sparkles size={14} />
               <span>إضافة النماذج القياسية</span>
-            </button>
-            <button
-              onClick={handlePrintTable}
-              className="px-3.5 py-2 rounded-xl border border-outline/15 bg-surface text-secondary hover:text-primary hover:bg-surface-container-low text-xs font-bold flex items-center gap-1.5 transition-colors"
-            >
-              <Printer size={14} />
-              <span>طباعة السجل</span>
-            </button>
-            <button
-              onClick={handlePreviewPDF}
-              className="px-3.5 py-2 rounded-xl border border-outline/15 bg-surface text-secondary hover:text-primary hover:bg-surface-container-low text-xs font-bold flex items-center gap-1.5 transition-colors"
-            >
-              <Eye size={14} />
-              <span>معاينة PDF</span>
-            </button>
-            <button
-              onClick={handleExportPDF}
-              className="px-3.5 py-2 rounded-xl border border-outline/15 bg-surface text-secondary hover:text-primary hover:bg-surface-container-low text-xs font-bold flex items-center gap-1.5 transition-colors"
-            >
-              <Download size={14} />
-              <span>PDF</span>
-            </button>
-            <button
-              onClick={handleExportWord}
-              className="px-3.5 py-2 rounded-xl border border-blue-500/25 bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
-            >
-              <FileDown size={14} />
-              <span>Word</span>
-            </button>
-            <button
-              onClick={() => handleExportExcel(false)}
-              className="px-3.5 py-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
-            >
-              <Download size={14} />
-              <span>تصدير Excel</span>
-            </button>
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="px-3.5 py-2 rounded-xl border border-outline/15 bg-surface text-secondary hover:text-primary hover:bg-surface-container-low text-xs font-bold flex items-center gap-1.5 transition-colors"
-            >
-              <FileUp size={14} />
-              <span>استيراد Excel</span>
             </button>
           </div>
         ) : (

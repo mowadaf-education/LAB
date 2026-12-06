@@ -1,10 +1,7 @@
 import React from 'react';
 import {
   Database,
-  FileJson,
-  FileSpreadsheet,
   FileText,
-  FileUp,
   FlaskConical,
   RefreshCw,
   Wand2,
@@ -23,11 +20,6 @@ interface DashboardHeroProps {
   currentTime: string;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   onImportData: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  isImporting: boolean;
-  onExportExcel: () => void;
-  isExportingExcel: boolean;
-  onExportJson: () => void;
-  isExportingJson: boolean;
   onSmartUpdate: () => void;
   isSmartUpdating: boolean;
   activeLabRank: string;
@@ -44,11 +36,6 @@ export const DashboardHero: React.FC<DashboardHeroProps> = ({
   currentTime,
   fileInputRef,
   onImportData,
-  isImporting,
-  onExportExcel,
-  isExportingExcel,
-  onExportJson,
-  isExportingJson,
   onSmartUpdate,
   isSmartUpdating,
   activeLabRank,
@@ -63,8 +50,6 @@ export const DashboardHero: React.FC<DashboardHeroProps> = ({
     institution ||
     (typeof window !== 'undefined' ? localStorage.getItem('algeria_lab_school_name') : null) ||
     'المؤسسة التعليمية';
-
-  const anyTransferBusy = isImporting || isExportingExcel || isExportingJson;
 
   return (
     <>
@@ -97,64 +82,9 @@ export const DashboardHero: React.FC<DashboardHeroProps> = ({
 
           <div
             role="toolbar"
-            aria-label="أدوات البيانات والإجراءات السريعة"
+            aria-label="الإجراءات السريعة للوحة القيادة"
             className="flex flex-wrap items-center justify-start lg:justify-end gap-2 self-start lg:self-center shrink-0"
           >
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={anyTransferBusy}
-              title="استيراد ملف Excel (.xlsx/.xls) أو JSON شامل لكافة بيانات المشروع"
-              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl bg-surface-container-low border border-outline/15 text-primary text-xs font-bold hover:bg-surface-container transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {isImporting ? (
-                <RefreshCw size={15} className="animate-spin text-primary shrink-0" />
-              ) : (
-                <FileUp size={15} className="text-primary shrink-0" />
-              )}
-              <span>{isImporting ? 'جاري الاستيراد...' : 'استيراد شامل'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onExportExcel}
-              disabled={anyTransferBusy}
-              title="تصدير كافة سجلات وأقسام المشروع بدون استثناء في مصنف Excel"
-              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl bg-surface-container-low border border-outline/15 text-primary text-xs font-bold hover:bg-surface-container transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {isExportingExcel ? (
-                <RefreshCw size={15} className="animate-spin text-emerald-700 dark:text-emerald-400 shrink-0" />
-              ) : (
-                <FileSpreadsheet size={15} className="text-emerald-700 dark:text-emerald-400 shrink-0" />
-              )}
-              <span>{isExportingExcel ? 'جاري التصدير...' : 'تصدير Excel شامل'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onExportJson}
-              disabled={anyTransferBusy}
-              title="تنزيل نسخة احتياطية كاملة بصيغة JSON تشمل كل البيانات والإعدادات والمرفقات"
-              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl bg-surface-container-low border border-outline/15 text-primary text-xs font-bold hover:bg-surface-container transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {isExportingJson ? (
-                <RefreshCw size={15} className="animate-spin text-primary shrink-0" />
-              ) : (
-                <FileJson size={15} className="text-primary shrink-0" />
-              )}
-              <span>{isExportingJson ? 'جاري الحفظ...' : 'نسخة JSON كاملة'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate(ROUTES.BACKUP_CENTER)}
-              title="إدارة النسخ الاحتياطي الانتقائي وفحص سلامة البيانات"
-              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl bg-surface-container-low border border-outline/15 text-primary text-xs font-bold hover:bg-surface-container transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Database size={15} className="text-primary shrink-0" />
-              <span>مركز النسخ</span>
-            </button>
-
             <button
               type="button"
               onClick={() => onNavigate(ROUTES.DAILY_REPORT)}

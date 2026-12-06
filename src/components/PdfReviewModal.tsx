@@ -1,260 +1,70 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  X,
+  AlertTriangle,
+  BookOpen,
+  Calendar,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Cloud,
+  Columns2,
   Download,
-  Printer,
+  ExternalLink,
+  FileCheck,
+  FileText,
+  Globe,
+  HardDrive,
+  Info,
+  Layers,
   Maximize2,
   Minimize2,
-  ExternalLink,
-  FileText,
-  AlertTriangle,
-  CheckCircle2,
-  HardDrive,
-  Cloud,
-  FileCheck,
-  Calendar,
-  Layers,
-  Info,
+  PanelRight,
+  Printer,
+  RotateCw,
+  Rows3,
+  Search,
   ShieldCheck,
+  X,
   ZoomIn,
   ZoomOut,
-  RotateCw,
-  RefreshCw,
-  Globe,
-  ChevronRight,
-  ChevronLeft,
-  LayoutGrid
 } from 'lucide-react';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.js?url';
-import { usePdfPreview } from '../context/PdfPreviewContext';
+import { auth } from '../firebase';
+import {
+  PDF_SCROLL_MODE,
+  PDF_SPREAD_MODE,
+  pdfjsLib,
+  type PDFDocumentProxy,
+} from '../lib/pdfjsBootstrap';
 import { resolveFileToBlobUrl } from '../lib/fileStorage';
+import { usePdfPreview } from '../context/PdfPreviewContext';
 import { PDFService } from '../services/pdfService';
+import {
+  MozillaPdfViewerEngine,
+  type FindMatchesState,
+  type MozillaPdfViewerHandle,
+} from './pdf/MozillaPdfViewerEngine';
+import { PdfSidebarPanels, type PdfOutlineNode } from './pdf/PdfSidebarPanels';
+import {
+  PDF_ZOOM_PRESETS,
+  buildArabicFindQueryVariants,
+  formatPdfScaleLabel,
+  getPdfJsAssetUrls,
+  hasPdfMagicHeader,
+  normalizeExternalPdfUrl,
+  searchArabicPdfPages,
+  type ArabicSearchPageMatch,
+} from '../utils/pdfViewerUtils';
 
-// Configure PDF.js worker
-if (typeof window !== 'undefined') {
-  pdfjsLib.GlobalWorkerOptions.workerSrc =
-    pdfWorkerUrl || 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+interface PdfDocMetadataInfo {
+  author?: string;
+  creator?: string;
+  producer?: string;
+  subject?: string;
+  pdfVersion?: string;
 }
 
-// ── Sub-component for individual PDF Page with high-DPI canvas & lazy loading ──
-interface PageItemProps {
-  pdfDoc: any;
-  pageNumber: number;
-  scale: number;
-  rotation: number;
-  onVisible?: (pageNum: number) => void;
-}
-
-const PageItem: React.FC<PageItemProps> = ({
-  pdfDoc,
-  pageNumber,
-  scale,
-  rotation,
-  onVisible
-}) => {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const renderTaskRef = useRef<any>(null);
-  const [rendered, setRendered] = useState(false);
-  const [pageDimensions, setPageDimensions] = useState<{ width: number; height: number } | null>(null);
-  const [isIntersecting, setIsIntersecting] = useState(false);
-
-  // Lazy render via IntersectionObserver
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            setIsIntersecting(true);
-            if (onVisible) onVisible(pageNumber);
-          } else {
-            // Keep rendered once loaded, but track visibility for current page indicator
-          }
-        });
-      },
-      { rootMargin: '300px 0px', threshold: 0.1 }
-    );
-
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [pageNumber, onVisible]);
-
-  // Initial aspect ratio calculation to prevent scroll jumping
-  useEffect(() => {
-    let active = true;
-    pdfDoc.getPage(pageNumber).then((page: any) => {
-      if (!active) return;
-      const totalRotation = (page.rotate + rotation) % 360;
-      const baseViewport = page.getViewport({ scale: 1, rotation: totalRotation });
-      setPageDimensions({ width: baseViewport.width, height: baseViewport.height });
-    }).catch((err: any) => {
-      console.warn(`[PdfReviewModal] Error getting dimensions for page ${pageNumber}:`, err);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [pdfDoc, pageNumber, rotation]);
-
-  // Render to canvas when page comes into view or scale/rotation changes
-  useEffect(() => {
-    if (!isIntersecting || !pdfDoc) return;
-
-    let active = true;
-
-    const renderPage = async () => {
-      try {
-        if (renderTaskRef.current) {
-          renderTaskRef.current.cancel();
-          renderTaskRef.current = null;
-        }
-
-        const page = await pdfDoc.getPage(pageNumber);
-        if (!active) return;
-
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-
-        const context = canvas.getContext('2d');
-        if (!context) return;
-
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const effectiveScale = scale * dpr;
-        const totalRotation = (page.rotate + rotation) % 360;
-        const viewport = page.getViewport({ scale: effectiveScale, rotation: totalRotation });
-
-        canvas.width = Math.floor(viewport.width);
-        canvas.height = Math.floor(viewport.height);
-        canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
-        canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
-
-        context.clearRect(0, 0, canvas.width, canvas.height);
-
-        const renderContext = {
-          canvasContext: context,
-          viewport: viewport,
-        };
-
-        const renderTask = page.render(renderContext);
-        renderTaskRef.current = renderTask;
-
-        await renderTask.promise;
-        renderTaskRef.current = null;
-        if (active) setRendered(true);
-      } catch (err: any) {
-        if (err?.name !== 'RenderingCancelledException') {
-          console.warn(`[PdfReviewModal] Page ${pageNumber} render warning:`, err);
-        }
-      }
-    };
-
-    renderPage();
-
-    return () => {
-      active = false;
-      if (renderTaskRef.current) {
-        renderTaskRef.current.cancel();
-        renderTaskRef.current = null;
-      }
-    };
-  }, [isIntersecting, pdfDoc, pageNumber, scale, rotation]);
-
-  const estimatedWidth = pageDimensions ? pageDimensions.width * scale : 600 * scale;
-  const estimatedHeight = pageDimensions ? pageDimensions.height * scale : 850 * scale;
-
-  return (
-    <div
-      ref={containerRef}
-      id={`pdf-page-${pageNumber}`}
-      className="relative mb-6 mx-auto bg-white rounded-md transition-shadow duration-300"
-      style={{
-        width: `${Math.round(estimatedWidth)}px`,
-        minHeight: `${Math.round(estimatedHeight)}px`,
-        boxShadow: '0 8px 30px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.25)',
-      }}
-    >
-      <canvas ref={canvasRef} className="block w-full h-full rounded-md" />
-      
-      {!rendered && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/90 rounded-md">
-          <RefreshCw size={24} className="animate-spin text-primary/40 mb-2" />
-          <span className="text-xs font-bold text-slate-500 font-mono">صفحة {pageNumber}</span>
-        </div>
-      )}
-
-      {/* Floating page tag on page corner */}
-      <span className="absolute top-2 start-2 text-[10px] font-mono font-bold bg-slate-900/60 text-white px-2 py-0.5 rounded-full pointer-events-none opacity-40 hover:opacity-100 transition-opacity">
-        {pageNumber}
-      </span>
-    </div>
-  );
-};
-
-// ── Sub-component for Thumbnail Item in Sidebar ──
-interface ThumbnailProps {
-  pdfDoc: any;
-  pageNumber: number;
-  isActive: boolean;
-  onClick: () => void;
-}
-
-const ThumbnailItem: React.FC<ThumbnailProps> = ({
-  pdfDoc,
-  pageNumber,
-  isActive,
-  onClick
-}) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    if (!pdfDoc) return;
-
-    pdfDoc.getPage(pageNumber).then((page: any) => {
-      if (!active) return;
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const context = canvas.getContext('2d');
-      if (!context) return;
-
-      const viewport = page.getViewport({ scale: 0.2 });
-      canvas.width = Math.floor(viewport.width);
-      canvas.height = Math.floor(viewport.height);
-
-      page.render({
-        canvasContext: context,
-        viewport: viewport
-      }).promise.catch(() => {});
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [pdfDoc, pageNumber]);
-
-  return (
-    <div
-      onClick={onClick}
-      className={`p-2 rounded-xl cursor-pointer transition-all flex flex-col items-center gap-1.5 ${
-        isActive
-          ? 'bg-primary/20 ring-2 ring-primary text-white font-bold'
-          : 'hover:bg-white/5 text-slate-400 hover:text-slate-200'
-      }`}
-    >
-      <div className="bg-white rounded shadow-md overflow-hidden flex items-center justify-center w-full min-h-[90px]">
-        <canvas ref={canvasRef} className="max-w-full h-auto block" />
-      </div>
-      <span className="text-[11px] font-mono">{pageNumber}</span>
-    </div>
-  );
-};
-
-// ── Main Review Modal Component ──
 export default function PdfReviewModal() {
   const { isPdfPreviewOpen, previewTarget, closePdfPreview } = usePdfPreview();
 
@@ -263,59 +73,140 @@ export default function PdfReviewModal() {
   const [resolvedName, setResolvedName] = useState<string>('document.pdf');
   const [resolvedSize, setResolvedSize] = useState<number | undefined>(undefined);
   const [isArchivalSummary, setIsArchivalSummary] = useState<boolean>(false);
+  const [loadedViaProxy, setLoadedViaProxy] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // PDF.js State
-  const [pdfDoc, setPdfDoc] = useState<any>(null);
+  // Mozilla PDF.js Document & Viewer State
+  const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState<number>(1);
-
-  // Chrome PDF Viewport controls
-  const [scale, setScale] = useState<number>(1.2);
+  const [pageInputValue, setPageInputValue] = useState<string>('1');
+  const [currentScale, setCurrentScale] = useState<number>(1);
+  const [scaleValue, setScaleValue] = useState<string>('auto');
   const [rotation, setRotation] = useState<number>(0);
+  const [scrollMode, setScrollMode] = useState<number>(PDF_SCROLL_MODE.VERTICAL);
+  const [spreadMode, setSpreadMode] = useState<number>(PDF_SPREAD_MODE.NONE);
+
+  // Chrome & Panels
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [isPrinting, setIsPrinting] = useState<boolean>(false);
-  const [showThumbnails, setShowThumbnails] = useState<boolean>(false);
+  const [showSidebar, setShowSidebar] = useState<boolean>(false);
+  const [sidebarTab, setSidebarTab] = useState<'thumbnails' | 'outline' | 'search'>('thumbnails');
   const [showInfoDrawer, setShowInfoDrawer] = useState<boolean>(false);
+  const [outline, setOutline] = useState<PdfOutlineNode[]>([]);
+  const [docMeta, setDocMeta] = useState<PdfDocMetadataInfo>({});
 
-  // For image viewing
+  // Arabic Find Bar State
+  const [showFindBar, setShowFindBar] = useState<boolean>(false);
+  const [findQuery, setFindQuery] = useState<string>('');
+  const [highlightAll, setHighlightAll] = useState<boolean>(true);
+  const [ignoreDiacritics, setIgnoreDiacritics] = useState<boolean>(true);
+  const [caseSensitive, setCaseSensitive] = useState<boolean>(false);
+  const [findMatches, setFindMatches] = useState<FindMatchesState>({
+    current: 0,
+    total: 0,
+    state: 0,
+  });
+  const [arabicSearchResults, setArabicSearchResults] = useState<ArabicSearchPageMatch[]>([]);
+  const [isIndexingSearch, setIsIndexingSearch] = useState<boolean>(false);
+
+  // Image mode fallback controls
   const [imageZoom, setImageZoom] = useState<number>(1.0);
   const [imageRotation, setImageRotation] = useState<number>(0);
 
+  const viewerRef = useRef<MozillaPdfViewerHandle | null>(null);
+  const findInputRef = useRef<HTMLInputElement | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const activePdfDocRef = useRef<PDFDocumentProxy | null>(null);
+  const extractedPagesCacheRef = useRef<Array<{ pageNumber: number; text: string }> | null>(null);
+  const autoVariantAttemptedRef = useRef<string>('');
 
-  // Load document and parse in-memory to prevent Chrome sandbox errors
+  // Load PDF or image safely using self-hosted Arabic CMaps, Standard Fonts, and CORS proxy fallback
   useEffect(() => {
     if (!isPdfPreviewOpen || !previewTarget) {
       if (cleanupRef.current) {
         cleanupRef.current();
         cleanupRef.current = null;
       }
+      if (activePdfDocRef.current) {
+        activePdfDocRef.current.destroy().catch(() => {});
+        activePdfDocRef.current = null;
+      }
+      extractedPagesCacheRef.current = null;
       setBlobUrl(null);
       setPdfDoc(null);
       setNumPages(0);
       setCurrentPage(1);
+      setPageInputValue('1');
       setLoading(false);
       setLoadError(null);
       setIsArchivalSummary(false);
+      setLoadedViaProxy(false);
       setIsFullscreen(false);
-      setShowThumbnails(false);
-      setScale(1.2);
+      setShowSidebar(false);
+      setShowFindBar(false);
+      setShowInfoDrawer(false);
+      setFindQuery('');
+      setArabicSearchResults([]);
+      setOutline([]);
+      setDocMeta({});
       setRotation(0);
+      setScaleValue('auto');
+      setScrollMode(PDF_SCROLL_MODE.VERTICAL);
+      setSpreadMode(PDF_SPREAD_MODE.NONE);
       setImageZoom(1.0);
       setImageRotation(0);
       return;
     }
 
     let isSubscribed = true;
+    extractedPagesCacheRef.current = null;
     setLoading(true);
     setLoadError(null);
     setIsArchivalSummary(false);
-    setScale(1.2);
+    setLoadedViaProxy(false);
+    setOutline([]);
+    setDocMeta({});
+    setArabicSearchResults([]);
+    setFindQuery('');
+    setFindMatches({ current: 0, total: 0, state: 0 });
     setRotation(0);
+    setScaleValue('auto');
     setCurrentPage(1);
+    setPageInputValue('1');
+
+    const { cMapUrl, standardFontDataUrl } = getPdfJsAssetUrls(
+      import.meta.env.BASE_URL || '/',
+      window.location.href
+    );
+
+    const loadViaServerProxy = async (targetUrl: string): Promise<{ bytes: Uint8Array; mime: string }> => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+      const proxyResp = await fetch('/api/pdf-proxy', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ url: targetUrl }),
+      });
+
+      if (!proxyResp.ok) {
+        const errJson = await proxyResp.json().catch(() => null);
+        throw new Error(errJson?.error || 'تعذر تحميل الوثيقة عبر وسيط الخادم الآمن.');
+      }
+
+      const contentType = (proxyResp.headers.get('content-type') || 'application/pdf').split(';')[0].trim();
+      const buffer = await proxyResp.arrayBuffer();
+      return {
+        bytes: new Uint8Array(buffer),
+        mime: contentType,
+      };
+    };
 
     const loadTarget = async () => {
       try {
@@ -323,17 +214,21 @@ export default function PdfReviewModal() {
           cleanupRef.current();
           cleanupRef.current = null;
         }
+        if (activePdfDocRef.current) {
+          await activePdfDocRef.current.destroy().catch(() => {});
+          activePdfDocRef.current = null;
+        }
 
         const source = previewTarget.file || previewTarget.url;
         if (!source) {
           throw new Error('لم يتم توفير رابط أو ملف للمعاينة.');
         }
 
-        const defaultType = previewTarget.fileType || (
-          typeof source === 'string' && (source.endsWith('.png') || source.endsWith('.jpg') || source.endsWith('.jpeg'))
+        const defaultType =
+          previewTarget.fileType ||
+          (typeof source === 'string' && /\.(png|jpe?g|webp|gif)(\?|$)/i.test(source)
             ? 'image/jpeg'
-            : 'application/pdf'
-        );
+            : 'application/pdf');
 
         const result = await resolveFileToBlobUrl(
           source,
@@ -345,7 +240,7 @@ export default function PdfReviewModal() {
             category: previewTarget.category,
             date: previewTarget.date,
             description: previewTarget.description,
-            isPublic: previewTarget.isPublic
+            isPublic: previewTarget.isPublic,
           }
         );
 
@@ -354,52 +249,143 @@ export default function PdfReviewModal() {
           return;
         }
 
-        cleanupRef.current = result.cleanup;
-        setBlobUrl(result.url);
-        setResolvedType(result.type);
+        let activeCleanup = result.cleanup;
+        let finalBlobUrl = result.url;
+        let finalMime = result.type;
+        let finalSize =
+          result.size || (typeof previewTarget.fileSize === 'number' ? previewTarget.fileSize : undefined);
+        let uint8Data: Uint8Array | null = null;
+
+        if (typeof source !== 'string' && source instanceof Blob) {
+          const buffer = await source.arrayBuffer();
+          uint8Data = new Uint8Array(buffer);
+          finalSize = source.size;
+        } else if (result.isExternal) {
+          const normalizedExternalUrl = normalizeExternalPdfUrl(result.url);
+          let fetchedBytes: Uint8Array | null = null;
+          let fetchedMime = finalMime;
+
+          // Attempt direct fetch first; fall back seamlessly to SSRF-safe server proxy on CORS/network failure
+          try {
+            const directResp = await fetch(normalizedExternalUrl);
+            if (directResp.ok) {
+              const directMime = (directResp.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+              const buf = new Uint8Array(await directResp.arrayBuffer());
+              if (hasPdfMagicHeader(buf) || directMime.startsWith('image/')) {
+                fetchedBytes = buf;
+                fetchedMime = hasPdfMagicHeader(buf) ? 'application/pdf' : directMime;
+              }
+            }
+          } catch {
+            // Direct browser fetch blocked by CORS or network; proceed to server proxy
+          }
+
+          if (!fetchedBytes) {
+            const proxied = await loadViaServerProxy(normalizedExternalUrl);
+            fetchedBytes = proxied.bytes;
+            fetchedMime = proxied.mime;
+            if (isSubscribed) setLoadedViaProxy(true);
+          }
+
+          uint8Data = fetchedBytes;
+          finalMime = fetchedMime;
+          finalSize = fetchedBytes.byteLength;
+
+          const localBlob = new Blob([fetchedBytes], { type: finalMime });
+          const objUrl = URL.createObjectURL(localBlob);
+          activeCleanup();
+          activeCleanup = () => URL.revokeObjectURL(objUrl);
+          finalBlobUrl = objUrl;
+        } else if (!finalMime.startsWith('image/')) {
+          const res = await fetch(result.url);
+          const buffer = await res.arrayBuffer();
+          uint8Data = new Uint8Array(buffer);
+          finalSize = uint8Data.byteLength;
+        }
+
+        if (!isSubscribed) {
+          activeCleanup();
+          return;
+        }
+
+        cleanupRef.current = activeCleanup;
+        setBlobUrl(finalBlobUrl);
+        setResolvedType(finalMime);
         setResolvedName(result.name || previewTarget.fileName || 'document.pdf');
-        setResolvedSize(result.size || (typeof previewTarget.fileSize === 'number' ? previewTarget.fileSize : undefined));
+        setResolvedSize(finalSize);
         if (result.isArchivalSummary) {
           setIsArchivalSummary(true);
         }
 
-        // If it's an image, skip PDF.js parsing
-        if (result.type.startsWith('image/')) {
+        if (finalMime.startsWith('image/')) {
           setLoading(false);
           return;
         }
 
-        // In-memory buffer fetching: completely avoids Chrome iframe sandbox blocks!
-        let uint8Data: Uint8Array;
-        if (typeof source !== 'string' && source instanceof Blob) {
-          const buffer = await source.arrayBuffer();
-          uint8Data = new Uint8Array(buffer);
-        } else {
-          const res = await fetch(result.url);
-          const buffer = await res.arrayBuffer();
-          uint8Data = new Uint8Array(buffer);
+        if (!uint8Data) {
+          throw new Error('تعذر قراءة بيانات ملف PDF.');
         }
-
-        if (!isSubscribed) return;
 
         const loadingTask = pdfjsLib.getDocument({
           data: uint8Data,
-          cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
+          cMapUrl,
           cMapPacked: true,
+          standardFontDataUrl,
+          useSystemFonts: true,
+          enableXfa: true,
+          isEvalSupported: false,
         });
 
         const doc = await loadingTask.promise;
-        if (!isSubscribed) return;
+        if (!isSubscribed) {
+          doc.destroy().catch(() => {});
+          return;
+        }
 
+        activePdfDocRef.current = doc;
         setPdfDoc(doc);
         setNumPages(doc.numPages);
         setCurrentPage(1);
+        setPageInputValue('1');
         setLoading(false);
+
+        // Load Document Outline (Bookmarks) & Metadata asynchronously
+        doc
+          .getOutline()
+          .then((rawOutline) => {
+            if (isSubscribed && Array.isArray(rawOutline)) {
+              setOutline(rawOutline as PdfOutlineNode[]);
+            }
+          })
+          .catch(() => {});
+
+        doc
+          .getMetadata()
+          .then((meta) => {
+            if (!isSubscribed || !meta?.info) return;
+            const info = meta.info as Record<string, unknown>;
+            setDocMeta({
+              author: typeof info.Author === 'string' ? info.Author : undefined,
+              creator: typeof info.Creator === 'string' ? info.Creator : undefined,
+              producer: typeof info.Producer === 'string' ? info.Producer : undefined,
+              subject: typeof info.Subject === 'string' ? info.Subject : undefined,
+              pdfVersion: typeof info.PDFFormatVersion === 'string' ? info.PDFFormatVersion : undefined,
+            });
+          })
+          .catch(() => {});
       } catch (err: any) {
         if (!isSubscribed) return;
-        console.warn('[PdfReviewModal] Primary load encountered warning, launching archival fallback:', err);
+        console.warn('[PdfReviewModal] Primary load failed, trying archival fallback:', err);
 
-        // Zero-failure fallback: generate official legislation archival PDF sheet
+        // Generate official archival sheet fallback only for local/missing references, or show retry for external links
+        if (typeof previewTarget.url === 'string' && /^https?:\/\//i.test(previewTarget.url)) {
+          setLoadError(
+            err?.message || 'تعذر تحميل ملف PDF من الرابط الخارجي. يمكنك فتح الرابط في نافذة جديدة أو تنزيله مباشرة.'
+          );
+          setLoading(false);
+          return;
+        }
+
         try {
           const fallbackBlob = await PDFService.generateLegislationSheetPDF({
             title: previewTarget.title || previewTarget.fileName || 'وثيقة تشريعية',
@@ -408,29 +394,37 @@ export default function PdfReviewModal() {
             date: previewTarget.date,
             description: previewTarget.description,
             fileName: previewTarget.fileName,
-            isPublic: previewTarget.isPublic
+            isPublic: previewTarget.isPublic,
           });
           const fallbackBuffer = await fallbackBlob.arrayBuffer();
           const fallbackTask = pdfjsLib.getDocument({
             data: new Uint8Array(fallbackBuffer),
-            cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/',
+            cMapUrl,
             cMapPacked: true,
+            standardFontDataUrl,
+            useSystemFonts: true,
+            isEvalSupported: false,
           });
           const fallbackDoc = await fallbackTask.promise;
           if (isSubscribed) {
+            const fallbackUrl = URL.createObjectURL(fallbackBlob);
+            cleanupRef.current = () => URL.revokeObjectURL(fallbackUrl);
+            activePdfDocRef.current = fallbackDoc;
+            setBlobUrl(fallbackUrl);
             setPdfDoc(fallbackDoc);
             setNumPages(fallbackDoc.numPages);
             setCurrentPage(1);
+            setPageInputValue('1');
             setIsArchivalSummary(true);
             setLoading(false);
             setLoadError(null);
             return;
           }
         } catch (fallbackErr) {
-          console.error('[PdfReviewModal] Fallback sheet generation error:', fallbackErr);
+          console.error('[PdfReviewModal] Fallback archival PDF error:', fallbackErr);
         }
 
-        setLoadError(err?.message || 'تعذر استخراج وتحليل بيانات ملف PDF للمعاينة.');
+        setLoadError(err?.message || 'تعذر تحليل وعرض ملف PDF.');
         setLoading(false);
       }
     };
@@ -443,117 +437,309 @@ export default function PdfReviewModal() {
         cleanupRef.current();
         cleanupRef.current = null;
       }
+      if (activePdfDocRef.current) {
+        activePdfDocRef.current.destroy().catch(() => {});
+        activePdfDocRef.current = null;
+      }
     };
   }, [isPdfPreviewOpen, previewTarget]);
 
-  // Keyboard navigation
+  // Extract all pages text lazily once for Smart Arabic Search (Presentation Forms + Visual Reverse fallback)
+  const ensureSearchTextIndex = useCallback(async () => {
+    if (!pdfDoc) return [];
+    if (extractedPagesCacheRef.current) return extractedPagesCacheRef.current;
+
+    setIsIndexingSearch(true);
+    try {
+      const pages: Array<{ pageNumber: number; text: string }> = [];
+      for (let i = 1; i <= pdfDoc.numPages; i++) {
+        const page = await pdfDoc.getPage(i);
+        const textContent = await page.getTextContent();
+        const combined = textContent.items
+          .map((item: any) => (typeof item?.str === 'string' ? item.str : ''))
+          .join(' ');
+        pages.push({ pageNumber: i, text: combined });
+      }
+      extractedPagesCacheRef.current = pages;
+      return pages;
+    } finally {
+      setIsIndexingSearch(false);
+    }
+  }, [pdfDoc]);
+
+  const executeSearch = useCallback(
+    async (queryText: string, options: { findPrevious?: boolean; again?: boolean } = {}) => {
+      const trimmed = queryText.trim();
+      if (!trimmed) {
+        setArabicSearchResults([]);
+        setFindMatches({ current: 0, total: 0, state: 0 });
+        viewerRef.current?.closeFind();
+        return;
+      }
+
+      autoVariantAttemptedRef.current = '';
+      viewerRef.current?.find({
+        query: trimmed,
+        caseSensitive,
+        highlightAll,
+        matchDiacritics: !ignoreDiacritics,
+        findPrevious: options.findPrevious,
+        again: options.again,
+      });
+
+      const indexedPages = await ensureSearchTextIndex();
+      const hits = searchArabicPdfPages(indexedPages, trimmed, { caseSensitive });
+      setArabicSearchResults(hits);
+    },
+    [caseSensitive, highlightAll, ignoreDiacritics, ensureSearchTextIndex]
+  );
+
+  // If Mozilla PDFFindController reports NOT_FOUND (state === 1) for Arabic Hamza query, retry plain Alef variant
+  useEffect(() => {
+    if (findMatches.state === 1 && findQuery.trim() && autoVariantAttemptedRef.current !== findQuery) {
+      const variants = buildArabicFindQueryVariants(findQuery);
+      const fallbackVariant = variants.find((v) => v !== findQuery.trim());
+      if (fallbackVariant) {
+        autoVariantAttemptedRef.current = findQuery;
+        viewerRef.current?.find({
+          query: fallbackVariant,
+          caseSensitive,
+          highlightAll,
+          matchDiacritics: !ignoreDiacritics,
+        });
+      }
+    }
+  }, [findMatches.state, findQuery, caseSensitive, highlightAll, ignoreDiacritics]);
+
+  // Keyboard shortcuts
   useEffect(() => {
     if (!isPdfPreviewOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.tagName === 'SELECT';
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        if (!resolvedType.startsWith('image/') && pdfDoc) {
+          e.preventDefault();
+          setShowFindBar(true);
+          setTimeout(() => {
+            findInputRef.current?.focus();
+            findInputRef.current?.select();
+          }, 40);
+        }
+        return;
+      }
+
       if (e.key === 'Escape') {
-        if (isFullscreen) {
+        if (showFindBar) {
+          setShowFindBar(false);
+          viewerRef.current?.closeFind();
+        } else if (isFullscreen) {
           setIsFullscreen(false);
         } else {
           closePdfPreview();
         }
-      } else if (e.key === '+' || e.key === '=') {
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (e.key === '+' || e.key === '=') {
         e.preventDefault();
-        setScale((s) => Math.min(Number((s + 0.15).toFixed(2)), 3.0));
+        if (resolvedType.startsWith('image/')) {
+          setImageZoom((z) => Math.min(3, Number((z + 0.2).toFixed(2))));
+        } else {
+          viewerRef.current?.increaseScale();
+        }
       } else if (e.key === '-' || e.key === '_') {
         e.preventDefault();
-        setScale((s) => Math.max(Number((s - 0.15).toFixed(2)), 0.5));
+        if (resolvedType.startsWith('image/')) {
+          setImageZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))));
+        } else {
+          viewerRef.current?.decreaseScale();
+        }
       } else if (e.key.toLowerCase() === 'r') {
         e.preventDefault();
-        setRotation((r) => (r + 90) % 360);
+        if (resolvedType.startsWith('image/')) {
+          setImageRotation((r) => (r + 90) % 360);
+        } else {
+          setRotation((prev) => {
+            const next = (prev + 90) % 360;
+            viewerRef.current?.setRotation(next);
+            return next;
+          });
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPdfPreviewOpen, isFullscreen, closePdfPreview]);
+  }, [isPdfPreviewOpen, isFullscreen, showFindBar, closePdfPreview, resolvedType, pdfDoc]);
 
-  const scrollToPage = (pageNum: number) => {
-    const el = document.getElementById(`pdf-page-${pageNum}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      setCurrentPage(pageNum);
+  const handlePageChange = useCallback((pageNum: number, total: number) => {
+    setCurrentPage(pageNum);
+    setPageInputValue(String(pageNum));
+    setNumPages(total);
+  }, []);
+
+  const handleScaleChange = useCallback((newScale: number, presetOrValue: string) => {
+    setCurrentScale(newScale);
+    setScaleValue(presetOrValue);
+  }, []);
+
+  const handleRotate = () => {
+    if (resolvedType.startsWith('image/')) {
+      setImageRotation((r) => (r + 90) % 360);
+      return;
     }
+    const next = (rotation + 90) % 360;
+    setRotation(next);
+    viewerRef.current?.setRotation(next);
   };
 
-  const handleNextPage = () => {
-    if (currentPage < numPages) {
-      scrollToPage(currentPage + 1);
-    }
+  const handleToggleSpreadMode = () => {
+    const next =
+      spreadMode === PDF_SPREAD_MODE.NONE
+        ? PDF_SPREAD_MODE.ODD
+        : PDF_SPREAD_MODE.NONE;
+    setSpreadMode(next);
+    viewerRef.current?.setSpreadMode(next);
   };
 
-  const handlePrevPage = () => {
-    if (currentPage > 1) {
-      scrollToPage(currentPage - 1);
-    }
+  const handleCycleScrollMode = () => {
+    const order: number[] = [
+      PDF_SCROLL_MODE.VERTICAL,
+      PDF_SCROLL_MODE.PAGE,
+      PDF_SCROLL_MODE.WRAPPED,
+    ];
+    const currentIdx = order.indexOf(scrollMode);
+    const next = order[(currentIdx + 1) % order.length];
+    setScrollMode(next);
+    viewerRef.current?.setScrollMode(next);
   };
 
   const handleDownload = () => {
     if (!blobUrl) return;
+    const isImg = resolvedType.startsWith('image/');
     const a = document.createElement('a');
     a.href = blobUrl;
-    a.download = resolvedName.endsWith('.pdf') ? resolvedName : `${resolvedName}.pdf`;
+    a.download = isImg
+      ? resolvedName
+      : resolvedName.toLowerCase().endsWith('.pdf')
+        ? resolvedName
+        : `${resolvedName}.pdf`;
     a.target = '_blank';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
   };
 
-  const handlePrint = () => {
-    if (!blobUrl) return;
+  // High-DPI canvas rasterized print ensures Arabic fonts print reliably inside Chrome/iframe sandboxes
+  const handlePrint = async () => {
+    if (!blobUrl && !pdfDoc) return;
     setIsPrinting(true);
 
     try {
-      const printIframe = document.createElement('iframe');
-      printIframe.style.position = 'fixed';
-      printIframe.style.right = '0';
-      printIframe.style.bottom = '0';
-      printIframe.style.width = '0';
-      printIframe.style.height = '0';
-      printIframe.style.border = '0';
-      printIframe.src = blobUrl;
-      document.body.appendChild(printIframe);
-
-      printIframe.onload = () => {
-        try {
-          printIframe.contentWindow?.focus();
-          printIframe.contentWindow?.print();
-        } catch (e) {
-          console.warn('[PdfReviewModal] Print fallback:', e);
-          window.print();
-        }
-        setTimeout(() => {
-          if (document.body.contains(printIframe)) {
-            document.body.removeChild(printIframe);
+      if (pdfDoc && pdfDoc.numPages <= 45) {
+        const renderedImages: string[] = [];
+        for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
+          const page = await pdfDoc.getPage(pageNum);
+          const viewport = page.getViewport({
+            scale: 2,
+            rotation: (page.rotate + rotation) % 360,
+          });
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.floor(viewport.width);
+          canvas.height = Math.floor(viewport.height);
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            await page.render({ canvasContext: ctx, viewport }).promise;
+            renderedImages.push(canvas.toDataURL('image/png'));
           }
-          setIsPrinting(false);
-        }, 1500);
-      };
+        }
+
+        const printIframe = document.createElement('iframe');
+        printIframe.style.position = 'fixed';
+        printIframe.style.right = '0';
+        printIframe.style.bottom = '0';
+        printIframe.style.width = '0';
+        printIframe.style.height = '0';
+        printIframe.style.border = '0';
+
+        const imagesHtml = renderedImages
+          .map(
+            (src, idx) =>
+              `<div class="print-page"><img src="${src}" alt="Page ${idx + 1}" /></div>`
+          )
+          .join('');
+
+        printIframe.srcdoc = `<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+<meta charset="utf-8" />
+<title>${(previewTarget?.title || resolvedName).replace(/[<>&"]/g, '')}</title>
+<style>
+  @page { margin: 0; }
+  html, body { margin: 0; padding: 0; background: #fff; }
+  .print-page { width: 100%; page-break-after: always; break-after: page; display: flex; justify-content: center; }
+  .print-page:last-child { page-break-after: auto; break-after: auto; }
+  img { width: 100%; height: auto; display: block; }
+</style>
+</head>
+<body>${imagesHtml}</body>
+</html>`;
+
+        document.body.appendChild(printIframe);
+        printIframe.onload = () => {
+          setTimeout(() => {
+            try {
+              printIframe.contentWindow?.focus();
+              printIframe.contentWindow?.print();
+            } catch {
+              window.print();
+            }
+            setTimeout(() => {
+              if (document.body.contains(printIframe)) {
+                document.body.removeChild(printIframe);
+              }
+              setIsPrinting(false);
+            }, 1500);
+          }, 150);
+        };
+        return;
+      }
+
+      if (blobUrl) {
+        const printIframe = document.createElement('iframe');
+        printIframe.style.position = 'fixed';
+        printIframe.style.right = '0';
+        printIframe.style.bottom = '0';
+        printIframe.style.width = '0';
+        printIframe.style.height = '0';
+        printIframe.style.border = '0';
+        printIframe.src = blobUrl;
+        document.body.appendChild(printIframe);
+        printIframe.onload = () => {
+          try {
+            printIframe.contentWindow?.focus();
+            printIframe.contentWindow?.print();
+          } catch {
+            window.print();
+          }
+          setTimeout(() => {
+            if (document.body.contains(printIframe)) {
+              document.body.removeChild(printIframe);
+            }
+            setIsPrinting(false);
+          }, 1500);
+        };
+      }
     } catch (e) {
       console.error('[PdfReviewModal] Print error:', e);
       setIsPrinting(false);
     }
-  };
-
-  const handleFitWidth = () => {
-    if (!scrollContainerRef.current) return;
-    const containerWidth = scrollContainerRef.current.clientWidth - 80;
-    const standardPageWidth = 600;
-    const newScale = Math.min(Math.max(Number((containerWidth / standardPageWidth).toFixed(2)), 0.6), 2.2);
-    setScale(newScale);
-  };
-
-  const handleFitPage = () => {
-    if (!scrollContainerRef.current) return;
-    const containerHeight = scrollContainerRef.current.clientHeight - 80;
-    const standardPageHeight = 840;
-    const newScale = Math.min(Math.max(Number((containerHeight / standardPageHeight).toFixed(2)), 0.5), 1.8);
-    setScale(newScale);
   };
 
   const formatFileSize = (bytes?: number | string) => {
@@ -569,57 +755,70 @@ export default function PdfReviewModal() {
   }
 
   const isImage = resolvedType.startsWith('image/');
+  const externalFallbackHref =
+    previewTarget.url && /^https?:\/\//i.test(previewTarget.url) ? previewTarget.url : blobUrl;
+
+  const scrollModeLabel =
+    scrollMode === PDF_SCROLL_MODE.PAGE
+      ? 'صفحة بصفحة'
+      : scrollMode === PDF_SCROLL_MODE.WRAPPED
+        ? 'عرض شبكي'
+        : 'تمرير عمودي';
 
   return (
     <AnimatePresence>
-      <div 
-        className="fixed inset-0 z-[150] flex items-center justify-center p-1 sm:p-3 bg-slate-950/85 backdrop-blur-md rtl overflow-hidden select-none"
+      <div
+        className="fixed inset-0 z-[150] flex items-center justify-center p-1 sm:p-3 bg-slate-950/85 backdrop-blur-md overflow-hidden"
         dir="rtl"
       >
         <motion.div
-          initial={{ opacity: 0, scale: 0.97, y: 15 }}
+          initial={{ opacity: 0, scale: 0.97, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.97, y: 15 }}
-          transition={{ duration: 0.2 }}
-          className={`bg-[#323639] text-white flex flex-col rounded-3xl shadow-2xl border border-white/10 overflow-hidden transition-all duration-300 ${
-            isFullscreen ? 'w-full h-full rounded-none border-0' : 'w-full max-w-7xl h-[96vh]'
+          exit={{ opacity: 0, scale: 0.97, y: 12 }}
+          transition={{ duration: 0.18 }}
+          className={`bg-[#1f2226] text-white flex flex-col shadow-2xl border border-white/10 overflow-hidden transition-all duration-300 ${
+            isFullscreen ? 'w-full h-full rounded-none border-0' : 'w-full max-w-[96vw] xl:max-w-[1440px] h-[95vh] rounded-2xl'
           }`}
         >
-          {/* ── TOP TOOLBAR (CHROME PDF BROWSER STYLE) ── */}
-          <header className="px-4 py-2.5 bg-[#323639] border-b border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-md">
-            
-            {/* Title & Metadata & Chrome Open Button */}
-            <div className="flex items-center gap-3 min-w-0">
+          {/* ── TOP MOZILLA PDF.JS TOOLBAR ── */}
+          <header className="px-3 sm:px-4 py-2 bg-[#23262b] border-b border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0 shadow-md z-30">
+            {/* Sidebar Toggle & Title */}
+            <div className="flex items-center gap-2.5 min-w-0">
               {!isImage && numPages > 0 && (
                 <button
-                  onClick={() => setShowThumbnails(!showThumbnails)}
+                  type="button"
+                  onClick={() => setShowSidebar((v) => !v)}
                   className={`p-2 rounded-xl transition-all ${
-                    showThumbnails ? 'bg-primary text-on-primary' : 'text-slate-300 hover:bg-white/10'
+                    showSidebar
+                      ? 'bg-emerald-600 text-white shadow'
+                      : 'text-slate-300 hover:bg-white/10 hover:text-white'
                   }`}
-                  title={showThumbnails ? 'إخفاء المصغرات' : 'عرض مصغرات الصفحات'}
+                  title={showSidebar ? 'إخفاء الشريط الجانبي' : 'إظهار الفهرس والمصغرات'}
                 >
-                  <LayoutGrid size={18} />
+                  <PanelRight size={18} />
                 </button>
               )}
 
-              <div className="w-9 h-9 rounded-xl bg-white/10 text-white flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-emerald-600/20 border border-emerald-500/30 text-emerald-300 flex items-center justify-center shrink-0">
                 {isImage ? <Layers size={18} /> : <FileText size={18} />}
               </div>
 
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm sm:text-base font-bold text-white truncate max-w-xs sm:max-w-md">
+                  <h2 className="text-sm sm:text-base font-bold text-white truncate max-w-[180px] sm:max-w-sm">
                     {previewTarget.title || resolvedName}
                   </h2>
                   {isArchivalSummary && (
-                    <span className="text-[10px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1 shrink-0">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1 shrink-0">
                       <ShieldCheck size={11} />
-                      <span>بطاقة أرشفة وتوثيق</span>
+                      <span>بطاقة أرشفة</span>
                     </span>
                   )}
                 </div>
                 <div className="flex items-center gap-2 text-[11px] text-slate-400 truncate">
-                  <span className="truncate max-w-[180px]" dir="ltr">{resolvedName}</span>
+                  <span className="truncate max-w-[150px]" dir="ltr">
+                    {resolvedName}
+                  </span>
                   {resolvedSize && (
                     <>
                       <span>•</span>
@@ -629,33 +828,19 @@ export default function PdfReviewModal() {
                   {previewTarget.category && (
                     <>
                       <span>•</span>
-                      <span className="text-amber-400 font-medium">{previewTarget.category}</span>
+                      <span className="text-amber-300 font-medium">{previewTarget.category}</span>
                     </>
                   )}
                 </div>
               </div>
-
-              {/* Direct Native Chrome Tab Button (Zero Block Guaranteed!) */}
-              {blobUrl && (
-                <a
-                  href={blobUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hidden md:flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold transition-all border border-white/15 shrink-0"
-                  title="فتح المستند في لسان متصفح Chrome الأصلي الكامل بدون قيود"
-                >
-                  <Globe size={14} className="text-emerald-400" />
-                  <span>فتح في لسان Chrome الأصلي</span>
-                  <ExternalLink size={12} className="opacity-70" />
-                </a>
-              )}
             </div>
 
-            {/* Page Navigation Indicator */}
+            {/* Page Navigation */}
             {!isImage && numPages > 0 && (
-              <div className="flex items-center gap-1 bg-[#222527] rounded-xl px-2.5 py-1 border border-white/10">
+              <div className="flex items-center gap-1 bg-[#181a1e] rounded-xl px-2 py-1 border border-white/10">
                 <button
-                  onClick={handlePrevPage}
+                  type="button"
+                  onClick={() => viewerRef.current?.prevPage()}
                   disabled={currentPage <= 1}
                   className="p-1 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-all disabled:opacity-30"
                   title="الصفحة السابقة"
@@ -663,26 +848,31 @@ export default function PdfReviewModal() {
                   <ChevronRight size={16} />
                 </button>
 
-                <div className="flex items-center gap-1 text-xs font-mono font-bold px-1.5">
+                <div className="flex items-center gap-1 text-xs font-mono font-bold px-1">
                   <input
                     type="number"
                     min={1}
                     max={numPages}
-                    value={currentPage}
+                    value={pageInputValue}
                     onChange={(e) => {
-                      const val = parseInt(e.target.value, 10);
+                      const raw = e.target.value;
+                      setPageInputValue(raw);
+                      const val = parseInt(raw, 10);
                       if (!isNaN(val) && val >= 1 && val <= numPages) {
-                        scrollToPage(val);
+                        viewerRef.current?.goToPage(val);
                       }
                     }}
-                    className="w-9 bg-white/10 text-center py-0.5 rounded text-xs text-white border-0 outline-none focus:ring-1 focus:ring-primary"
+                    onBlur={() => setPageInputValue(String(currentPage))}
+                    aria-label="رقم الصفحة"
+                    className="w-11 bg-white/10 text-center py-0.5 rounded text-xs text-white border-0 outline-none focus:ring-1 focus:ring-emerald-400"
                   />
                   <span className="text-slate-400">/</span>
                   <span className="text-slate-300">{numPages}</span>
                 </div>
 
                 <button
-                  onClick={handleNextPage}
+                  type="button"
+                  onClick={() => viewerRef.current?.nextPage()}
                   disabled={currentPage >= numPages}
                   className="p-1 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-all disabled:opacity-30"
                   title="الصفحة التالية"
@@ -692,55 +882,91 @@ export default function PdfReviewModal() {
               </div>
             )}
 
-            {/* Zoom & View Controls */}
-            {!isImage && (
-              <div className="flex items-center gap-1 bg-[#222527] rounded-xl p-1 border border-white/10">
+            {/* Zoom & Layout Controls */}
+            {!isImage && numPages > 0 && (
+              <div className="flex items-center gap-1 bg-[#181a1e] rounded-xl p-1 border border-white/10">
                 <button
-                  onClick={() => setScale((s) => Math.max(Number((s - 0.15).toFixed(2)), 0.5))}
-                  disabled={scale <= 0.5}
+                  type="button"
+                  onClick={() => viewerRef.current?.decreaseScale()}
+                  disabled={currentScale <= 0.25}
                   className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-all disabled:opacity-30"
                   title="تصغير (-)"
                 >
                   <ZoomOut size={15} />
                 </button>
 
-                <span className="px-2 text-xs font-mono font-bold text-white min-w-[44px] text-center">
-                  {Math.round(scale * 100)}%
-                </span>
+                <select
+                  aria-label="نسبة التكبير"
+                  value={
+                    PDF_ZOOM_PRESETS.some((p) => p.value === scaleValue)
+                      ? scaleValue
+                      : 'custom'
+                  }
+                  onChange={(e) => {
+                    if (e.target.value !== 'custom') {
+                      viewerRef.current?.setScaleValue(e.target.value);
+                    }
+                  }}
+                  className="bg-[#262a30] text-white text-[11px] font-bold rounded-lg px-2 py-1 border border-white/10 outline-none cursor-pointer"
+                >
+                  {!PDF_ZOOM_PRESETS.some((p) => p.value === scaleValue) && (
+                    <option value="custom">{Math.round(currentScale * 100)}%</option>
+                  )}
+                  {PDF_ZOOM_PRESETS.map((preset) => (
+                    <option key={preset.value} value={preset.value}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </select>
 
                 <button
-                  onClick={() => setScale((s) => Math.min(Number((s + 0.15).toFixed(2)), 3.0))}
-                  disabled={scale >= 3.0}
+                  type="button"
+                  onClick={() => viewerRef.current?.increaseScale()}
+                  disabled={currentScale >= 4}
                   className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-all disabled:opacity-30"
                   title="تكبير (+)"
                 >
                   <ZoomIn size={15} />
                 </button>
 
-                <div className="w-[1px] h-4 bg-white/15 mx-0.5" />
+                <div className="w-[1px] h-4 bg-white/15 mx-0.5 hidden sm:block" />
 
                 <button
-                  onClick={handleFitWidth}
-                  className="px-2 py-1 text-[11px] font-bold text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-all"
-                  title="ملائمة عرض الصفحة"
+                  type="button"
+                  onClick={handleToggleSpreadMode}
+                  className={`hidden sm:flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-all ${
+                    spreadMode !== PDF_SPREAD_MODE.NONE
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-300 hover:text-white hover:bg-white/10'
+                  }`}
+                  title={
+                    spreadMode === PDF_SPREAD_MODE.NONE
+                      ? 'عرض صفحتين متقابلتين (وضع الكتاب)'
+                      : 'العودة لعرض صفحة واحدة'
+                  }
                 >
-                  العرض
+                  {spreadMode === PDF_SPREAD_MODE.NONE ? (
+                    <BookOpen size={14} />
+                  ) : (
+                    <Columns2 size={14} />
+                  )}
                 </button>
 
                 <button
-                  onClick={handleFitPage}
-                  className="px-2 py-1 text-[11px] font-bold text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-all"
-                  title="ملائمة الصفحة الكاملة"
+                  type="button"
+                  onClick={handleCycleScrollMode}
+                  className="hidden md:flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-slate-300 hover:text-white hover:bg-white/10 transition-all"
+                  title={`نمط التمرير: ${scrollModeLabel}`}
                 >
-                  الصفحة
+                  <Rows3 size={14} />
+                  <span className="hidden xl:inline">{scrollModeLabel}</span>
                 </button>
 
-                <div className="w-[1px] h-4 bg-white/15 mx-0.5" />
-
                 <button
-                  onClick={() => setRotation((r) => (r + 90) % 360)}
+                  type="button"
+                  onClick={handleRotate}
                   className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-all"
-                  title="تدوير 90 درجة"
+                  title="تدوير 90 درجة (R)"
                 >
                   <RotateCw size={15} />
                 </button>
@@ -749,8 +975,9 @@ export default function PdfReviewModal() {
 
             {/* Image zoom controls */}
             {isImage && (
-              <div className="flex items-center gap-1 bg-[#222527] rounded-xl p-1 border border-white/10">
+              <div className="flex items-center gap-1 bg-[#181a1e] rounded-xl p-1 border border-white/10">
                 <button
+                  type="button"
                   onClick={() => setImageZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))))}
                   className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg"
                 >
@@ -758,13 +985,15 @@ export default function PdfReviewModal() {
                 </button>
                 <span className="px-2 text-xs font-mono font-bold">{Math.round(imageZoom * 100)}%</span>
                 <button
+                  type="button"
                   onClick={() => setImageZoom((z) => Math.min(3.0, Number((z + 0.2).toFixed(2))))}
                   className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg"
                 >
                   <ZoomIn size={15} />
                 </button>
                 <button
-                  onClick={() => setImageRotation((r) => (r + 90) % 360)}
+                  type="button"
+                  onClick={handleRotate}
                   className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg"
                 >
                   <RotateCw size={15} />
@@ -772,31 +1001,71 @@ export default function PdfReviewModal() {
               </div>
             )}
 
-            {/* Action buttons (Download, Print, Info, Fullscreen, Close) */}
+            {/* Action buttons */}
             <div className="flex items-center gap-1.5">
+              {!isImage && numPages > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !showFindBar;
+                    setShowFindBar(next);
+                    if (next) {
+                      setTimeout(() => findInputRef.current?.focus(), 40);
+                    } else {
+                      viewerRef.current?.closeFind();
+                    }
+                  }}
+                  className={`p-2 rounded-xl transition-all ${
+                    showFindBar
+                      ? 'bg-amber-500 text-slate-950 font-bold'
+                      : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                  }`}
+                  title="البحث في المستند (Ctrl+F)"
+                >
+                  <Search size={17} />
+                </button>
+              )}
+
               <button
-                onClick={() => setShowInfoDrawer(!showInfoDrawer)}
+                type="button"
+                onClick={() => setShowInfoDrawer((v) => !v)}
                 className={`p-2 rounded-xl transition-all ${
-                  showInfoDrawer ? 'bg-primary text-on-primary' : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                  showInfoDrawer
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
                 }`}
-                title="معلومات الوثيقة"
+                title="بطاقة ومعلومات الوثيقة"
               >
                 <Info size={17} />
               </button>
 
               <button
+                type="button"
                 onClick={handlePrint}
-                disabled={isPrinting || !blobUrl}
+                disabled={isPrinting || (!blobUrl && !pdfDoc)}
                 className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-xl transition-all disabled:opacity-40"
-                title="طباعة الوثيقة"
+                title={isPrinting ? 'جاري التجهيز للطباعة...' : 'طباعة الوثيقة'}
               >
-                <Printer size={17} />
+                <Printer size={17} className={isPrinting ? 'animate-pulse text-emerald-400' : ''} />
               </button>
 
+              {blobUrl && (
+                <a
+                  href={blobUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hidden sm:flex p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-xl transition-all"
+                  title="فتح في نافذة جديدة"
+                >
+                  <ExternalLink size={17} />
+                </a>
+              )}
+
               <button
+                type="button"
                 onClick={handleDownload}
                 disabled={!blobUrl}
-                className="px-3 py-1.5 bg-primary text-on-primary hover:opacity-95 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-40"
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-40"
                 title="تنزيل الملف"
               >
                 <Download size={14} />
@@ -804,16 +1073,18 @@ export default function PdfReviewModal() {
               </button>
 
               <button
-                onClick={() => setIsFullscreen(!isFullscreen)}
+                type="button"
+                onClick={() => setIsFullscreen((v) => !v)}
                 className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-xl transition-all"
                 title={isFullscreen ? 'تصغير' : 'ملء الشاشة'}
               >
                 {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
               </button>
 
-              <div className="w-[1px] h-5 bg-white/20 mx-0.5" />
+              <div className="w-[1px] h-5 bg-white/15 mx-0.5" />
 
               <button
+                type="button"
                 onClick={closePdfPreview}
                 className="p-2 bg-error/20 text-error hover:bg-error hover:text-white rounded-xl transition-all"
                 title="إغلاق المعاينة (Esc)"
@@ -823,26 +1094,185 @@ export default function PdfReviewModal() {
             </div>
           </header>
 
-          {/* ── MAIN WORKSPACE: SIDEBAR + CHROME PDF CANVAS VIEWPORT ── */}
-          <div className="relative flex-1 flex overflow-hidden bg-[#525659]">
-            
+          {/* ── ARABIC RTL FIND BAR ── */}
+          <AnimatePresence>
+            {showFindBar && !isImage && pdfDoc && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                className="bg-[#1b1e22] border-b border-white/10 px-4 py-2 overflow-hidden shrink-0 z-20"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[200px] max-w-md">
+                    <Search
+                      size={14}
+                      className="absolute top-1/2 -translate-y-1/2 start-3 text-slate-400 pointer-events-none"
+                    />
+                    <input
+                      ref={findInputRef}
+                      type="text"
+                      value={findQuery}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFindQuery(val);
+                        executeSearch(val);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          executeSearch(findQuery, { findPrevious: e.shiftKey, again: true });
+                        }
+                      }}
+                      placeholder="ابحث بالعربية أو اللاتينية (يدعم تجاهل التشكيل والألف)..."
+                      className="w-full bg-[#2a2e34] text-white placeholder:text-slate-400 text-xs rounded-xl ps-9 pe-3 py-1.5 border border-white/15 outline-none focus:border-emerald-400"
+                    />
+                  </div>
+
+                  {/* Match Next/Prev + Counter */}
+                  <div className="flex items-center gap-1 bg-[#262a30] rounded-xl px-2 py-1 border border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => executeSearch(findQuery, { findPrevious: true, again: true })}
+                      disabled={!findQuery.trim()}
+                      className="p-1 text-slate-300 hover:text-white hover:bg-white/10 rounded disabled:opacity-30"
+                      title="النتيجة السابقة (Shift+Enter)"
+                    >
+                      <ChevronUp size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => executeSearch(findQuery, { findPrevious: false, again: true })}
+                      disabled={!findQuery.trim()}
+                      className="p-1 text-slate-300 hover:text-white hover:bg-white/10 rounded disabled:opacity-30"
+                      title="النتيجة التالية (Enter)"
+                    >
+                      <ChevronDown size={15} />
+                    </button>
+                    <span className="text-[11px] font-mono text-slate-300 px-1.5 min-w-[68px] text-center">
+                      {findMatches.total > 0
+                        ? `${findMatches.current} / ${findMatches.total}`
+                        : arabicSearchResults.length > 0
+                          ? `${arabicSearchResults.reduce((s, r) => s + r.matchCount, 0)} (ذكي)`
+                          : findQuery.trim()
+                            ? '0 نتائج'
+                            : '—'}
+                    </span>
+                  </div>
+
+                  {/* Search Options */}
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer px-2 py-1 rounded-lg hover:bg-white/5">
+                    <input
+                      type="checkbox"
+                      checked={highlightAll}
+                      onChange={(e) => {
+                        setHighlightAll(e.target.checked);
+                        if (findQuery.trim()) {
+                          viewerRef.current?.find({
+                            query: findQuery.trim(),
+                            caseSensitive,
+                            highlightAll: e.target.checked,
+                            matchDiacritics: !ignoreDiacritics,
+                          });
+                        }
+                      }}
+                      className="accent-emerald-500 rounded"
+                    />
+                    <span>تمييز الكل</span>
+                  </label>
+
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer px-2 py-1 rounded-lg hover:bg-white/5">
+                    <input
+                      type="checkbox"
+                      checked={ignoreDiacritics}
+                      onChange={(e) => {
+                        setIgnoreDiacritics(e.target.checked);
+                        if (findQuery.trim()) {
+                          viewerRef.current?.find({
+                            query: findQuery.trim(),
+                            caseSensitive,
+                            highlightAll,
+                            matchDiacritics: !e.target.checked,
+                          });
+                        }
+                      }}
+                      className="accent-emerald-500 rounded"
+                    />
+                    <span>تجاهل التشكيل</span>
+                  </label>
+
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer px-2 py-1 rounded-lg hover:bg-white/5">
+                    <input
+                      type="checkbox"
+                      checked={caseSensitive}
+                      onChange={(e) => {
+                        setCaseSensitive(e.target.checked);
+                        if (findQuery.trim()) executeSearch(findQuery);
+                      }}
+                      className="accent-emerald-500 rounded"
+                    />
+                    <span>حالة الأحرف</span>
+                  </label>
+
+                  {arabicSearchResults.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSidebar(true);
+                        setSidebarTab('search');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 text-[11px] font-bold transition-colors"
+                    >
+                      {arabicSearchResults.length === 1
+                        ? 'عرض صفحة مطابقة'
+                        : arabicSearchResults.length === 2
+                          ? 'عرض صفحتين مطابقتين'
+                          : `عرض ${arabicSearchResults.length} صفحات مطابقة`}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowFindBar(false);
+                      viewerRef.current?.closeFind();
+                    }}
+                    className="ms-auto p-1 text-slate-400 hover:text-white rounded-lg"
+                    title="إغلاق البحث"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* ── MAIN WORKSPACE: SIDEBAR + MOZILLA PDF.JS VIEWER STAGE ── */}
+          <div className="relative flex-1 flex overflow-hidden bg-[#2b2e33]">
             {/* Loading Overlay */}
             {loading && (
-              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#525659]/95 text-white gap-4">
+              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#23262b]/95 text-white gap-4">
                 <div className="relative">
-                  <div className="w-16 h-16 rounded-full border-4 border-primary/30 border-t-primary animate-spin" />
-                  <FileText className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-primary" size={24} />
+                  <div className="w-16 h-16 rounded-full border-4 border-emerald-500/25 border-t-emerald-400 animate-spin" />
+                  <FileText
+                    className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-emerald-400"
+                    size={24}
+                  />
                 </div>
                 <div className="text-center space-y-1">
-                  <h3 className="text-lg font-bold">جاري تحميل المستند في متصفح Chrome المدمج...</h3>
-                  <p className="text-xs text-slate-400">تجاوز قيود أمان المتصفح ومعالجة كافة الصفحات</p>
+                  <h3 className="text-base sm:text-lg font-bold">
+                    جاري تجهيز عارض Mozilla PDF.js باللغة العربية...
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    تحميل خرائط الأحرف العربية (CMaps) وطبقات النص القابلة للنسخ والبحث
+                  </p>
                 </div>
               </div>
             )}
 
             {/* Error Overlay */}
             {loadError && (
-              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center p-8 text-center bg-[#525659]/98 text-white gap-4">
+              <div className="absolute inset-0 z-30 flex flex-col items-center justify-center p-8 text-center bg-[#23262b]/98 text-white gap-4">
                 <div className="w-16 h-16 rounded-3xl bg-error/20 text-error flex items-center justify-center shadow-lg">
                   <AlertTriangle size={32} />
                 </div>
@@ -851,27 +1281,29 @@ export default function PdfReviewModal() {
                   <p className="text-sm text-slate-300 leading-relaxed">{loadError}</p>
                 </div>
                 <div className="flex flex-wrap justify-center gap-3 mt-2">
-                  {blobUrl && (
+                  {externalFallbackHref && (
                     <a
-                      href={blobUrl}
+                      href={externalFallbackHref}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-bold text-sm flex items-center gap-2 transition-all shadow-lg"
+                      className="px-6 py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl font-bold text-sm flex items-center gap-2 transition-all shadow-lg"
                     >
                       <Globe size={18} />
-                      فتح في لسان Chrome المباشر
+                      فتح الرابط في نافذة مستقلة
                     </a>
                   )}
                   {blobUrl && (
                     <button
+                      type="button"
                       onClick={handleDownload}
-                      className="px-6 py-3 bg-primary text-on-primary rounded-2xl font-bold text-sm flex items-center gap-2 hover:opacity-95 transition-all"
+                      className="px-6 py-3 bg-white/15 hover:bg-white/25 text-white rounded-2xl font-bold text-sm flex items-center gap-2 transition-all"
                     >
                       <Download size={18} />
                       تحميل الملف
                     </button>
                   )}
                   <button
+                    type="button"
                     onClick={closePdfPreview}
                     className="px-6 py-3 bg-white/10 hover:bg-white/20 text-white rounded-2xl font-bold text-sm transition-all"
                   >
@@ -881,39 +1313,44 @@ export default function PdfReviewModal() {
               </div>
             )}
 
-            {/* Thumbnails Sidebar */}
-            {!isImage && showThumbnails && numPages > 0 && (
-              <motion.div
-                initial={{ width: 0, opacity: 0 }}
-                animate={{ width: 220, opacity: 1 }}
-                exit={{ width: 0, opacity: 0 }}
-                className="w-56 bg-[#323639] border-e border-white/10 p-3 overflow-y-auto space-y-3 shrink-0 z-10 shadow-xl"
-              >
-                <div className="flex items-center justify-between pb-2 border-b border-white/10 text-xs font-bold text-slate-300 px-1">
-                  <span>مصغرات الصفحات</span>
-                  <span className="font-mono text-slate-400">{numPages}</span>
-                </div>
-                <div className="space-y-2">
-                  {Array.from({ length: numPages }, (_, i) => i + 1).map((pageNum) => (
-                    <ThumbnailItem
-                      key={pageNum}
-                      pdfDoc={pdfDoc}
-                      pageNumber={pageNum}
-                      isActive={currentPage === pageNum}
-                      onClick={() => scrollToPage(pageNum)}
-                    />
-                  ))}
-                </div>
-              </motion.div>
+            {/* Sidebar: Thumbnails, Outline/Bookmarks, Smart Arabic Search */}
+            {!isImage && showSidebar && pdfDoc && numPages > 0 && (
+              <PdfSidebarPanels
+                activeTab={sidebarTab}
+                onTabChange={setSidebarTab}
+                pdfDoc={pdfDoc}
+                numPages={numPages}
+                currentPage={currentPage}
+                outline={outline}
+                searchQuery={findQuery}
+                searchResults={arabicSearchResults}
+                isIndexingSearch={isIndexingSearch}
+                onSelectPage={(pageNum) => viewerRef.current?.goToPage(pageNum)}
+                onNavigateOutline={async (node) => {
+                  if (node.dest) {
+                    await viewerRef.current?.goToDestination(node.dest);
+                  } else if (node.url) {
+                    window.open(node.url, '_blank', 'noopener,noreferrer');
+                  }
+                }}
+                onClickSearchHit={(hit) => {
+                  viewerRef.current?.goToPage(hit.pageNumber);
+                  if (findQuery.trim()) {
+                    viewerRef.current?.find({
+                      query: findQuery.trim(),
+                      caseSensitive,
+                      highlightAll,
+                      matchDiacritics: !ignoreDiacritics,
+                    });
+                  }
+                }}
+              />
             )}
 
-            {/* Continuous Vertical Scroll Viewport */}
-            <div
-              ref={scrollContainerRef}
-              className="flex-1 overflow-y-auto overflow-x-auto p-4 sm:p-8 flex flex-col items-center"
-            >
+            {/* Main Viewport Stage */}
+            <div className="relative flex-1 overflow-hidden">
               {isImage && blobUrl ? (
-                <div className="flex-1 w-full h-full flex items-center justify-center p-4">
+                <div className="w-full h-full overflow-auto flex items-center justify-center p-6">
                   <div
                     className="transition-transform duration-200 ease-out origin-center"
                     style={{
@@ -927,38 +1364,35 @@ export default function PdfReviewModal() {
                     />
                   </div>
                 </div>
-              ) : pdfDoc && numPages > 0 ? (
-                <div className="w-full flex flex-col items-center py-2">
-                  {Array.from({ length: numPages }, (_, i) => i + 1).map((pageNum) => (
-                    <PageItem
-                      key={`${pageNum}-${rotation}`}
-                      pdfDoc={pdfDoc}
-                      pageNumber={pageNum}
-                      scale={scale}
-                      rotation={rotation}
-                      onVisible={(p) => setCurrentPage(p)}
-                    />
-                  ))}
-                </div>
+              ) : pdfDoc ? (
+                <MozillaPdfViewerEngine
+                  ref={viewerRef}
+                  pdfDoc={pdfDoc}
+                  initialScale="auto"
+                  onPageChange={handlePageChange}
+                  onScaleChange={handleScaleChange}
+                  onFindMatchesChange={setFindMatches}
+                />
               ) : null}
             </div>
 
-            {/* Details Slide-in Drawer */}
+            {/* Document Details Drawer */}
             <AnimatePresence>
               {showInfoDrawer && (
                 <motion.div
-                  initial={{ opacity: 0, x: 50 }}
+                  initial={{ opacity: 0, x: -40 }}
                   animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 50 }}
-                  className="absolute top-0 bottom-0 start-0 w-80 bg-[#323639]/95 backdrop-blur-xl border-e border-white/10 shadow-2xl p-6 overflow-y-auto z-30 flex flex-col justify-between text-white"
+                  exit={{ opacity: 0, x: -40 }}
+                  className="absolute top-0 bottom-0 end-0 w-80 bg-[#23262b]/95 backdrop-blur-xl border-s border-white/10 shadow-2xl p-5 overflow-y-auto z-30 flex flex-col justify-between text-white"
                 >
-                  <div className="space-y-6">
-                    <div className="flex items-center justify-between pb-4 border-b border-white/10">
-                      <h3 className="font-bold text-white flex items-center gap-2">
-                        <FileCheck size={18} className="text-amber-400" />
-                        بطاقة الوثيقة
+                  <div className="space-y-5">
+                    <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                      <h3 className="font-bold text-white flex items-center gap-2 text-sm">
+                        <FileCheck size={17} className="text-emerald-400" />
+                        بطاقة ومعلومات الوثيقة
                       </h3>
                       <button
+                        type="button"
                         onClick={() => setShowInfoDrawer(false)}
                         className="p-1 text-slate-400 hover:text-white rounded-lg"
                       >
@@ -966,38 +1400,71 @@ export default function PdfReviewModal() {
                       </button>
                     </div>
 
-                    <div className="space-y-4 text-xs font-bold text-slate-300">
+                    <div className="space-y-3.5 text-xs text-slate-300">
                       <div>
-                        <span className="block text-slate-400 font-medium mb-1">العنوان</span>
+                        <span className="block text-slate-400 mb-1">العنوان</span>
                         <p className="text-white text-sm font-bold leading-snug">{previewTarget.title}</p>
                       </div>
 
                       {previewTarget.description && (
                         <div>
-                          <span className="block text-slate-400 font-medium mb-1">الوصف</span>
-                          <p className="text-slate-300 font-normal leading-relaxed">{previewTarget.description}</p>
+                          <span className="block text-slate-400 mb-1">الوصف</span>
+                          <p className="text-slate-300 leading-relaxed">{previewTarget.description}</p>
                         </div>
                       )}
 
                       <div>
-                        <span className="block text-slate-400 font-medium mb-1">اسم الملف</span>
-                        <p className="font-mono text-white text-xs break-all" dir="ltr">{resolvedName}</p>
+                        <span className="block text-slate-400 mb-1">اسم الملف</span>
+                        <p className="font-mono text-white text-xs break-all" dir="ltr">
+                          {resolvedName}
+                        </p>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3 pt-2">
-                        <div className="bg-white/5 p-3 rounded-2xl border border-white/10">
+                      <div className="grid grid-cols-2 gap-2.5 pt-1">
+                        <div className="bg-white/5 p-3 rounded-xl border border-white/10">
                           <span className="text-[10px] text-slate-400 block">المحرك</span>
-                          <span className="font-bold text-emerald-400 text-xs">Chrome Viewer</span>
+                          <span className="font-bold text-emerald-400 text-xs">Mozilla PDF.js</span>
                         </div>
-                        <div className="bg-white/5 p-3 rounded-2xl border border-white/10">
+                        <div className="bg-white/5 p-3 rounded-xl border border-white/10">
                           <span className="text-[10px] text-slate-400 block">الصفحات</span>
-                          <span className="font-bold text-white text-xs font-mono">{numPages || 1}</span>
+                          <span className="font-bold text-white text-xs font-mono">
+                            {numPages || 1}
+                          </span>
                         </div>
                       </div>
+
+                      {(docMeta.author || docMeta.creator || docMeta.producer || docMeta.pdfVersion) && (
+                        <div className="bg-white/5 p-3 rounded-xl border border-white/10 space-y-1.5 text-[11px]">
+                          {docMeta.author && (
+                            <p>
+                              <span className="text-slate-400">المؤلف: </span>
+                              <span className="text-white" dir="auto">{docMeta.author}</span>
+                            </p>
+                          )}
+                          {docMeta.creator && (
+                            <p>
+                              <span className="text-slate-400">أداة الإنشاء: </span>
+                              <span className="text-white" dir="auto">{docMeta.creator}</span>
+                            </p>
+                          )}
+                          {docMeta.producer && (
+                            <p>
+                              <span className="text-slate-400">المُنتِج: </span>
+                              <span className="text-white" dir="ltr">{docMeta.producer}</span>
+                            </p>
+                          )}
+                          {docMeta.pdfVersion && (
+                            <p>
+                              <span className="text-slate-400">إصدار PDF: </span>
+                              <span className="font-mono text-white">{docMeta.pdfVersion}</span>
+                            </p>
+                          )}
+                        </div>
+                      )}
 
                       {previewTarget.date && (
                         <div>
-                          <span className="block text-slate-400 font-medium mb-1">التاريخ</span>
+                          <span className="block text-slate-400 mb-1">التاريخ</span>
                           <p className="text-white font-bold flex items-center gap-1.5">
                             <Calendar size={13} className="text-amber-400" />
                             {previewTarget.date}
@@ -1006,17 +1473,22 @@ export default function PdfReviewModal() {
                       )}
 
                       <div>
-                        <span className="block text-slate-400 font-medium mb-1">طريقة الحفظ</span>
-                        <div className="flex items-center gap-2 mt-1">
-                          {previewTarget.storageType === 'local' ? (
+                        <span className="block text-slate-400 mb-1">مصدر الجلب والحفظ</span>
+                        <div className="flex flex-wrap items-center gap-2 mt-1">
+                          {loadedViaProxy ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px]">
+                              <Globe size={12} />
+                              وسيط الخادم الآمن
+                            </span>
+                          ) : previewTarget.storageType === 'local' ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-slate-200 text-[11px]">
                               <HardDrive size={12} />
                               محلياً (IndexedDB)
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-primary/20 text-primary-200 text-[11px]">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-[11px]">
                               <Cloud size={12} />
-                              سحابي آمن
+                              سحابي / ذاكرة محلية
                             </span>
                           )}
                         </div>
@@ -1024,21 +1496,23 @@ export default function PdfReviewModal() {
                     </div>
                   </div>
 
-                  <div className="pt-6 border-t border-white/10 space-y-2">
+                  <div className="pt-5 border-t border-white/10 space-y-2">
                     {blobUrl && (
                       <a
                         href={blobUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-sm"
+                        className="w-full py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all"
                       >
-                        <Globe size={14} />
-                        فتح في لسان Chrome الأصلي
+                        <ExternalLink size={14} />
+                        فتح في لسان مستقل
                       </a>
                     )}
                     <button
+                      type="button"
                       onClick={handleDownload}
-                      className="w-full py-2.5 bg-primary text-on-primary rounded-xl font-bold text-xs flex items-center justify-center gap-2 hover:opacity-95 transition-all shadow-sm"
+                      disabled={!blobUrl}
+                      className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-sm disabled:opacity-40"
                     >
                       <Download size={14} />
                       تنزيل الوثيقة
@@ -1050,22 +1524,24 @@ export default function PdfReviewModal() {
           </div>
 
           {/* ── FOOTER BAR ── */}
-          <footer className="px-4 py-2 bg-[#282c2e] border-t border-white/10 flex items-center justify-between text-xs text-slate-400 shrink-0">
-            <div className="flex items-center gap-3">
-              <span className="flex items-center gap-1.5 text-emerald-400 font-bold text-[11px]">
-                <CheckCircle2 size={13} />
-                عارض Chrome المتوافق مفعّل — تم تجاوز حظر Chrome للإطارات (Blocked by Chrome) بنجاح
+          <footer className="px-4 py-1.5 bg-[#1b1e22] border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 shrink-0">
+            <div className="flex items-center gap-2">
+              <FileText size={13} className="text-emerald-400 shrink-0" />
+              <span className="text-slate-300 font-medium inline-flex items-center gap-1.5">
+                <span>عارض</span>
+                <bdi dir="ltr" className="font-mono text-emerald-300">Mozilla PDF.js</bdi>
+                <span>— دعم كامل للعربية وتحديد النص والبحث</span>
               </span>
             </div>
 
-            <div className="flex items-center gap-3 text-[11px]">
+            <div className="flex items-center gap-2">
               {!isImage && numPages > 0 && (
                 <span className="bg-white/10 px-2 py-0.5 rounded text-white font-mono">
                   صفحة {currentPage} من {numPages}
                 </span>
               )}
               <span className="bg-white/10 px-2 py-0.5 rounded text-white font-mono">
-                {Math.round(scale * 100)}%
+                {isImage ? `${Math.round(imageZoom * 100)}%` : formatPdfScaleLabel(scaleValue)}
               </span>
             </div>
           </footer>

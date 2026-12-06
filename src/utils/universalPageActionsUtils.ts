@@ -1,0 +1,267 @@
+import type { PrintPreviewData } from '../types/printSettings';
+
+export interface ExtractedSummaryCard {
+  label: string;
+  value: string | number;
+}
+
+export interface ExtractedPageExportData {
+  title: string;
+  subtitle?: string;
+  headers: string[];
+  rows: string[][];
+  summaryCards: ExtractedSummaryCard[];
+}
+
+export interface UniversalJsonExportPayload {
+  title: string;
+  routePath: string;
+  exportedAt: string;
+  totalRecords: number;
+  summaryCards: ExtractedSummaryCard[];
+  headers: string[];
+  records: Array<Record<string, string>>;
+}
+
+const EXCLUDED_COLUMN_PATTERNS = [
+  /^$/,
+  /^#$/,
+  /^تحديد$/,
+  /^اختيار$/,
+  /^إجراء(?:ات)?$/,
+  /^الإجراء(?:ات)?$/,
+  /^خيارات$/,
+  /^أدوات$/,
+  /^العمليات$/,
+  /^actions?$/i,
+  /^select$/i,
+];
+
+export function shouldExcludeColumnLabel(label: string): boolean {
+  const clean = (label || '').replace(/\s+/g, ' ').trim();
+  return EXCLUDED_COLUMN_PATTERNS.some((pattern) => pattern.test(clean));
+}
+
+export function sanitizeExportFilename(title: string, ext: string, dateStr?: string): string {
+  const cleanExt = (ext || 'xlsx').replace(/^\./, '').toLowerCase();
+  const base = (title || 'تقرير_المخبر')
+    .replace(/[\\/:*?"<>|]+/g, ' ')
+    .replace(/\s+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 72) || 'تقرير_المخبر';
+  const datePart = dateStr || new Date().toISOString().split('T')[0];
+  return `${base}_${datePart}.${cleanExt}`;
+}
+
+export function normalizeTableMatrix(
+  rawHeaders: string[],
+  rawRows: Array<Array<string | number | null | undefined>>
+): { headers: string[]; rows: string[][] } {
+  const cleanedHeaders = rawHeaders.map((h) => String(h ?? '').replace(/\s+/g, ' ').trim());
+  const keptIndices: number[] = [];
+
+  cleanedHeaders.forEach((h, idx) => {
+    if (!shouldExcludeColumnLabel(h)) {
+      keptIndices.push(idx);
+    }
+  });
+
+  if (keptIndices.length === 0) {
+    cleanedHeaders.forEach((_, idx) => keptIndices.push(idx));
+  }
+
+  const headers = keptIndices.map((idx, pos) => cleanedHeaders[idx] || `العمود ${pos + 1}`);
+  const rows: string[][] = [];
+
+  for (const row of rawRows) {
+    const normalizedRow = keptIndices.map((idx) => {
+      const val = row[idx];
+      if (val === null || val === undefined) return '—';
+      const str = String(val).replace(/\s+/g, ' ').trim();
+      return str.length > 0 ? str : '—';
+    });
+
+    const hasRealContent = normalizedRow.some((cell) => cell !== '—' && cell !== '');
+    if (hasRealContent) {
+      rows.push(normalizedRow);
+    }
+  }
+
+  return { headers, rows };
+}
+
+export function buildRecordsForJson(
+  title: string,
+  routePath: string,
+  headers: string[],
+  rows: string[][],
+  summaryCards: ExtractedSummaryCard[] = [],
+  exportedAt: string = new Date().toISOString()
+): UniversalJsonExportPayload {
+  const safeHeaders = headers.length > 0 ? headers : ['البيان'];
+  const records = rows.map((row) => {
+    const record: Record<string, string> = {};
+    safeHeaders.forEach((header, idx) => {
+      const key = header || `field_${idx + 1}`;
+      record[key] = row[idx] !== undefined ? String(row[idx]) : '—';
+    });
+    return record;
+  });
+
+  return {
+    title: title || 'تقرير مخبري',
+    routePath: routePath || '/',
+    exportedAt,
+    totalRecords: records.length,
+    summaryCards,
+    headers: safeHeaders,
+    records,
+  };
+}
+
+function getCleanText(el: Element | null | undefined): string {
+  if (!el) return '';
+  return (el.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
+function isElementVisiblyRendered(el: Element): boolean {
+  if (typeof window === 'undefined' || !(el instanceof HTMLElement)) return true;
+  if (el.closest('.no-print,[data-no-export="true"]')) return false;
+  return el.offsetParent !== null || el.getClientRects().length > 0;
+}
+
+export function extractUniversalPageData(
+  mainEl: HTMLElement | null,
+  fallbackTitle: string = 'تقرير صفحة النظام'
+): ExtractedPageExportData {
+  if (!mainEl) {
+    return {
+      title: fallbackTitle,
+      headers: ['البيان', 'الحالة'],
+      rows: [[fallbackTitle, 'لا توجد بيانات جدولية معروضة حالياً']],
+      summaryCards: [],
+    };
+  }
+
+  // 1. Resolve title & subtitle from the active page content
+  const headingEl = mainEl.querySelector('h1') || mainEl.querySelector('h2');
+  const title = getCleanText(headingEl) || fallbackTitle;
+  const headerContainer = headingEl?.closest('header') || headingEl?.parentElement;
+  const subtitleCandidate = headerContainer?.querySelector('p');
+  const subtitle = getCleanText(subtitleCandidate) || undefined;
+
+  // 2. Collect visible tables inside mainEl (pick the richest data table)
+  const tables = Array.from(mainEl.querySelectorAll('table')).filter(isElementVisiblyRendered);
+  let bestHeaders: string[] = [];
+  let bestRows: string[][] = [];
+  let bestScore = -1;
+
+  for (const table of tables) {
+    const headerRow = table.querySelector('thead tr') || table.querySelector('tr');
+    const rawHeaders = headerRow
+      ? Array.from(headerRow.querySelectorAll('th,td')).map((c) => getCleanText(c))
+      : [];
+
+    const bodyRows = Array.from(table.querySelectorAll('tbody tr'));
+    const fallbackRows =
+      bodyRows.length > 0 ? bodyRows : Array.from(table.querySelectorAll('tr')).slice(headerRow ? 1 : 0);
+
+    const rawRows = fallbackRows
+      .filter((tr) => !tr.closest('[aria-hidden="true"]'))
+      .map((tr) => Array.from(tr.querySelectorAll('td,th')).map((cell) => getCleanText(cell)));
+
+    const { headers, rows } = normalizeTableMatrix(rawHeaders, rawRows);
+    const score = rows.length * Math.max(1, headers.length);
+    if (headers.length > 0 && score > bestScore) {
+      bestScore = score;
+      bestHeaders = headers;
+      bestRows = rows;
+    }
+  }
+
+  // 3. Extract KPI / stat cards if present (first few compact cards with label + numeric/short value)
+  const summaryCards: ExtractedSummaryCard[] = [];
+  const seenLabels = new Set<string>();
+  const cardContainers = Array.from(
+    mainEl.querySelectorAll('section > div, section > button')
+  ).slice(0, 12);
+
+  for (const card of cardContainers) {
+    if (!isElementVisiblyRendered(card)) continue;
+    const paragraphs = Array.from(card.querySelectorAll('p,h3,span,div'))
+      .map((node) => getCleanText(node))
+      .filter((t) => t.length > 0 && t.length <= 48);
+
+    if (paragraphs.length >= 2) {
+      const label = paragraphs[0];
+      const valueCandidate = paragraphs.find((p, i) => i > 0 && /\d/.test(p) && p.length <= 24);
+      if (label && valueCandidate && !seenLabels.has(label) && label !== valueCandidate) {
+        seenLabels.add(label);
+        summaryCards.push({ label, value: valueCandidate });
+        if (summaryCards.length >= 4) break;
+      }
+    }
+  }
+
+  // 4. Card/Section fallback if no table with data rows was found
+  if (bestRows.length === 0) {
+    const fallbackItems: string[][] = [];
+    const cardsOrHeadings = Array.from(
+      mainEl.querySelectorAll('article, section h2, section h3, section button h3, [data-export-item]')
+    ).filter(isElementVisiblyRendered);
+
+    const seenLines = new Set<string>();
+    for (const node of cardsOrHeadings) {
+      if (node.tagName === 'ARTICLE') {
+        const h = getCleanText(node.querySelector('h2,h3,h4'));
+        const body = getCleanText(node.querySelector('p'));
+        if (h && !seenLines.has(h)) {
+          seenLines.add(h);
+          fallbackItems.push([h, body || '—']);
+        }
+      } else {
+        const text = getCleanText(node);
+        const parentP = getCleanText(node.parentElement?.querySelector('p'));
+        if (text && !seenLines.has(text) && text !== title) {
+          seenLines.add(text);
+          fallbackItems.push([text, parentP || 'عنصر معروض في الصفحة']);
+        }
+      }
+      if (fallbackItems.length >= 60) break;
+    }
+
+    if (fallbackItems.length > 0) {
+      bestHeaders = ['العنصر / القسم', 'التفاصيل والملخص'];
+      bestRows = fallbackItems;
+    } else if (summaryCards.length > 0) {
+      bestHeaders = ['المؤشر', 'القيمة'];
+      bestRows = summaryCards.map((c) => [c.label, String(c.value)]);
+    } else {
+      bestHeaders = ['العنوان', 'الملاحظة'];
+      bestRows = [[title, subtitle || 'صفحة نشطة في النظام المخبري']];
+    }
+  }
+
+  return {
+    title,
+    subtitle,
+    headers: bestHeaders,
+    rows: bestRows,
+    summaryCards,
+  };
+}
+
+export function buildUniversalPrintPreviewData(
+  extracted: ExtractedPageExportData
+): PrintPreviewData {
+  return {
+    title: extracted.title,
+    subtitle: extracted.subtitle,
+    type: 'table',
+    suggestedOrientation: extracted.headers.length >= 6 ? 'landscape' : 'portrait',
+    summaryCards: extracted.summaryCards.length > 0 ? extracted.summaryCards : undefined,
+    headers: extracted.headers,
+    rows: extracted.rows,
+    notes: `تم توليد هذا المستند تلقائياً من محتوى الصفحة النشطة (${extracted.rows.length} سجل).`,
+  };
+}

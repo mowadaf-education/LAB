@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { useRegisterPageAi } from '../context/PageAiContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { 
   Plus, 
   Search, 
@@ -18,7 +19,6 @@ import {
   Sparkles,
   AlertCircle,
   Hammer,
-  Download,
   Trash2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -255,6 +255,13 @@ export default function Maintenance() {
     },
   });
 
+  useRegisterPageActions({
+    pageId: 'maintenance',
+    title: 'سجل الصيانة والمعايرة',
+    subtitle: 'متابعة الأعطال والتدخلات التقنية وصيانة التجهيزات',
+    onExportPdf: handleExportPDF,
+  });
+
   return (
     <div className="p-4 md:p-8 space-y-8 max-w-7xl mx-auto rtl" dir="rtl">
       
@@ -302,14 +309,6 @@ export default function Maintenance() {
             تحليل ذكي (AI)
           </button>
 
-          <button 
-            onClick={handleExportPDF}
-            className="flex-1 lg:flex-none flex items-center justify-center p-4 bg-surface-container-low border border-outline/10 rounded-[24px] text-secondary hover:bg-surface-container-high hover:text-primary transition-all shadow-sm"
-            title="تصدير سجلات الصيانة PDF"
-          >
-            <Download size={20} />
-          </button>
-          
           <button 
             onClick={() => setIsAddingLog(true)}
             className="flex-1 lg:flex-none flex items-center justify-center gap-3 px-8 py-4 bg-primary text-white rounded-[24px] font-black shadow-lg shadow-primary/20 hover:scale-[1.03] active:scale-[0.97] transition-all"

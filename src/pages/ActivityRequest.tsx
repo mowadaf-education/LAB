@@ -2,11 +2,11 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { useRegisterPageAi } from '../context/PageAiContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
 import { getUserCollection } from '../firebase';
 import {
   Plus,
-  Printer,
   RotateCcw,
   Trash2,
   Save,
@@ -16,13 +16,6 @@ import {
   RefreshCw,
   FileText,
   AlertCircle,
-  FileDown,
-  Download,
-  Eye,
-  Edit3,
-  Layers,
-  ChevronDown,
-  ExternalLink
 } from 'lucide-react';
 import { Helmet } from 'react-helmet-async';
 import { motion, AnimatePresence } from 'motion/react';
@@ -102,7 +95,6 @@ export default function ActivityRequest() {
   // Print Modal State
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [printModalMode, setPrintModalMode] = useState<'filled' | 'blank'>('filled');
-  const [showBlankDropdown, setShowBlankDropdown] = useState(false);
 
   // Form State
   const [orderNum, setOrderNum] = useState(`${new Date().getFullYear()}/01`);
@@ -401,6 +393,54 @@ export default function ActivityRequest() {
     });
   };
 
+  useRegisterPageActions({
+    pageId: 'activity-request',
+    title: 'طلب تحضير نشاط تطبيقي',
+    subtitle: `رقم الطلب: ${orderNum} · ${teacherName || 'غير محدد'}`,
+    onPrintPreview: () => handleOpenPrintModal('filled'),
+    printPreviewLabel: 'معاينة وطباعة الطلب الرسمي',
+    onPdfPreview: handlePreviewPDF,
+    pdfPreviewLabel: 'معاينة PDF (عارض متصفح عربي)',
+    onDirectPrint: () => handleOpenPrintModal('filled'),
+    directPrintLabel: 'طباعة طلب التحضير',
+    onExportPdf: handleDownloadPDF,
+    exportPdfLabel: 'تصدير الطلب PDF رسمي',
+    onExportWord: handleDownloadWord,
+    exportWordLabel: 'تصدير الطلب Word (.doc)',
+    extraPrintItems: [
+      {
+        id: 'activity-direct-tab',
+        label: 'فتح الاستمارة في تبويب مستقل',
+        icon: 'preview',
+        tone: 'emerald',
+        onClick: () => handleOpenDirectTab(false),
+      },
+      {
+        id: 'activity-blank-print',
+        label: 'معاينة وطباعة استمارة فارغة',
+        icon: 'print',
+        tone: 'amber',
+        onClick: () => handleOpenPrintModal('blank'),
+      },
+      {
+        id: 'activity-blank-tab',
+        label: 'فتح استمارة فارغة في تبويب مستقل',
+        icon: 'preview',
+        tone: 'amber',
+        onClick: () => handleOpenDirectTab(true),
+      },
+    ],
+    extraExportItems: [
+      {
+        id: 'activity-blank-pdf',
+        label: 'تحميل استمارة فارغة (PDF)',
+        icon: 'pdf',
+        tone: 'amber',
+        onClick: handleDownloadBlankPDF,
+      },
+    ],
+  });
+
   useRegisterPageAi({
     pageId: 'activity-request',
     titleAr: 'طلب تحضير نشاط مخبري',
@@ -474,7 +514,7 @@ export default function ActivityRequest() {
         <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 mb-8 no-print">
           <div className="flex items-center gap-4">
             <div className="p-4 bg-primary rounded-3xl text-on-primary shadow-xl shadow-primary/20">
-              <Layers size={32} />
+              <FileText size={32} />
             </div>
             <div>
               <h1 className="text-2xl sm:text-3xl font-black text-primary tracking-tight">تحضير نشاط تطبيقي</h1>
@@ -483,126 +523,25 @@ export default function ActivityRequest() {
               </p>
             </div>
           </div>
-          
+
           <div className="flex items-center gap-2 flex-wrap w-full lg:w-auto justify-start lg:justify-end">
-            <button 
-              onClick={handleReset} 
-              className="p-3 bg-surface text-on-surface/50 rounded-2xl hover:text-primary transition-all shadow-sm border border-outline/10 active:scale-95"
+            <button
+              type="button"
+              onClick={handleReset}
+              className="p-3 bg-surface text-on-surface/50 rounded-2xl hover:text-primary transition-all shadow-sm border border-outline/10 active:scale-95 cursor-pointer"
               title="نموذج جديد"
             >
               <RotateCcw size={18} />
             </button>
 
-            <button 
-              onClick={handleSave} 
-              disabled={isSaving} 
-              className="px-5 py-3 bg-surface text-primary border-2 border-primary/10 rounded-2xl font-black flex items-center gap-2 hover:border-primary transition-all shadow-sm active:scale-95 disabled:opacity-50 text-xs"
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={isSaving}
+              className="px-5 py-3 bg-primary text-on-primary rounded-2xl font-black flex items-center gap-2 hover:bg-primary/90 transition-all shadow-md active:scale-95 disabled:opacity-50 text-xs cursor-pointer"
             >
               {isSaving ? <RefreshCw className="animate-spin" size={16} /> : <Save size={16} />}
-              حفظ الطلب
-            </button>
-
-            {/* Blank Forms Download / Print Menu */}
-            <div className="relative">
-              <button 
-                onClick={() => setShowBlankDropdown(!showBlankDropdown)} 
-                className="px-4 py-3 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border border-emerald-500/20 rounded-2xl font-black flex items-center gap-1.5 transition-all active:scale-95 text-xs shadow-sm"
-                title="خيارات الاستمارة البيضاء الفارغة للملء اليدوي"
-              >
-                <Edit3 size={16} />
-                استمارة فارغة (للملء اليدوي)
-                <ChevronDown size={14} className={cn("transition-transform", showBlankDropdown && "rotate-180")} />
-              </button>
-
-              <AnimatePresence>
-                {showBlankDropdown && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                    className="absolute left-0 mt-2 w-64 bg-surface rounded-2xl shadow-xl border border-outline/10 p-2 z-50 space-y-1"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowBlankDropdown(false);
-                        handleOpenPrintModal('blank');
-                      }}
-                      className="w-full text-right px-3 py-2.5 rounded-xl text-xs font-black text-primary hover:bg-primary/10 transition-colors flex items-center gap-2"
-                    >
-                      <Printer size={15} />
-                      معاينة وطباعة استمارة فارغة
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowBlankDropdown(false);
-                        handleOpenDirectTab(true);
-                      }}
-                      className="w-full text-right px-3 py-2.5 rounded-xl text-xs font-black text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/15 transition-colors flex items-center gap-2"
-                    >
-                      <ExternalLink size={15} />
-                      فتح استمارة فارغة في تبويب مستقل
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowBlankDropdown(false);
-                        handleDownloadBlankPDF();
-                      }}
-                      className="w-full text-right px-3 py-2.5 rounded-xl text-xs font-black text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 transition-colors flex items-center gap-2"
-                    >
-                      <Download size={15} />
-                      تحميل استمارة فارغة (PDF)
-                    </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Standalone Tab Button */}
-            <button 
-              onClick={() => handleOpenDirectTab(false)} 
-              className="px-4 py-3 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-800 dark:text-emerald-200 border border-emerald-600/25 rounded-2xl font-black flex items-center gap-1.5 transition-all active:scale-95 text-xs shadow-sm"
-              title="فتح استمارة النشاط مباشرة في تبويب متصفح مستقل للمعاينة الكاملة والطباعة"
-            >
-              <ExternalLink size={16} />
-              تبويب مستقل
-            </button>
-
-            <button 
-              onClick={handleDownloadWord} 
-              className="px-4 py-3 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/20 rounded-2xl font-black flex items-center gap-1.5 transition-all active:scale-95 text-xs shadow-sm"
-              title="تحميل كملف Word (.doc)"
-            >
-              <FileDown size={16} />
-              Word
-            </button>
-
-            <button 
-              onClick={handleDownloadPDF} 
-              className="px-4 py-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/20 rounded-2xl font-black flex items-center gap-1.5 transition-all active:scale-95 text-xs shadow-sm"
-              title="تحميل كملف PDF رسمي (بدون تذييل)"
-            >
-              <Download size={16} />
-              PDF
-            </button>
-
-            <button 
-              onClick={handlePreviewPDF} 
-              className="p-3 bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 rounded-2xl font-black flex items-center gap-2 transition-all active:scale-95 shadow-sm border border-teal-500/20"
-              title="معاينة PDF في نافذة العارض"
-            >
-              <Eye size={18} />
-            </button>
-
-            {/* Primary Action Button: Open Print Pop-Up Page */}
-            <button 
-              onClick={() => handleOpenPrintModal('filled')} 
-              className="px-6 py-3 bg-primary text-on-primary rounded-2xl font-black flex items-center gap-2 hover:bg-primary/90 shadow-xl shadow-primary/20 transition-all active:scale-95 text-xs"
-            >
-              <Printer size={18} />
-              طباعة الطلب
+              <span>حفظ الطلب</span>
             </button>
           </div>
         </div>

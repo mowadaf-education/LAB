@@ -1,15 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import {
   Bell,
   Calculator,
-  ChevronDown,
-  ClipboardList,
-  Download,
-  FileDown,
-  FileText,
-  FileUp,
   Plus,
-  Printer,
   QrCode,
   ShieldAlert,
   Sparkles,
@@ -31,7 +24,6 @@ interface BulkProgressState {
 interface ChemicalsToolbarProps {
   isNested: boolean;
   chemicals: Chemical[];
-  sortedChemicals: Chemical[];
   uniqueShelves: string[];
   statusFilter: ChemicalStatusFilter;
   setStatusFilter: (filter: ChemicalStatusFilter) => void;
@@ -41,7 +33,6 @@ interface ChemicalsToolbarProps {
   expiringOrExpiredCount: number;
   lowStockCount: number;
   missingChemicalsCount: number;
-  isImporting: boolean;
   isBulkUpdating: boolean;
   bulkProgress: BulkProgressState;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
@@ -49,12 +40,6 @@ interface ChemicalsToolbarProps {
   onOpenQRScanner: () => void;
   onOpenLabCalc: () => void;
   onOpenSafetyAudit: () => void;
-  onPrintList: () => void;
-  onPrintInventoryCards: (items: Chemical[]) => void;
-  onExportPDF: () => void;
-  onExportWord: () => void;
-  onExportXLS: () => void;
-  onOpenSmartImport: () => void;
   onOpenBulkConfirm: () => void;
   onCancelBulkUpdate: () => void;
   onOpenAddModal: () => void;
@@ -63,7 +48,6 @@ interface ChemicalsToolbarProps {
 export default function ChemicalsToolbar({
   isNested,
   chemicals,
-  sortedChemicals,
   uniqueShelves,
   statusFilter,
   setStatusFilter,
@@ -73,7 +57,6 @@ export default function ChemicalsToolbar({
   expiringOrExpiredCount,
   lowStockCount,
   missingChemicalsCount,
-  isImporting,
   isBulkUpdating,
   bulkProgress,
   fileInputRef,
@@ -81,29 +64,11 @@ export default function ChemicalsToolbar({
   onOpenQRScanner,
   onOpenLabCalc,
   onOpenSafetyAudit,
-  onPrintList,
-  onPrintInventoryCards,
-  onExportPDF,
-  onExportWord,
-  onExportXLS,
-  onOpenSmartImport,
   onOpenBulkConfirm,
   onCancelBulkUpdate,
   onOpenAddModal,
 }: ChemicalsToolbarProps) {
   const { t } = useTranslation();
-  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
-  const exportMenuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleOutsideClick = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
-        setIsExportMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
 
   return (
     <>
@@ -155,104 +120,6 @@ export default function ChemicalsToolbar({
               <span>فحص التوافق</span>
             </button>
 
-            {/* Consolidated Export / Print / Import Menu */}
-            <div className="relative" ref={exportMenuRef}>
-              <button
-                type="button"
-                onClick={() => setIsExportMenuOpen((prev) => !prev)}
-                className="bg-surface text-secondary border border-outline/15 px-4 py-2.5 rounded-xl flex items-center gap-2 text-xs font-black hover:bg-surface-container-low transition-all whitespace-nowrap shrink-0"
-              >
-                <Printer size={16} />
-                <span>تصدير وطباعة</span>
-                <ChevronDown size={14} />
-              </button>
-
-              {isExportMenuOpen && (
-                <div className="absolute end-0 mt-2 w-60 bg-surface-container-lowest border border-outline/15 rounded-2xl shadow-xl py-2 z-50 text-xs font-bold">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsExportMenuOpen(false);
-                      onPrintList();
-                    }}
-                    className="w-full px-4 py-2.5 flex items-center gap-2.5 hover:bg-surface-container-low text-primary text-right"
-                  >
-                    <Printer size={15} />
-                    <span>طباعة القائمة</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsExportMenuOpen(false);
-                      onPrintInventoryCards(sortedChemicals);
-                    }}
-                    className="w-full px-4 py-2.5 flex items-center gap-2.5 hover:bg-surface-container-low text-primary text-right"
-                  >
-                    <ClipboardList size={15} />
-                    <span>طباعة بطاقات المخزون</span>
-                  </button>
-                  <div className="my-1 border-t border-outline/10" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsExportMenuOpen(false);
-                      onExportPDF();
-                    }}
-                    className="w-full px-4 py-2.5 flex items-center gap-2.5 hover:bg-surface-container-low text-secondary text-right"
-                  >
-                    <FileText size={15} />
-                    <span>تصدير PDF رسمي</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsExportMenuOpen(false);
-                      onExportWord();
-                    }}
-                    className="w-full px-4 py-2.5 flex items-center gap-2.5 hover:bg-surface-container-low text-secondary text-right"
-                  >
-                    <FileDown size={15} />
-                    <span>تصدير Word (.doc)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsExportMenuOpen(false);
-                      onExportXLS();
-                    }}
-                    className="w-full px-4 py-2.5 flex items-center gap-2.5 hover:bg-surface-container-low text-secondary text-right"
-                  >
-                    <Download size={15} />
-                    <span>تصدير Excel (.xlsx)</span>
-                  </button>
-                  <div className="my-1 border-t border-outline/10" />
-                  <button
-                    type="button"
-                    disabled={isImporting}
-                    onClick={() => {
-                      setIsExportMenuOpen(false);
-                      fileInputRef.current?.click();
-                    }}
-                    className="w-full px-4 py-2.5 flex items-center gap-2.5 hover:bg-surface-container-low text-secondary text-right disabled:opacity-50"
-                  >
-                    <FileUp size={15} />
-                    <span>{isImporting ? 'جاري الاستيراد...' : 'استيراد ملف Excel'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsExportMenuOpen(false);
-                      onOpenSmartImport();
-                    }}
-                    className="w-full px-4 py-2.5 flex items-center gap-2.5 hover:bg-surface-container-low text-primary text-right"
-                  >
-                    <Sparkles size={15} />
-                    <span>استيراد ذكي من قائمة نصية</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
             <button
               type="button"
               onClick={onOpenBulkConfirm}
@@ -289,6 +156,13 @@ export default function ChemicalsToolbar({
 
       {isNested && (
         <div className="flex flex-wrap items-center justify-between gap-3">
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={onImportXLS}
+            className="hidden"
+            accept=".xls,.xlsx"
+          />
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -306,14 +180,6 @@ export default function ChemicalsToolbar({
             >
               <ShieldAlert size={15} />
               <span>فحص التوافق</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSmartImport}
-              className="bg-surface text-secondary border border-outline/15 px-4 py-2 rounded-xl flex items-center gap-2 text-xs font-black hover:bg-surface-container-low whitespace-nowrap"
-            >
-              <Sparkles size={15} />
-              <span>استيراد نصي ذكي</span>
             </button>
           </div>
           <div className="flex items-center gap-2">

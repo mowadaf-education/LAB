@@ -1,9 +1,10 @@
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import { useUserRole } from '../context/UserRoleContext';
 import { useSchool } from '../context/SchoolContext';
 import { useFeedback } from '../context/FeedbackContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { isRouteAllowedForRole } from '../config/permissions';
 import {
   FlaskConical,
@@ -24,10 +25,6 @@ import {
   ShieldAlert,
   Calculator,
   Wallet,
-  Download,
-  ChevronDown,
-  FileSpreadsheet,
-  QrCode,
   Search,
   AlertTriangle,
   CheckCircle2,
@@ -201,9 +198,7 @@ export default function InventoryDashboard() {
   const [scanResult, setScanResult] = useState<any>(null);
   const [moduleSearch, setModuleSearch] = useState('');
   const [activeSection, setActiveSection] = useState<string>('all');
-  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [showAlerts, setShowAlerts] = useState(true);
-  const exportMenuRef = useRef<HTMLDivElement>(null);
 
   const { data: equipmentData } = useSqlCollection<Equipment>('equipment', '/api/db/equipment');
   const { data: chemicalsData } = useSqlCollection<Chemical>('chemicals', '/api/db/chemicals');
@@ -211,21 +206,13 @@ export default function InventoryDashboard() {
   const { data: maintenanceData } = useSqlCollection<MaintenanceLog>('maintenance', '/api/db/maintenance');
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
-        setIsExportMenuOpen(false);
-      }
-    };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsExportMenuOpen(false);
         setIsScannerOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleClickOutside);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
@@ -381,9 +368,54 @@ export default function InventoryDashboard() {
   const canPrintCards = isRouteAllowedForRole(currentRole, ROUTES.INVENTORY_CARDS);
   const canPrintQr = isRouteAllowedForRole(currentRole, ROUTES.QR_PRINT_CENTER);
 
+  useRegisterPageActions({
+    pageId: 'inventory-dashboard',
+    title: 'لوحة الجرد والمخازن',
+    subtitle: `${summary.equipmentCount} عتاد • ${summary.chemicalsCount} مادة كيميائية • ${summary.glasswareCount} زجاجية`,
+    extraPrintItems: [
+      ...(canPrintCards
+        ? [
+            {
+              id: 'inv-dash-cards',
+              label: 'فتح وطباعة بطاقات الجرد',
+              icon: 'cards' as const,
+              tone: 'primary' as const,
+              onClick: () => navigate(ROUTES.INVENTORY_CARDS),
+            },
+          ]
+        : []),
+      ...(canPrintQr
+        ? [
+            {
+              id: 'inv-dash-qr',
+              label: 'فتح مركز طباعة ملصقات QR',
+              icon: 'sparkle' as const,
+              onClick: () => navigate(ROUTES.QR_PRINT_CENTER),
+            },
+          ]
+        : []),
+    ],
+    onExportExcel: handleExportComprehensiveExcel,
+    exportExcelLabel: 'تصدير المخزون الشامل (Excel - 3 أوراق)',
+    extraExportItems: [
+      {
+        id: 'inv-dash-cards-excel',
+        label: `تصدير سجل بطاقات الجرد (${summary.equipmentCount})`,
+        icon: 'excel',
+        onClick: handleExportCardsExcel,
+      },
+      {
+        id: 'inv-dash-csv',
+        label: 'تصدير التقرير الموحد (CSV)',
+        icon: 'download',
+        onClick: handleExportUnifiedCsv,
+      },
+    ],
+  });
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-24 rtl font-sans" dir="rtl">
-      {/* Header with Grouped Action Clusters */}
+      {/* Header with Primary Domain Actions */}
       <header className="flex flex-col xl:flex-row justify-between items-start xl:items-end gap-4 border-b border-outline/10 pb-6">
         <div className="text-start space-y-1.5 min-w-0">
           <p className="text-xs font-bold text-primary/80">إدارة المخزون الشاملة</p>
@@ -396,124 +428,17 @@ export default function InventoryDashboard() {
         </div>
 
         {/* Grouped Command Clusters */}
-        <div ref={exportMenuRef} className="flex flex-wrap xl:flex-nowrap items-center gap-2 shrink-0">
-          {/* Cluster 1: Unified Export & Print Group (تصدير وطباعة ▾) */}
-          <div className="relative flex items-center gap-1 p-1 rounded-xl bg-surface-container-low border border-outline/15">
-            {canPrintCards && (
-              <button
-                type="button"
-                onClick={() => navigate(ROUTES.INVENTORY_CARDS)}
-                className="px-3 py-2 rounded-lg text-xs font-black text-primary hover:bg-surface transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Database size={15} />
-                <span>بطاقات الجرد</span>
-              </button>
-            )}
-
+        <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 shrink-0">
+          {canPrintCards && (
             <button
               type="button"
-              aria-expanded={isExportMenuOpen}
-              onClick={() => setIsExportMenuOpen((prev) => !prev)}
-              className={cn(
-                'px-3 py-2 rounded-lg text-xs font-black transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0',
-                isExportMenuOpen
-                  ? 'bg-emerald-700 text-white'
-                  : 'text-emerald-800 dark:text-emerald-300 hover:bg-surface'
-              )}
+              onClick={() => navigate(ROUTES.INVENTORY_CARDS)}
+              className="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-black text-primary hover:bg-surface transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Download size={15} />
-              <span>تصدير وطباعة</span>
-              <ChevronDown size={13} className={cn('transition-transform', isExportMenuOpen && 'rotate-180')} />
+              <Database size={15} />
+              <span>بطاقات الجرد</span>
             </button>
-
-            {isExportMenuOpen && (
-              <div
-                role="menu"
-                className="absolute end-0 top-full mt-2 w-72 bg-surface border border-outline/20 rounded-2xl shadow-xl p-1.5 z-30 space-y-1"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setIsExportMenuOpen(false);
-                    handleExportComprehensiveExcel();
-                  }}
-                  className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-emerald-700 dark:text-emerald-400 flex items-center gap-2.5 cursor-pointer transition-colors"
-                >
-                  <FileSpreadsheet size={15} className="shrink-0" />
-                  <div>
-                    <div>تصدير المخزون الشامل (Excel)</div>
-                    <div className="text-[10px] font-medium text-on-surface/55">3 أوراق: العتاد، الكواشف، والزجاجيات</div>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setIsExportMenuOpen(false);
-                    handleExportCardsExcel();
-                  }}
-                  className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors"
-                >
-                  <Database size={15} className="shrink-0 text-primary" />
-                  <div>
-                    <div>تصدير سجل بطاقات الجرد (Excel)</div>
-                    <div className="text-[10px] font-medium text-on-surface/55">يشمل {summary.equipmentCount} بطاقة جرد</div>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setIsExportMenuOpen(false);
-                    handleExportUnifiedCsv();
-                  }}
-                  className="w-full text-right px-3 py-2.5 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors"
-                >
-                  <Download size={15} className="shrink-0 text-secondary" />
-                  <div>
-                    <div>تصدير التقرير الموحد (CSV)</div>
-                    <div className="text-[10px] font-medium text-on-surface/55">ملف خفيف متوافق مع جميع الأنظمة</div>
-                  </div>
-                </button>
-
-                {(canPrintCards || canPrintQr) && (
-                  <div className="border-t border-outline/10 mt-1 pt-1 space-y-1">
-                    {canPrintCards && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setIsExportMenuOpen(false);
-                          navigate(ROUTES.INVENTORY_CARDS);
-                        }}
-                        className="w-full text-right px-3 py-2 rounded-xl hover:bg-surface-container-low text-xs font-black text-primary flex items-center gap-2.5 cursor-pointer transition-colors"
-                      >
-                        <Printer size={15} className="shrink-0" />
-                        <span>فتح وطباعة بطاقات الجرد</span>
-                      </button>
-                    )}
-                    {canPrintQr && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setIsExportMenuOpen(false);
-                          navigate(ROUTES.QR_PRINT_CENTER);
-                        }}
-                        className="w-full text-right px-3 py-2 rounded-xl hover:bg-surface-container-low text-xs font-black text-on-surface/85 flex items-center gap-2.5 cursor-pointer transition-colors"
-                      >
-                        <QrCode size={15} className="shrink-0 text-purple-600 dark:text-purple-400" />
-                        <span>فتح مركز طباعة ملصقات QR</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Cluster 2: Smart Assistant & Home Navigation */}
+          )}
           <button
             type="button"
             onClick={() => setIsScannerOpen(true)}

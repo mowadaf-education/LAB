@@ -6,6 +6,7 @@ import { addDoc, serverTimestamp, getDocs, onSnapshot, query, orderBy } from 'fi
 import { auth, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
 import { useNavigate } from 'react-router-dom';
 import { useRegisterPageAi } from '../context/PageAiContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { ROUTES } from '../config/routes';
 import {
   FileText,
@@ -14,7 +15,6 @@ import {
   Activity,
   CheckCircle,
   Clock,
-  Printer,
   Save,
   BarChart3,
   Archive,
@@ -288,6 +288,16 @@ export default function Reports() {
     },
   ];
 
+  useRegisterPageActions({
+    pageId: 'periodic-reports',
+    title: draftTitle,
+    subtitle: `${getPeriodicTypeLabel(periodType)} · ${formatSchoolWithCommune(schoolName, commune)}`,
+    onPrintPreview: handlePrintOfficialReport,
+    printPreviewLabel: 'معاينة وطباعة التقرير الرسمي',
+    onDirectPrint: handlePrintOfficialReport,
+    directPrintLabel: 'طباعة التقرير الرسمي مباشرة',
+  });
+
   useRegisterPageAi({
     pageId: 'periodic-reports',
     titleAr: 'التقارير الإحصائية الدورية',
@@ -460,15 +470,6 @@ export default function Reports() {
           >
             {isGenerating ? <Clock className="animate-spin" size={15} /> : <Save size={15} />}
             <span>حفظ في الأرشيف الدوري</span>
-          </button>
-          <button
-            type="button"
-            onClick={handlePrintOfficialReport}
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-on-primary text-xs font-bold transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
-          >
-            <Printer size={15} />
-            <span>طباعة التقرير الرسمي</span>
           </button>
         </div>
       </section>

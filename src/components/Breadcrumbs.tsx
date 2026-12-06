@@ -277,7 +277,7 @@ export default function Breadcrumbs() {
     homePath === ROUTES.HOME ? 'الرئيسية' : routeMap[homePath.replace(/^\//, '')] || 'الرئيسية';
 
   return (
-    <nav className="flex mb-6 no-print" aria-label="Breadcrumb">
+    <nav className="flex items-center no-print" aria-label="Breadcrumb">
       <ol className="flex items-center flex-wrap gap-1.5 text-start">
         <li className="flex items-center">
           <Link

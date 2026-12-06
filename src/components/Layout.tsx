@@ -63,7 +63,6 @@ import { ROUTES } from '../config/routes';
 import { useTheme } from '../context/ThemeContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { useSystemConfig } from '../context/SystemConfigContext';
-import { usePrintSettings } from '../context/PrintSettingsContext';
 import { useSchool } from '../context/SchoolContext';
 import { usePageAi } from '../context/PageAiContext';
 import RoleProtectedRoute from './RoleProtectedRoute';
@@ -71,6 +70,7 @@ import StatutoryProfileModal from './StatutoryProfileModal';
 import AccountStatusGate from './layout/AccountStatusGate';
 import SidebarNavigation, { NavGroup } from './layout/SidebarNavigation';
 import TopHeaderBar from './layout/TopHeaderBar';
+import UnifiedPageActions from './layout/UnifiedPageActions';
 
 export default function Layout() {
   const location = useLocation();
@@ -85,7 +85,6 @@ export default function Layout() {
     isStatutoryModalOpen,
     setIsStatutoryModalOpen,
   } = useUserRole();
-  const { openPrintSettingsModal } = usePrintSettings();
   const { openCopilot } = usePageAi();
   const { jobTitle } = useSchool();
   const activeLabRank = resolveActiveLabRank(jobTitle, userProfile?.grade);
@@ -441,7 +440,6 @@ export default function Layout() {
           isDarkMode={isDarkMode}
           setIsDarkMode={setIsDarkMode}
           onOpenQRScanner={() => setIsQRScannerOpen(true)}
-          onOpenPrintSettings={openPrintSettingsModal}
           onOpenSearch={() => setIsSearchOpen(true)}
           onOpenCopilot={() => openCopilot()}
           onOpenStatutoryModal={() => setIsStatutoryModalOpen(true)}
@@ -460,7 +458,10 @@ export default function Layout() {
               <span>المنصة في وضع القراءة والأرشفة المؤقتة (Read-Only Mode) — قد تكون بعض التعديلات معلقة مؤقتاً.</span>
             </div>
           )}
-          <Breadcrumbs />
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-5 no-print">
+            <Breadcrumbs />
+            <UnifiedPageActions />
+          </div>
           <ErrorBoundary>
             <Suspense
               fallback={

@@ -27,6 +27,7 @@ import {
 } from 'firebase/firestore';
 import { cn } from '../lib/utils';
 import { useFeedback } from '../context/FeedbackContext';
+import { useRegisterPageActions } from '../context/PageActionsContext';
 import { BACKUP_COLLECTIONS } from '../utils/backupWorkbook';
 import {
   exportComprehensiveProjectExcel,
@@ -152,6 +153,19 @@ export default function DatabaseManagement() {
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
+
+  useRegisterPageActions({
+    pageId: 'database-management',
+    title: 'إدارة وصيانة قاعدة البيانات',
+    subtitle: `المؤسسة: ${schoolName || 'المخبر'}`,
+    onExportExcel: handleExportExcel,
+    exportExcelLabel: 'تصدير شامل (Excel .xlsx)',
+    onExportJson: handleExportJSON,
+    exportJsonLabel: 'تصدير نسخة كاملة (JSON)',
+    onImportFile: () => fileInputRef.current?.click(),
+    importLabel: 'استيراد واستعادة (JSON / Excel)',
+    isImporting,
+  });
 
   const handleResetDatabase = async () => {
     if (!auth.currentUser) return;
