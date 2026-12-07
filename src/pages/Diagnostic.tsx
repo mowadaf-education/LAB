@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { doc, getDocFromServer, collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db, auth } from '../firebase';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { RefreshCcw, CheckCircle2, XCircle, AlertTriangle, ShieldCheck, Database, Globe } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -177,7 +178,7 @@ const Diagnostic: React.FC = () => {
               نصائح لحل مشكلة "Offline"
             </h3>
             <ul className="text-xs space-y-2 text-error/80 list-disc list-inside">
-              <li>تأكد من أن <b>Database ID</b> المسمى <code className="bg-error/20 px-1 rounded">ai-studio-9137fe80-1a36-40c2-be63-979b26259c24</code> قد تم إنشاؤه بالفعل في Firestore Console.</li>
+              <li>تأكد من أن <b>Database ID</b> المسمى <code className="bg-error/20 px-1 rounded">{firebaseConfig.firestoreDatabaseId || '(default)'}</code> قد تم إنشاؤه بالفعل في Firestore Console.</li>
               <li>تحقق من أن قاعدة البيانات في وضع <b>Enterprise Edition</b> وليست Standard إذا كنت تستخدم معرّف مخصص.</li>
               <li>قد يستغرق تفعيل قاعدة البيانات الجديدة بضع دقائق بعد الإنشاء.</li>
             </ul>

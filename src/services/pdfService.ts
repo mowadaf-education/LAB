@@ -608,7 +608,7 @@ export class PDFService {
   static generateDailyReportWordHtml(options: DailyReportPDFOptions): string {
     const school = options.schoolInfo || {};
     const formattedSchool = formatSchoolWithCommune(school.school, school.commune) || 'المؤسسة التعليمية';
-    const directorate = school.directorate || 'مديرية التربية لولاية أم البواقي';
+    const directorate = school.directorate || '';
     const academicYear = options.academicYear || getCurrentAcademicYear(new Date(), true);
     const reportNum = options.reportNumber || '01';
     const activeDate = options.date || new Date().toISOString().split('T')[0];
@@ -1324,9 +1324,9 @@ export class PDFService {
       doc.setFont(fontName, 'bold');
       doc.setFontSize(9);
       doc.setTextColor(30, 41, 59);
-      const loc = options.location || 'عين كرشة';
+      const loc = (options.location || '').trim();
       const dt = options.date || new Date().toISOString().split('T')[0];
-      doc.text(this.processArabic(`حرر بـ : ${loc} في : ${dt}`), margin, currentY + 3, { align: 'left' });
+      doc.text(this.processArabic(loc ? `حرر بـ : ${loc} في : ${dt}` : `حرر في : ${dt}`), margin, currentY + 3, { align: 'left' });
       currentY += 10;
     }
 
@@ -1635,7 +1635,7 @@ export class PDFService {
 
           ${hasBottomRelease ? `
             <div style="text-align: left; margin: 16pt 0 10pt; font-weight: bold; font-size: 11pt; color: #1e293b;" dir="rtl">
-              حرر بـ : ${options.location || 'عين كرشة'} في : ${dateStr}
+              ${(options.location || '').trim() ? `حرر بـ : ${(options.location || '').trim()} في : ${dateStr}` : `حرر في : ${dateStr}`}
             </div>
           ` : ''}
 
@@ -1864,7 +1864,7 @@ export class PDFService {
     title: string,
     headers: string[],
     rows: any[][],
-    fileName = 'report.doc',
+    _fileName = 'report.doc',
     extraOptions?: any
   ): void {
     const previewData: PrintPreviewData = {

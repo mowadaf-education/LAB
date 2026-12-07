@@ -26,6 +26,7 @@ import { useUserRole, StatutoryProfileInput, ROLE_CONFIGS } from '../context/Use
 import { cn } from '../lib/utils';
 import { useNavigate } from 'react-router-dom';
 import { auth } from '../firebase';
+import { getWilayasList, getWilayaDetail, WilayaSummary, WilayaDetail } from '../services/schoolDirectoryService';
 
 interface StatutoryProfileModalProps {
   isOpen: boolean;
@@ -63,8 +64,8 @@ export default function StatutoryProfileModal({
   const [labSpecialty] = useState('مخبر العلوم الفيزيائية');
 
   // Institution cascading state
-  const [schoolsDb, setSchoolsDb] = useState<any>(null);
-  const [dirList, setDirList] = useState<{ id: string; name: string; wilayaNum: number }[]>([]);
+  const [currentDirData, setCurrentDirData] = useState<WilayaDetail | null>(null);
+  const [dirList, setDirList] = useState<WilayaSummary[]>([]);
   const [selectedDirectorate, setSelectedDirectorate] = useState(userProfile?.directorate || '');
   const [selectedCommune, setSelectedCommune] = useState(userProfile?.commune || '');
   const [selectedCycle, setSelectedCycle] = useState<'ابتدائي' | 'متوسط' | 'ثانوي'>('متوسط');
@@ -76,25 +77,55 @@ export default function StatutoryProfileModal({
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Load schools database
+  // Load lightweight wilayas list from server
   useEffect(() => {
     let isMounted = true;
-    import('../data/schools').then(({ SCHOOL_DB }) => {
-      if (!isMounted) return;
-      setSchoolsDb(SCHOOL_DB);
+    getWilayasList()
+      .then((list) => {
+        if (isMounted) setDirList(list);
+      })
+      .catch((err) => {
+        console.warn('Failed to load wilayas list:', err);
+      });
 
-      const list = Object.entries(SCHOOL_DB).map(([id, data]) => {
-        const wilayaNum = parseInt(id.slice(0, 2), 10) || 99;
-        return { id, name: data.name, wilayaNum };
-      }).sort((a, b) => a.wilayaNum - b.wilayaNum || a.name.localeCompare(b.name, 'ar'));
-
-      setDirList(list);
-    }).catch(err => {
-      console.warn('Failed to load schools db:', err);
-    });
-
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, []);
+
+  // Load selected directorate communes/schools on demand
+  useEffect(() => {
+    let isMounted = true;
+    if (!selectedDirectorate || dirList.length === 0) {
+      setCurrentDirData(null);
+      return;
+    }
+
+    const matchedDir = dirList.find(
+      (d) =>
+        d.id === selectedDirectorate ||
+        d.name === selectedDirectorate ||
+        d.name.includes(selectedDirectorate) ||
+        selectedDirectorate.includes(d.name)
+    );
+
+    if (!matchedDir) {
+      setCurrentDirData(null);
+      return;
+    }
+
+    getWilayaDetail(matchedDir.id)
+      .then((detail) => {
+        if (isMounted) setCurrentDirData(detail);
+      })
+      .catch(() => {
+        if (isMounted) setCurrentDirData(null);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedDirectorate, dirList]);
 
   // Sync initial userProfile data when available
   useEffect(() => {
@@ -114,12 +145,8 @@ export default function StatutoryProfileModal({
     }
   }, [userProfile]);
 
-  const currentDirData = (schoolsDb && selectedDirectorate)
-    ? (schoolsDb[selectedDirectorate] || Object.values(schoolsDb).find((d: any) => d.name === selectedDirectorate || d.name.includes(selectedDirectorate)))
-    : null;
-
   const communesList = currentDirData?.communes
-    ? Object.entries(currentDirData.communes).map(([id, com]: [string, any]) => ({
+    ? Object.entries(currentDirData.communes).map(([id, com]) => ({
         id,
         name: com.name,
         cycles: com.cycles
@@ -127,10 +154,10 @@ export default function StatutoryProfileModal({
     : [];
 
   const currentCommune = currentDirData?.communes?.[selectedCommune]
-    || (currentDirData?.communes && Object.values(currentDirData.communes).find((c: any) => c.name === selectedCommune));
+    || (currentDirData?.communes && Object.values(currentDirData.communes).find((c) => c.name === selectedCommune));
 
-  const schoolsList: any[] = (currentCommune?.cycles && selectedCycle && currentCommune.cycles[selectedCycle])
-    ? [...currentCommune.cycles[selectedCycle]].sort((a: any, b: any) => a.name.localeCompare(b.name, 'ar'))
+  const schoolsList = (currentCommune?.cycles && selectedCycle && currentCommune.cycles[selectedCycle])
+    ? [...currentCommune.cycles[selectedCycle]].sort((a, b) => a.name.localeCompare(b.name, 'ar'))
     : [];
 
   const resolvedSchoolName = isCustomSchool || !schoolsList.length

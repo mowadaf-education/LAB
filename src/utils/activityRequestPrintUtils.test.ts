@@ -84,10 +84,22 @@ test('buildActivityRequestPrintHtml matches preview model with 8 summary cards, 
   assert.ok(html.includes('الوسائل والتجهيزات'));
   assert.ok(html.includes('المواد الكيميائية'));
   assert.ok(html.includes('قبل 24 ساعة على الأقل'));
-  assert.ok(html.includes('حرر بـ :'));
+  assert.ok(html.includes('حرر في :'));
+  assert.equal(html.includes('حرر بـ :'), false);
   assert.ok(html.includes('tables-stacked'));
   assert.ok(html.includes('صفحة 1 من 1'));
   assert.ok(html.includes('tab-preview-toolbar'));
+
+  const withCommuneHtml = buildActivityRequestPrintHtml({
+    schoolInfo: {
+      directorate: 'مديرية التربية لولاية الجزائر',
+      school: 'ثانوية نموذجية',
+      commune: 'الجزائر الوسطى',
+    },
+    showSignDateLine: true,
+    signDate: '2026-11-29',
+  });
+  assert.ok(withCommuneHtml.includes('حرر بـ : الجزائر الوسطى في :'));
 
   // 2-up with cut line + blank mode dotted lines
   const twoUpBlank = buildActivityRequestPrintHtml({

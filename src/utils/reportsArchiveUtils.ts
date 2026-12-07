@@ -769,7 +769,7 @@ export function buildDailyReportArchiveHtml(params: {
   const activeDept =
     source?.department || params.department || 'مخبر العلوم الفيزيائية و العلوم الطبيعية';
   const activeYear = source?.academicYear || params.academicYear || '2026 / 2027';
-  const activeLocation = source?.location || params.location || params.commune || 'عين كرشة';
+  const activeLocation = source?.location || params.location || params.commune || '';
   const activeNum = source?.reportNumber || params.reportNumber || '01';
   const activeReason =
     source?.noActivitiesReason ||
@@ -836,7 +836,7 @@ export function buildDailyReportArchiveHtml(params: {
 
   const activeSignature = params.signature ?? source?.signature ?? null;
 
-  let tableRowsHtml = '';
+  let tableRowsHtml: string;
   if (isBlank) {
     tableRowsHtml = Array.from(
       { length: 7 },
@@ -1160,7 +1160,7 @@ export function buildDailyReportArchiveHtml(params: {
       </table>
 
       <div class="release-line">
-        حرر بـ : ${escapeHtml(activeLocation)} في : ${releaseDateLtrSpan}
+        ${activeLocation.trim() ? `حرر بـ : ${escapeHtml(activeLocation.trim())} في : ` : 'حرر في : '}${releaseDateLtrSpan}
       </div>
 
       <div class="signatures-grid">

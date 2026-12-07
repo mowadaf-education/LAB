@@ -97,7 +97,7 @@ export function calculateMolarMass(formula?: string): number | null {
     '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
     '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9',
   };
-  let normalized = formula
+  const normalized = formula
     .trim()
     .replace(/[₀-₉]/g, m => subscriptMap[m] || m)
     .replace(/,/g, '.')

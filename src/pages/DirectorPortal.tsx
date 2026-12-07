@@ -61,7 +61,7 @@ export default function DirectorPortal() {
           try {
             const cached = JSON.parse(localStorage.getItem('offline_daily_reports') || '[]');
             if (cached.length) setDailyReports(cached);
-          } catch {}
+          } catch { /* ignore invalid offline cache */ }
         });
 
         const unsubEquip = onSnapshot(getUserCollection(schoolId, 'equipment'), (snap) => {
@@ -92,7 +92,7 @@ export default function DirectorPortal() {
           setChemicalsList(storedChems);
           const storedIncidents = JSON.parse(localStorage.getItem('offline_safety_incidents') || '[]');
           setIncidents(storedIncidents);
-        } catch {}
+        } catch { /* ignore invalid offline cache */ }
       }
     } catch (e) {
       console.warn('Realtime listener fallback for DirectorPortal', e);

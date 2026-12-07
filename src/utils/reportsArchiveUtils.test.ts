@@ -170,8 +170,8 @@ test('buildPeriodicReportHtml escapes user content and outputs LTR numeric value
       notes: '<script>alert(1)</script>توصية بتجديد الكواشف',
     },
     schoolName: 'ثانوية الأمير عبد القادر',
-    commune: 'عين كرشة',
-    directorate: 'مديرية التربية لولاية أم البواقي',
+    commune: 'الجزائر الوسطى',
+    directorate: 'مديرية التربية لولاية الجزائر',
     academicYear: '2026/2027',
     labRank: 'ملحق رئيسي بالمخابر',
   });
@@ -242,9 +242,9 @@ test('buildDailyReportArchiveHtml renders archived daily sessions, escapes XSS, 
       ...SAMPLE_DAILY[0],
       labNotes: '<img src=x onerror=alert(1)>ملاحظة المخبر',
     },
-    directorate: 'مديرية التربية لولاية أم البواقي',
-    schoolName: 'متوسطة قطاف الطاهر',
-    commune: 'عين كرشة',
+    directorate: 'مديرية التربية لولاية الجزائر',
+    schoolName: 'ثانوية نموذجية',
+    commune: 'الجزائر الوسطى',
     jobTitle: 'ملحق رئيسي بالمخابر',
   });
 
@@ -257,9 +257,9 @@ test('buildDailyReportArchiveHtml renders archived daily sessions, escapes XSS, 
 
   const noActHtml = buildDailyReportArchiveHtml({
     report: SAMPLE_DAILY[1],
-    directorate: 'مديرية التربية لولاية أم البواقي',
-    schoolName: 'متوسطة قطاف الطاهر',
-    commune: 'عين كرشة',
+    directorate: 'مديرية التربية لولاية الجزائر',
+    schoolName: 'ثانوية نموذجية',
+    commune: 'الجزائر الوسطى',
   });
   assert.ok(noActHtml.includes('لا توجد نشاطات تطبيقية لهذا اليوم (أعمال الجرد السنوي والصيانة)'));
   assert.equal(noActHtml.includes('لا توجد ملاحظات مسجلة'), false);

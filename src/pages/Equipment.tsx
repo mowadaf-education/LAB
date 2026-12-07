@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useRegisterPageAi } from '../context/PageAiContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
@@ -8,7 +8,6 @@ import {
   Search,
   Filter,
   Download,
-  FileUp,
   History,
   AlertTriangle,
   CheckCircle,
@@ -21,7 +20,6 @@ import {
   Sparkles,
   FileText,
   RefreshCw,
-  FileDown,
   FileSpreadsheet,
   ArrowUpDown,
   ArrowUp,
@@ -446,8 +444,8 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
       <div className="hidden print:block mb-8 border-b-2 border-black pb-6">
         <div className="flex justify-between items-start mb-4">
           <div className="text-right text-sm font-bold">
-            <p>مديرية التربية لولاية: {directorate || 'أم البواقي'}</p>
-            <p>{formatSchoolWithCommune(schoolName, commune) || 'المؤسسة التربوية'}</p>
+            <p>مديرية التربية لولاية: {directorate || ''}</p>
+            <p>{formatSchoolWithCommune(schoolName, commune)}</p>
           </div>
           <div className="text-center">
             <p className="font-black text-base">الجمهورية الجزائرية الديمقراطية الشعبية</p>
@@ -2444,8 +2442,8 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                   <div className="flex flex-col md:flex-row justify-between items-center md:items-start gap-3 text-xs font-bold text-on-surface">
                     <div className="text-right space-y-1">
                       <p>وزارة التربية الوطنية</p>
-                      <p>مديرية التربية لولاية: {directorate || 'أم البواقي'}</p>
-                      <p>{formatSchoolWithCommune(schoolName, commune) || 'المؤسسة التربوية'}</p>
+                      <p>مديرية التربية لولاية: {directorate || ''}</p>
+                      <p>{formatSchoolWithCommune(schoolName, commune)}</p>
                     </div>
                     <div className="text-center space-y-1">
                       <p className="font-black text-sm text-primary">

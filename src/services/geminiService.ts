@@ -192,7 +192,7 @@ export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
   }
 
   if (tryExpress) {
-    const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch(() => null) : null;
+    const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch((): null => null) : null;
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
         const headers: Record<string, string> = {
@@ -462,7 +462,7 @@ For each item return JSON object fields:
     if (isQuotaExceeded) {
       if (errorMessage.includes("check your plan and billing details") || errorMessage.includes("Hard quota limit reached")) {
         logger.error("Hard quota limit reached during batch chemical update.");
-        throw new Error("RESOURCE_EXHAUSTED: تم تجاوز حصة الاستخدام المسموح بها (Quota Exceeded).");
+        throw new Error("RESOURCE_EXHAUSTED: تم تجاوز حصة الاستخدام المسموح بها (Quota Exceeded).", { cause: error });
       }
 
       if (retries > 0) {
@@ -471,7 +471,7 @@ For each item return JSON object fields:
         return getChemicalsBatchIntelligence(items, retries - 1, Math.round(delay * 1.6));
       }
 
-      throw new Error("RESOURCE_EXHAUSTED: تم تجاوز حد الطلبات المؤقت (429). يرجى المحاولة بعد دقيقة.");
+      throw new Error("RESOURCE_EXHAUSTED: تم تجاوز حد الطلبات المؤقت (429). يرجى المحاولة بعد دقيقة.", { cause: error });
     }
 
     logger.error("Error fetching batch chemical intelligence:", error);
@@ -1441,7 +1441,7 @@ export async function identifyGlasswareWithAI(params: {
 
   if (tryExpress) {
     const preferPersonalKey = getCachedUserHasPersonalKey();
-    const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch(() => null) : null;
+    const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch((): null => null) : null;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
@@ -2108,10 +2108,10 @@ export async function transcribeAudioWithAI(params: {
       if (auth?.currentUser) {
         token = await auth.currentUser.getIdToken();
       }
-    } catch {}
+    } catch { /* ignore token retrieval failure */ }
 
     const preferPersonalKey = getCachedUserHasPersonalKey();
-    const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch(() => null) : null;
+    const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch((): null => null) : null;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
@@ -2212,10 +2212,10 @@ export async function generateSpeechWithAI(params: {
       if (auth?.currentUser) {
         token = await auth.currentUser.getIdToken();
       }
-    } catch {}
+    } catch { /* ignore token retrieval failure */ }
 
     const preferPersonalKey = getCachedUserHasPersonalKey();
-    const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch(() => null) : null;
+    const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch((): null => null) : null;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
@@ -2304,7 +2304,7 @@ export async function searchWebGlasswareImages(params: {
     if (auth?.currentUser) {
       token = await auth.currentUser.getIdToken();
     }
-  } catch {}
+  } catch { /* ignore token retrieval failure */ }
 
   if (!token) {
     throw new AiServiceError(formatGeminiHttpError(401, '', false), {
@@ -2314,7 +2314,7 @@ export async function searchWebGlasswareImages(params: {
   }
 
   const preferPersonalKey = getCachedUserHasPersonalKey();
-  const encryptedEnvelope = await getUserAiKeyEnvelopeForRequest().catch(() => null);
+  const encryptedEnvelope = await getUserAiKeyEnvelopeForRequest().catch((): null => null);
 
   const res = await fetch('/api/glassware/web-image-search', {
     method: 'POST',
@@ -2360,7 +2360,7 @@ export async function fetchWebGlasswareImageAsDataUrl(url: string): Promise<{
     if (auth?.currentUser) {
       token = await auth.currentUser.getIdToken();
     }
-  } catch {}
+  } catch { /* ignore token retrieval failure */ }
 
   if (!token) {
     throw new AiServiceError(formatGeminiHttpError(401, '', false), {

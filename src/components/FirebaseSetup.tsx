@@ -5,7 +5,7 @@ import { db, auth } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
 
-export default function FirebaseSetup({ onComplete }: { onComplete?: () => void }) {
+export default function FirebaseSetup({ onComplete }: { onComplete?: () => void }): null {
   const { schoolId, loadedUid } = useSchool();
   const { currentRole, syncedUid } = useUserRole();
   const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);

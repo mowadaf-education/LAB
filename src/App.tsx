@@ -15,11 +15,9 @@ import {
   subscribeAuthTransaction,
   syncActiveAuthStorageUid,
 } from './utils/authSessionBootstrap';
+import { waitForAuthStateReady } from './utils/authPersistence';
 
 import { ROUTES } from './config/routes';
-import Login from './pages/Login';
-import Layout from './components/Layout';
-import FirebaseSetup from './components/FirebaseSetup';
 import ErrorBoundary from './components/ErrorBoundary';
 import NotFound from './pages/NotFound';
 import OfflineBanner from './components/OfflineBanner';
@@ -29,10 +27,14 @@ import { FeedbackProvider } from './context/FeedbackContext';
 import { SystemConfigProvider } from './context/SystemConfigContext';
 import { PageAiProvider } from './context/PageAiContext';
 import { PageActionsProvider } from './context/PageActionsContext';
-import GlobalAiCopilotDrawer from './components/ai/GlobalAiCopilotDrawer';
-import CameraInspectionModal from './components/ai/CameraInspectionModal';
-import StemTutorPanel from './components/ai/StemTutorPanel';
-import AiProposalPreviewModal from './components/ai/AiProposalPreviewModal';
+
+const Login = React.lazy(() => import('./pages/Login'));
+const Layout = React.lazy(() => import('./components/Layout'));
+const FirebaseSetup = React.lazy(() => import('./components/FirebaseSetup'));
+const GlobalAiCopilotDrawer = React.lazy(() => import('./components/ai/GlobalAiCopilotDrawer'));
+const CameraInspectionModal = React.lazy(() => import('./components/ai/CameraInspectionModal'));
+const StemTutorPanel = React.lazy(() => import('./components/ai/StemTutorPanel'));
+const AiProposalPreviewModal = React.lazy(() => import('./components/ai/AiProposalPreviewModal'));
 
 // Lazy-loaded pages
 const Dashboard = React.lazy(() => import('./pages/Dashboard'));
@@ -87,10 +89,10 @@ const AdministrativeDocuments = React.lazy(() => import('./pages/AdministrativeD
 import { SchoolProvider, useSchool } from './context/SchoolContext';
 import { UserRoleProvider, useUserRole } from './context/UserRoleContext';
 import { PrintSettingsProvider } from './context/PrintSettingsContext';
-import PrintPreviewModal from './components/PrintPreviewModal';
-import PrintSettingsModal from './components/PrintSettingsModal';
 import { PdfPreviewProvider } from './context/PdfPreviewContext';
-import PdfReviewModal from './components/PdfReviewModal';
+const PrintPreviewModal = React.lazy(() => import('./components/PrintPreviewModal'));
+const PrintSettingsModal = React.lazy(() => import('./components/PrintSettingsModal'));
+const PdfReviewModal = React.lazy(() => import('./components/PdfReviewModal'));
 const Diagnostic = React.lazy(() => import('./pages/Diagnostic'));
 const DesignSystem = React.lazy(() => import('./pages/DesignSystem'));
 const AdminDashboard = React.lazy(() => import('./pages/AdminDashboard'));
@@ -172,13 +174,15 @@ function AppRoutes({
       <PageAiProvider>
         <PageActionsProvider>
           <OfflineBanner />
-          <PrintPreviewModal />
-          <PrintSettingsModal />
-          <PdfReviewModal />
-        {user && <GlobalAiCopilotDrawer />}
-        {user && <CameraInspectionModal />}
-        {user && <StemTutorPanel />}
-        {user && <AiProposalPreviewModal />}
+          <Suspense fallback={null}>
+            <PrintPreviewModal />
+            <PrintSettingsModal />
+            <PdfReviewModal />
+            {user && <GlobalAiCopilotDrawer />}
+            {user && <CameraInspectionModal />}
+            {user && <StemTutorPanel />}
+            {user && <AiProposalPreviewModal />}
+          </Suspense>
       {user && connectionError && (
         <div className="fixed bottom-4 end-4 z-[100] bg-error text-on-error px-6 py-4 rounded-2xl shadow-2xl flex flex-col gap-3 animate-in fade-in slide-in-from-bottom-4 duration-300 max-w-sm w-[calc(100vw-2rem)]">
           <div className="flex items-center justify-between">
@@ -193,18 +197,38 @@ function AppRoutes({
           </Link>
         </div>
       )}
-      {user && bootstrapReady && !setupReady && <FirebaseSetup onComplete={onSetupComplete} />}
+      {user && bootstrapReady && !setupReady && (
+        <Suspense fallback={null}>
+          <FirebaseSetup onComplete={onSetupComplete} />
+        </Suspense>
+      )}
 
       <ErrorBoundary>
         <Suspense fallback={<BootstrapLoadingScreen subtitle="جاري تحميل الواجهة..." />}>
           <Routes>
             <Route
               path={ROUTES.LOGIN}
-              element={isAuthenticatedReady ? <RoleBasedRedirect /> : <Login />}
+              element={
+                isAuthenticatedReady ? (
+                  <RoleBasedRedirect />
+                ) : user && !authTransactionActive ? (
+                  <BootstrapLoadingScreen subtitle="جاري استعادة الجلسة وتحديث البيانات..." />
+                ) : (
+                  <Login />
+                )
+              }
             />
             <Route
               path={ROUTES.SIGNUP}
-              element={isAuthenticatedReady ? <RoleBasedRedirect /> : <Signup />}
+              element={
+                isAuthenticatedReady ? (
+                  <RoleBasedRedirect />
+                ) : user && !authTransactionActive ? (
+                  <BootstrapLoadingScreen subtitle="جاري استعادة الجلسة وتحديث البيانات..." />
+                ) : (
+                  <Signup />
+                )
+              }
             />
             <Route path="/admin-setup" element={<Navigate to={ROUTES.ADMIN} replace />} />
             <Route path={ROUTES.PRIVACY_POLICY} element={<PrivacyPolicy />} />
@@ -313,8 +337,12 @@ export default function App() {
   const [connectionError, setConnectionError] = useState<string | null>(null);
 
   useEffect(() => {
+    let isActive = true;
+    let authSettled = false;
     let connTimer: ReturnType<typeof setTimeout> | null = null;
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+
+    const applyAuthState = (currentUser: User | null) => {
+      if (!isActive) return;
       syncActiveAuthStorageUid(currentUser?.uid || null);
       setUser(currentUser);
       setConnectionError(null);
@@ -328,12 +356,12 @@ export default function App() {
         resetCachedUserAiKeyStatus();
       } else {
         setSetupCompletedUid((prev) => (prev === currentUser.uid ? prev : null));
-        getUserAiKeyStatus().catch(() => null);
+        getUserAiKeyStatus().catch((): null => null);
         const uidSnapshot = currentUser.uid;
         connTimer = setTimeout(() => {
-          if (auth.currentUser?.uid === uidSnapshot) {
+          if (isActive && auth.currentUser?.uid === uidSnapshot) {
             testFirestoreConnection(2).then((ok) => {
-              if (!ok && auth.currentUser?.uid === uidSnapshot) {
+              if (isActive && !ok && auth.currentUser?.uid === uidSnapshot) {
                 setConnectionError('تنبيه: تعذر الاتصال بخادم Firestore. قد تكون البيانات غير محدثة أو النطاق (Domain) غير مضاف في الإعدادات.');
               }
             });
@@ -341,8 +369,27 @@ export default function App() {
         }, 500);
       }
       setLoading(false);
+    };
+
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      if (!authSettled) return;
+      applyAuthState(currentUser);
     });
+
+    waitForAuthStateReady(auth)
+      .then((settledUser) => {
+        if (!isActive) return;
+        authSettled = true;
+        applyAuthState(settledUser);
+      })
+      .catch(() => {
+        if (!isActive) return;
+        authSettled = true;
+        applyAuthState(auth.currentUser ?? null);
+      });
+
     return () => {
+      isActive = false;
       if (connTimer) clearTimeout(connTimer);
       unsubscribe();
     };

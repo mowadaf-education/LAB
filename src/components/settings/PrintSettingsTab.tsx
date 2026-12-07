@@ -228,7 +228,7 @@ export default function PrintSettingsTab({ profileRank }: PrintSettingsTabProps)
               type="text"
               value={inst.commune || ''}
               onChange={(e) => updateSettings({ institution: { ...inst, commune: e.target.value } })}
-              placeholder="مثال: عين كرشة"
+              placeholder="مثال: اسم البلدية"
               className="w-full px-4 py-3 rounded-xl bg-surface-container border border-outline-variant/30 focus:border-primary focus:ring-1 focus:ring-primary text-sm font-semibold"
             />
           </div>

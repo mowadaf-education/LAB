@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { useSqlCollection } from '../hooks/useSqlCollection';
+import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import { 
   StudentClass, 
   LabSession, 
@@ -20,11 +20,11 @@ export default function StudentGroups() {
   const [activeTab, setActiveTab] = useState<'classes' | 'sessions'>('sessions');
 
   const { data: classesData, loading: classesLoading, invalidate: invalidateClasses } = 
-    useSqlCollection<StudentClass>('student_classes', '/api/db/student-classes');
+    useFirestoreCollection<StudentClass>('student_classes');
   const { data: sessionsData, loading: sessionsLoading, invalidate: invalidateSessions } = 
-    useSqlCollection<LabSession>('lab_sessions', '/api/db/lab-sessions');
+    useFirestoreCollection<LabSession>('lab_sessions');
   const { data: teachersData } = 
-    useSqlCollection<any>('teachers', '/api/db/teachers');
+    useFirestoreCollection<any>('teachers');
 
   const classes = [...classesData].sort((a, b) => (a.level || '').localeCompare(b.level || ''));
   const sessions = sessionsData;

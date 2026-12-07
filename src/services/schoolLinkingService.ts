@@ -1,15 +1,12 @@
-import { db } from '../firebase';
-import { 
-  collection, 
-  doc, 
-  getDoc, 
-  getDocs, 
-  setDoc, 
-  query, 
-  where, 
-  serverTimestamp 
+import { auth, db } from '../firebase';
+import {
+  doc,
+  getDoc,
+  setDoc,
+  serverTimestamp,
 } from 'firebase/firestore';
-import { RegisteredSchool } from '../types/school';
+import { RegisteredSchool, RegisteredSchoolSummary } from '../types/school';
+import { shouldAttemptExpressEndpoint } from '../utils/aiEndpointUtils';
 
 /**
  * Normalizes Arabic text for flexible matching across variations in spelling,
@@ -35,7 +32,7 @@ export function normalizeArabicText(text: string): string {
 }
 
 /**
- * Extracts a 2-digit wilaya code from strings like "07 - بسكرة" or "16 - الجزائر"
+ * Extracts a 2-digit wilaya code from strings like "16 - الجزائر" or "31 - وهران"
  */
 export function extractWilayaCode(wilaya: string): string {
   if (!wilaya) return '00';
@@ -53,12 +50,11 @@ function simpleArabicSlug(name: string): string {
   const norm = normalizeArabicText(name);
   
   // Transliterate common words for cleaner readable IDs
-  let slug = norm
+  const slug = norm
     .replace(/\bمتوسطه\b/g, 'cem')
     .replace(/\bثانويه\b/g, 'lyc')
     .replace(/\bمتقن\b/g, 'tech')
     .replace(/\bمدرسه\b/g, 'ecole')
-    .replace(/\bقطاف\b/g, 'guettaf')
     .replace(/\bالطاهر\b/g, 'taher')
     .replace(/\bالشهيد\b/g, 'chahid')
     .replace(/\bالاخوه\b/g, 'freres')
@@ -66,7 +62,7 @@ function simpleArabicSlug(name: string): string {
     .replace(/\bبن\b/g, 'ben');
 
   // Convert non-ascii to hex-safe slug or hash
-  let asciiSlug = slug.replace(/[^a-zA-Z0-9\s]/g, '').trim().replace(/\s+/g, '_');
+  const asciiSlug = slug.replace(/[^a-zA-Z0-9\s]/g, '').trim().replace(/\s+/g, '_');
   
   // Calculate deterministic numeric hash of the normalized Arabic string
   let hash = 0;
@@ -84,7 +80,7 @@ function simpleArabicSlug(name: string): string {
 
 /**
  * Generates a deterministic canonical school ID.
- * Example: "متوسطة قطاف الطاهر" + "07 - بسكرة" -> "sch_07_cem_guettaf_taher_..."
+ * Example: "ثانوية الأمير عبد القادر" + "16 - الجزائر" -> "sch_16_lyc_..."
  */
 export function generateCanonicalSchoolId(schoolName: string, wilaya: string): string {
   const wilayaCode = extractWilayaCode(wilaya);
@@ -92,13 +88,52 @@ export function generateCanonicalSchoolId(schoolName: string, wilaya: string): s
   return `sch_${wilayaCode}_${slug}`;
 }
 
+async function fetchRegisteredSchoolsPage(params: {
+  wilaya?: string;
+  q?: string;
+  page?: number;
+  limit?: number;
+}): Promise<{ schools: RegisteredSchoolSummary[]; hasMore: boolean }> {
+  if (!shouldAttemptExpressEndpoint()) {
+    return { schools: [], hasMore: false };
+  }
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    return { schools: [], hasMore: false };
+  }
+  const token = await currentUser.getIdToken();
+  const qs = new URLSearchParams();
+  if (params.wilaya) qs.set('wilaya', params.wilaya);
+  if (params.q) qs.set('q', params.q);
+  if (params.page) qs.set('page', String(params.page));
+  if (params.limit) qs.set('limit', String(params.limit));
+
+  const resp = await fetch(`/api/schools/registered?${qs.toString()}`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!resp.ok) {
+    return { schools: [], hasMore: false };
+  }
+  const data = (await resp.json()) as {
+    schools?: RegisteredSchoolSummary[];
+    hasMore?: boolean;
+  };
+  return {
+    schools: Array.isArray(data.schools) ? data.schools : [],
+    hasMore: Boolean(data.hasMore),
+  };
+}
+
 /**
- * Searches Firestore for an existing registered school by name and wilaya
+ * Searches Firestore for an existing registered school by canonical ID (get),
+ * falling back to the authenticated /api/schools/registered server search.
  */
 export async function findRegisteredSchool(
-  schoolName: string, 
+  schoolName: string,
   wilaya: string
-): Promise<RegisteredSchool | null> {
+): Promise<RegisteredSchoolSummary | null> {
   if (!schoolName || !wilaya) return null;
 
   try {
@@ -107,23 +142,29 @@ export async function findRegisteredSchool(
     const snap = await getDoc(docRef);
 
     if (snap.exists()) {
-      return { id: snap.id, ...snap.data() } as RegisteredSchool;
+      const data = snap.data() as Partial<RegisteredSchool>;
+      return {
+        id: snap.id,
+        name: data.name || schoolName.trim(),
+        wilaya: data.wilaya || wilaya.trim(),
+      };
     }
 
-    // Secondary lookup by normalized name and wilaya
+    // Secondary lookup via authenticated server endpoint (minimal non-PII fields)
     const normalized = normalizeArabicText(schoolName);
-    const schoolsCol = collection(db, 'registered_schools');
-    const q = query(schoolsCol, where('wilaya', '==', wilaya));
-    const querySnap = await getDocs(q);
+    const { schools } = await fetchRegisteredSchoolsPage({
+      wilaya: wilaya.trim(),
+      q: schoolName.trim(),
+      page: 1,
+      limit: 25,
+    });
 
-    for (const d of querySnap.docs) {
-      const data = d.data();
+    for (const candidate of schools) {
       if (
-        data.normalizedName === normalized || 
-        normalizeArabicText(data.name || '') === normalized ||
-        (data.name && data.name.trim() === schoolName.trim())
+        normalizeArabicText(candidate.name || '') === normalized ||
+        candidate.name.trim() === schoolName.trim()
       ) {
-        return { id: d.id, ...data } as RegisteredSchool;
+        return candidate;
       }
     }
   } catch (err) {
@@ -134,18 +175,24 @@ export async function findRegisteredSchool(
 }
 
 /**
- * Retrieves all registered schools for search/autocomplete
+ * Retrieves paginated registered school summaries (id, name, wilaya) via the authenticated API.
  */
-export async function getAllRegisteredSchools(): Promise<RegisteredSchool[]> {
+export async function getAllRegisteredSchools(options?: {
+  page?: number;
+  limit?: number;
+  wilaya?: string;
+  q?: string;
+}): Promise<RegisteredSchoolSummary[]> {
   try {
-    const querySnap = await getDocs(collection(db, 'registered_schools'));
-    const list: RegisteredSchool[] = [];
-    querySnap.forEach(d => {
-      list.push({ id: d.id, ...d.data() } as RegisteredSchool);
+    const { schools } = await fetchRegisteredSchoolsPage({
+      page: options?.page ?? 1,
+      limit: options?.limit ?? 25,
+      wilaya: options?.wilaya,
+      q: options?.q,
     });
-    return list;
+    return schools;
   } catch (err) {
-    console.warn('Could not fetch all registered schools:', err);
+    console.warn('Could not fetch registered schools:', err);
     return [];
   }
 }
@@ -271,9 +318,9 @@ export async function linkStaffMemberToSchool(
   uid: string,
   schoolName: string,
   wilaya: string,
-  role: string
+  _role: string
 ): Promise<string> {
-  let matched = await findRegisteredSchool(schoolName, wilaya);
+  const matched = await findRegisteredSchool(schoolName, wilaya);
   const targetSchoolId = matched ? matched.id : generateCanonicalSchoolId(schoolName, wilaya);
 
   try {

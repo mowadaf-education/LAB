@@ -52,7 +52,7 @@ export function getEquipmentCategory(item: EquipmentStickerItem): string {
   const resolved = resolveEffectiveEquipmentType({
     name: item.name,
     smartNameAr: item.smartNameAr,
-    type: item.type as any,
+    type: item.type as Parameters<typeof resolveEffectiveEquipmentType>[0]['type'],
   });
   return getEquipmentTypeLabel(resolved);
 }

@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import {
   Trash2,
   Plus,
@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   Clock,
   Boxes,
-  FileDown,
   ChevronUp,
   ChevronDown,
   Users,
@@ -21,7 +20,6 @@ import {
   Copy,
   Eye,
   RotateCcw,
-  FileSpreadsheet,
   Calendar,
   Check,
   Search,
@@ -1028,7 +1026,7 @@ export default function DailyReport() {
                     value={docLocation}
                     onChange={(e) => setDocLocation(e.target.value)}
                     className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-3 py-2 font-bold text-primary outline-none focus:border-primary"
-                    placeholder="عين كرشة"
+                    placeholder="مكان التحرير (البلدية)"
                   />
                 </div>
 
@@ -1049,7 +1047,7 @@ export default function DailyReport() {
 
               <div className="px-3 py-2 bg-surface-container-low/70 rounded-xl border border-outline/10 text-[11px] font-bold text-on-surface/70 flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  صيغة التحرير المعتمدة: حرر بـ {docLocation || 'عين كرشة'} في{' '}
+                  صيغة التحرير المعتمدة: {docLocation.trim() ? `حرر بـ ${docLocation.trim()} في` : 'حرر في'}{' '}
                   <span dir="ltr" className="font-mono tabular-nums text-primary">
                     {nextWorkingReleaseDate}
                   </span>
@@ -1136,10 +1134,10 @@ export default function DailyReport() {
           <div className="flex flex-col md:flex-row justify-between items-center md:items-start gap-4 border-b-2 border-primary pb-6 mb-6 text-center md:text-start">
             <div className="text-xs font-bold space-y-1 text-primary md:w-1/3">
               <p className="font-black text-sm">
-                {institution?.directorate || 'مديرية التربية لولاية أم البواقي'}
+                {institution?.directorate || ''}
               </p>
               <p className="font-bold text-on-surface/80">
-                {institution?.school || 'متوسطة قطاف الطاهر - عين كرشة'}
+                {institution?.school || ''}
               </p>
             </div>
 
@@ -1803,7 +1801,13 @@ export default function DailyReport() {
             <div className="flex items-center gap-2">
               <MapPin size={16} className="text-primary/65 shrink-0" />
               <span>
-                حرر بـ : <strong>{docLocation || 'عين كرشة'}</strong> في :{' '}
+                {docLocation.trim() ? (
+                  <>
+                    حرر بـ : <strong>{docLocation.trim()}</strong> في :{' '}
+                  </>
+                ) : (
+                  'حرر في : '
+                )}
                 <strong dir="ltr" className="inline-block font-mono tabular-nums">
                   {nextWorkingReleaseDate}
                 </strong>

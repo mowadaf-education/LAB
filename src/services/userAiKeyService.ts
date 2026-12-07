@@ -142,7 +142,7 @@ function formatFirestoreDate(value: unknown): string | null {
 }
 
 function extractClientEnvelopeFromData(
-  data: Record<string, any> | undefined,
+  data: Record<string, unknown> | undefined,
   uid: string
 ): ClientEncryptedAiEnvelope | null {
   if (!data || typeof data.encryptedKey !== 'string' || !data.iv || !data.authTag) {
@@ -187,7 +187,7 @@ async function readClientAiSecretDoc(uid: string): Promise<{
       cachedEnvelope = null;
       return { envelope: null, verifiedAt: null, updatedAt: null };
     }
-    const data = snap.data() as Record<string, any>;
+    const data = snap.data() as Record<string, unknown>;
     const envelope = extractClientEnvelopeFromData(data, uid);
     cachedEnvelope = envelope;
     return {
@@ -230,7 +230,6 @@ async function writeClientAiSecretDoc(envelope: ClientEncryptedAiEnvelope): Prom
 }
 
 async function markClientAiSecretVerified(uid: string): Promise<void> {
-  const path = `${USER_AI_SECRETS_COLLECTION}/${uid}`;
   try {
     await updateDoc(doc(db, USER_AI_SECRETS_COLLECTION, uid), {
       verifiedAt: serverTimestamp(),
@@ -562,7 +561,7 @@ export async function testUserAiKey(candidateApiKey?: string): Promise<UserAiKey
         if (expressRes.data.storageMode === 'client_firestore' && auth.currentUser?.uid) {
           await markClientAiSecretVerified(auth.currentUser.uid);
         }
-        await getUserAiKeyStatus().catch(() => null);
+        await getUserAiKeyStatus().catch((): null => null);
       }
       return expressRes.data;
     }
@@ -573,7 +572,7 @@ export async function testUserAiKey(candidateApiKey?: string): Promise<UserAiKey
     ...(trimmed ? { apiKey: trimmed } : {}),
   });
   if (!trimmed) {
-    await getUserAiKeyStatus().catch(() => null);
+    await getUserAiKeyStatus().catch((): null => null);
   }
   return fbTest;
 }
@@ -600,8 +599,9 @@ export async function deleteUserAiKey(): Promise<UserAiKeyStatus> {
   return fbStatus;
 }
 
-function mapGoogleAuthError(err: any): string {
-  const code = String(err?.code || '').toLowerCase();
+function mapGoogleAuthError(err: unknown): string {
+  const errObj = err as { code?: unknown; message?: unknown } | null;
+  const code = String(errObj?.code || '').toLowerCase();
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return 'تم إغلاق نافذة تسجيل الدخول عبر Google قبل إتمام العملية.';
   }
@@ -613,7 +613,8 @@ function mapGoogleAuthError(err: any): string {
     return `النطاق (${host}) غير مضاف بعد إلى Authorized Domains في Firebase Authentication.`;
   }
   const fraudMsg = getFraudDefenseAuthErrorMessage(err, getRuntimeHostname());
-  return fraudMsg || err?.message || 'تعذر إتمام المصادقة عبر Google حالياً.';
+  const errMsg = typeof errObj?.message === 'string' ? errObj.message : '';
+  return fraudMsg || errMsg || 'تعذر إتمام المصادقة عبر Google حالياً.';
 }
 
 export async function signInWithGoogleForAI(forceRedirect = false): Promise<User | null> {
@@ -628,20 +629,21 @@ export async function signInWithGoogleForAI(forceRedirect = false): Promise<User
     }
     try {
       const cred = await signInWithPopup(auth, provider);
-      await getUserAiKeyStatus().catch(() => null);
+      await getUserAiKeyStatus().catch((): null => null);
       return cred.user;
-    } catch (popupErr: any) {
-      if (popupErr?.code === 'auth/popup-blocked') {
+    } catch (popupErr: unknown) {
+      const popupCode = (popupErr as { code?: unknown } | null)?.code;
+      if (popupCode === 'auth/popup-blocked') {
         if (isInIframeSession()) {
-          throw new Error('قام المتصفح بحظر النافذة المنبثقة. يرجى السماح بالنوافذ المنبثقة ثم إعادة المحاولة.');
+          throw new Error('قام المتصفح بحظر النافذة المنبثقة. يرجى السماح بالنوافذ المنبثقة ثم إعادة المحاولة.', { cause: popupErr });
         }
         await signInWithRedirect(auth, provider);
         return null;
       }
       throw popupErr;
     }
-  } catch (err: any) {
-    throw new Error(mapGoogleAuthError(err));
+  } catch (err: unknown) {
+    throw new Error(mapGoogleAuthError(err), { cause: err });
   }
 }
 
@@ -654,9 +656,9 @@ export async function linkGoogleAccountForAI(): Promise<User> {
   provider.setCustomParameters({ prompt: 'select_account' });
   try {
     const cred = await linkWithPopup(auth.currentUser, provider);
-    await getUserAiKeyStatus().catch(() => null);
+    await getUserAiKeyStatus().catch((): null => null);
     return cred.user;
-  } catch (err: any) {
-    throw new Error(mapGoogleAuthError(err));
+  } catch (err: unknown) {
+    throw new Error(mapGoogleAuthError(err), { cause: err });
   }
 }

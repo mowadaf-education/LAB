@@ -33,7 +33,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
 import { cn } from '../lib/utils';
 import { analyzeLabImage } from '../services/geminiService';
-import { useSqlCollection } from '../hooks/useSqlCollection';
+import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import { Equipment } from '../types/equipment';
 import { Chemical } from '../types/chemicals';
 import { GlasswareItem } from '../lib/api/glassware';
@@ -200,10 +200,10 @@ export default function InventoryDashboard() {
   const [activeSection, setActiveSection] = useState<string>('all');
   const [showAlerts, setShowAlerts] = useState(true);
 
-  const { data: equipmentData } = useSqlCollection<Equipment>('equipment', '/api/db/equipment');
-  const { data: chemicalsData } = useSqlCollection<Chemical>('chemicals', '/api/db/chemicals');
-  const { data: glasswareData } = useSqlCollection<GlasswareItem>('glassware_inventory', '/api/db/glassware');
-  const { data: maintenanceData } = useSqlCollection<MaintenanceLog>('maintenance', '/api/db/maintenance');
+  const { data: equipmentData } = useFirestoreCollection<Equipment>('equipment');
+  const { data: chemicalsData } = useFirestoreCollection<Chemical>('chemicals');
+  const { data: glasswareData } = useFirestoreCollection<GlasswareItem>('glassware_inventory');
+  const { data: maintenanceData } = useFirestoreCollection<MaintenanceLog>('maintenance');
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

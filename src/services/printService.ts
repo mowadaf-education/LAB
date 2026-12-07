@@ -155,7 +155,7 @@ export class PrintService {
       targetWin.document.close();
       try {
         targetWin.document.title = title;
-      } catch (e) {
+      } catch {
         // ignore
       }
 
@@ -175,7 +175,7 @@ export class PrintService {
         const fontsReady = (targetWin.document as Document & { fonts?: FontFaceSet }).fonts?.ready;
         if (fontsReady) {
           await Promise.race([
-            fontsReady.catch(() => undefined),
+            fontsReady.catch((): void => undefined),
             new Promise((resolve) => setTimeout(resolve, 650)),
           ]);
           setTimeout(triggerTabPrint, 120);

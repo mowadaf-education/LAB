@@ -234,7 +234,7 @@ export async function getFileChunksFromFirestore(fileId: string): Promise<{ blob
         type: mime,
         size: blob.size
       });
-    } catch {}
+    } catch { /* ignore IndexedDB cache write errors */ }
 
     return {
       blob,
@@ -269,7 +269,7 @@ export async function saveFileWithResilientFallback(
   storagePath: string,
   timeoutMs = 12000
 ): Promise<StoredFileResult> {
-  const cleanName = file.name.replace(/[^a-zA-Z0-9._\-]/g, '_');
+  const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
   const uniqueId = `file_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
   // 1. Try Firebase Storage with 12s timeout

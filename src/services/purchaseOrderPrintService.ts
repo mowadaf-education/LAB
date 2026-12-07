@@ -853,7 +853,7 @@ export class PurchaseOrderPrintService {
 
     const hasFont = await PDFService.init(doc);
     const fontName = hasFont ? 'ManaraDocs' : 'helvetica';
-    const processArabic = (text: any) => PDFService.processArabic(text);
+    const processArabic = (text: string) => PDFService.processArabic(text);
 
     const pageWidth = doc.internal.pageSize.getWidth();
     const pageHeight = doc.internal.pageSize.getHeight();
@@ -1011,7 +1011,8 @@ export class PurchaseOrderPrintService {
       }
     });
 
-    currentY = (doc as any).lastAutoTable?.finalY + 4 || currentY + 30;
+    const docWithAutoTable = doc as jsPDF & { lastAutoTable?: { finalY?: number } };
+    currentY = (docWithAutoTable.lastAutoTable?.finalY ?? currentY + 26) + 4;
 
     // 5. Total Box
     if (currentY + 28 > pageHeight - 35) {
@@ -1089,7 +1090,7 @@ export class PurchaseOrderPrintService {
     });
 
     // 8. Footer
-    const totalPages = (doc as any).internal.getNumberOfPages();
+    const totalPages = (doc as jsPDF & { internal: { getNumberOfPages(): number } }).internal.getNumberOfPages();
     for (let i = 1; i <= totalPages; i++) {
       doc.setPage(i);
       doc.setFont(fontName, 'normal');

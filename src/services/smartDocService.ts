@@ -131,10 +131,20 @@ export async function generateSmartAdminDocument(
       }
     });
 
-    const text = (response?.data as any)?.text;
+    const text = (response?.data as { text?: string } | undefined)?.text;
     if (text) {
-      const parsed = JSON.parse(text.trim());
-      const items: SmartDocItem[] = (parsed.items || []).map((it: any, idx: number) => ({
+      const parsed = JSON.parse(text.trim()) as {
+        items?: Array<Partial<SmartDocItem>>;
+        title?: string;
+        department?: string;
+        recipient?: string;
+        referenceCode?: string;
+        subject?: string;
+        contextAndPurpose?: string;
+        notes?: string;
+        signers?: string[];
+      };
+      const items: SmartDocItem[] = (parsed.items || []).map((it, idx: number) => ({
         id: `item_${Date.now()}_${idx}`,
         itemNumber: it.itemNumber || (idx + 1).toString().padStart(2, '0'),
         designation: it.designation || '',
@@ -279,7 +289,7 @@ export function generateFallbackSmartDocument(
         id: 'item_1',
         itemNumber: '01',
         designation: 'ختم الإمضاء الشخصي (Griffe de signature)',
-        referenceOrSpecs: `38 × 14 مم — الرتبة والاسم فقط (${activeRank} / عسول فيصل) — طابع أوتوماتيكي محبر ذاتياً`,
+        referenceOrSpecs: `38 × 14 مم — الرتبة والاسم فقط (${activeRank} / الاسم واللقب) — طابع أوتوماتيكي محبر ذاتياً`,
         unit: 'جهاز',
         quantity: '01',
         purposeOrNotes: 'التأشير الفردي على سجلات الجرد والاستعمال وبطاقات المتابعة'

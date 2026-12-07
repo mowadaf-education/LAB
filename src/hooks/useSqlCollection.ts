@@ -43,7 +43,7 @@ function getCacheKey(key: string, uid?: string | null): string | null {
   return `offline_cache_${activeUid}_${key}`;
 }
 
-const EMPTY_ARRAY: any[] = [];
+const EMPTY_ARRAY: unknown[] = [];
 
 /**
  * Firestore-only collection hook (retaining signature compatibility while removing legacy SQL/REST calls).

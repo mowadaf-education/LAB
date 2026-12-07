@@ -69,7 +69,7 @@ export default function EquipmentStickerModal({
   // Filter items based on chosen scope
   const targetItems: EquipmentStickerItem[] = useMemo(() => {
     if (!isOpen) return [];
-    let rawList: Equipment[] = [];
+    let rawList: Equipment[];
     if (scope === 'single') {
       const found = equipment.find(e => e.id === activeSingleId) || selectedItem || equipment[0];
       rawList = found ? [found] : [];

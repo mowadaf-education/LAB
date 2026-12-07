@@ -98,7 +98,7 @@ function processCssChunk(css: string, options: SanitizeCustomCssOptions): string
     if (i >= len) break;
 
     // Read prelude up to '{' or ';' (respecting quotes/parens)
-    let preludeStart = i;
+    const preludeStart = i;
     let quote: string | null = null;
     let parenDepth = 0;
     let delimiter: '{' | ';' | null = null;

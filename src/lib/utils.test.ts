@@ -93,10 +93,10 @@ test('replaceDefaultAndLegacyLabRanks and normalizeLabSignersList rewrite defaul
     'مدير المؤسسة',
   ]);
 
-  const docText = 'صاحب الختم / الملحق الرئيس بالمخابر (عسول فيصل) — مسير المخبر';
+  const docText = 'صاحب الختم / الملحق الرئيس بالمخابر (أحمد بن علي) — مسير المخبر';
   assert.equal(
     replaceDefaultAndLegacyLabRanks(docText, 'ملحق بالمخابر'),
-    'صاحب الختم / الملحق بالمخابر (عسول فيصل) — الملحق بالمخابر'
+    'صاحب الختم / الملحق بالمخابر (أحمد بن علي) — الملحق بالمخابر'
   );
 });
 

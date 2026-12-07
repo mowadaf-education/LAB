@@ -174,7 +174,7 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
           if (typeof window !== 'undefined') {
             try {
               localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-            } catch (e) {}
+            } catch { /* ignore storage quota errors */ }
           }
           return updated;
         }

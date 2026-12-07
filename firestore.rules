@@ -75,6 +75,13 @@ service cloud.firestore {
         code.matches('^[A-Z0-9._\\-]+$');
     }
 
+    function isValidSchoolId(schoolId) {
+      return schoolId is string &&
+        schoolId.size() >= 2 &&
+        schoolId.size() <= 128 &&
+        schoolId.matches('^[a-zA-Z0-9._\\-@]+$');
+    }
+
     function isValidRegisteredSchool(data) {
       return data.keys().hasAll(['name', 'wilaya', 'directorate', 'status']) &&
         data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
@@ -153,17 +160,20 @@ service cloud.firestore {
       allow delete: if isProjectOwner() || (isSignedIn() && isSchoolMember(resource.data.schoolId));
     }
 
-    // --- Registered Schools Directory ---
+    // --- Registered Schools Directory (single-doc get for signed-in staff linking; list restricted to Project Owner) ---
     match /registered_schools/{schoolId} {
-      allow get: if isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isSignedIn() && isValidSchoolId(schoolId);
+      allow list: if isProjectOwner();
       allow create: if isProjectOwner() || (
         isSignedIn() &&
+        isValidSchoolId(schoolId) &&
         isValidRegisteredSchool(request.resource.data) &&
         (!('directorUid' in request.resource.data) || request.resource.data.directorUid == request.auth.uid)
       );
       allow update: if isProjectOwner() || (
-        isSchoolMember(schoolId) && isValidRegisteredSchool(request.resource.data)
+        isValidSchoolId(schoolId) &&
+        isSchoolMember(schoolId) &&
+        isValidRegisteredSchool(request.resource.data)
       );
       allow delete: if isProjectOwner();
     }
@@ -267,8 +277,7 @@ service cloud.firestore {
     }
 
     match /school_metadata/{schoolId} {
-      allow read: if isSignedIn();
-      allow write: if isSchoolMember(schoolId) || isProjectOwner();
+      allow read, write: if isSchoolMember(schoolId) || isProjectOwner();
     }
 
     // --- Settings Profiles (School Settings & User Calibration) ---
@@ -402,9 +411,10 @@ service cloud.firestore {
       allow get, list, update, delete: if isProjectOwner() || (isSignedIn() && resource.data.userId == request.auth.uid);
     }
 
-    // --- Connection Test & Diagnostics ---
+    // --- Connection Test & Diagnostics (Read-Only Probe Docs) ---
     match /_connection_test_/{id} {
-      allow read, write: if isSignedIn();
+      allow get: if isSignedIn() && id in ['connectivity_check', 'ping'];
+      allow list, create, update, delete: if false;
     }
 
     match /diagnostics_log/{id} {

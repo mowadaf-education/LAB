@@ -41,7 +41,16 @@ export async function logActivity(
   if (!auth.currentUser) return;
 
   try {
-    const logData: Record<string, any> = {
+    const logData: {
+      userId: string;
+      userName: string;
+      userEmail: string;
+      action: LogAction;
+      module: LogModule;
+      details: string;
+      timestamp: ReturnType<typeof serverTimestamp>;
+      targetId?: string;
+    } = {
       userId: auth.currentUser.uid,
       userName: auth.currentUser.displayName || 'مستخدم',
       userEmail: auth.currentUser.email || '',

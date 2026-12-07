@@ -1,0 +1,11 @@
+node_modules
+dist
+functions/node_modules
+functions/lib
+.git
+.github
+.playwright-cli
+*.log
+.env*
+serviceAccountKey.json
+*-service-account*.json

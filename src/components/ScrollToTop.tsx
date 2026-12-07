@@ -9,7 +9,7 @@ import {
  * Ensures every navigation to a new route starts cleanly from the top of the page.
  * Handles both synchronous layout frames and post-Suspense lazy chunk mounts.
  */
-export default function ScrollToTop() {
+export default function ScrollToTop(): null {
   const { pathname } = useLocation();
   const prevPathnameRef = useRef<string | null>(null);
 

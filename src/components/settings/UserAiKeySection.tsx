@@ -62,7 +62,7 @@ export default function UserAiKeySection({ onToast }: UserAiKeySectionProps) {
         setIsLoadingStatus(true);
         getUserAiKeyStatus()
           .then((res) => setStatus(res))
-          .catch(() => null)
+          .catch((): null => null)
           .finally(() => setIsLoadingStatus(false));
       } else {
         setStatus(null);

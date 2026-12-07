@@ -5,6 +5,7 @@ import { doc, getDoc, setDoc, query, where, getDocs, serverTimestamp, orderBy, o
 import { auth, db, handleFirestoreError, OperationType, getUserCollection } from '../firebase';
 import { useTimeSlots } from './useTimeSlots';
 import { PDFService } from '../services/pdfService';
+import { getWilayaDetail } from '../services/schoolDirectoryService';
 import { ReportRow, Teacher, InstitutionSettings, SavedReport, DaySummaryStats, RoutingType } from '../types/reports';
 import { cleanSchoolName, formatSchoolWithCommune, formatOfficialRankTitle, isDefaultFallbackLabRank, isGenericLabRolePlaceholder, normalizeLabSignersList, replaceDefaultAndLegacyLabRanks, resolveActiveLabRank } from '../lib/utils';
 import { usePdfPreview } from '../context/PdfPreviewContext';
@@ -102,7 +103,7 @@ export function useDailyReport() {
       void fetchReportForDate(dateParam, idParam).finally(() => setIsLoading(false));
     }
   }, [searchParams, location.state]);
-  const [docLocation, setDocLocation] = useState('عين كرشة');
+  const [docLocation, setDocLocation] = useState('');
   const [docSender, setDocSender] = useState(() => resolveActiveLabRank(jobTitle));
   const [docRecipient, setDocRecipient] = useState('السيد: مدير المؤسسة — تحت إشراف السيد: الناظر');
   const [docSigners, setDocSigners] = useState<string[]>(() => [
@@ -195,8 +196,8 @@ export function useDailyReport() {
   // Routing Ladder configuration
   const handleSetRouting = (type: RoutingType, customSender?: string) => {
     setDocRouting(type);
-    let recipientText = '';
-    let signersList: string[] = [];
+    let recipientText: string;
+    let signersList: string[];
 
     const activeRank = resolveActiveLabRank(jobTitle, customSender);
     const currentSender = customSender || docSender || activeRank;
@@ -246,9 +247,9 @@ export function useDailyReport() {
       const activeSettingsRank = resolveActiveLabRank(jobTitle);
       if (!auth.currentUser) {
         setInstitution((prev) => prev || {
-          directorate: 'مديرية التربية لولاية أم البواقي',
-          school: 'متوسطة قطاف الطاهر - عين كرشة',
-          commune: 'عين كرشة',
+          directorate: '',
+          school: '',
+          commune: '',
           address: '',
           jobTitle: activeSettingsRank
         });
@@ -265,20 +266,19 @@ export function useDailyReport() {
         if (settingsSnap.exists()) {
           const data = settingsSnap.data();
           
-          let directorateName = data.directorateName || data.directorate || 'مديرية التربية لولاية أم البواقي';
-          let schoolName = data.schoolName || data.school || 'متوسطة قطاف الطاهر - عين كرشة';
+          let directorateName = data.directorateName || data.directorate || '';
+          let schoolName = data.schoolName || data.school || '';
 
           if (!data.directorateName && data.directorate) {
             try {
-              const { SCHOOL_DB } = await import('../data/schools');
-              const dirData = (SCHOOL_DB as any)[data.directorate];
+              const dirData = await getWilayaDetail(data.directorate);
               if (dirData) {
                 directorateName = dirData.name;
                 
                 if (data.commune && data.cycle && data.school) {
                   const commune = dirData.communes[data.commune];
                   if (commune) {
-                    const school = commune.cycles[data.cycle]?.find((s: any) => s.code === data.school);
+                    const school = commune.cycles[data.cycle]?.find((s) => s.code === data.school);
                     if (school) {
                       schoolName = `${school.name} - ${commune.name}`;
                     }
@@ -290,7 +290,7 @@ export function useDailyReport() {
             }
           }
 
-          const communeName = data.communeName || data.commune || 'عين كرشة';
+          const communeName = data.communeName || data.commune || '';
           const defaultJob = resolveActiveLabRank(jobTitle, data.jobTitle);
 
           setInstitution({
@@ -306,13 +306,13 @@ export function useDailyReport() {
           setDocSigners([defaultJob, 'الناظر', 'مدير المؤسسة']);
         } else {
           setInstitution({
-            directorate: 'مديرية التربية لولاية أم البواقي',
-            school: 'متوسطة قطاف الطاهر - عين كرشة',
-            commune: 'عين كرشة',
+            directorate: '',
+            school: '',
+            commune: '',
             address: '',
             jobTitle: activeSettingsRank
           });
-          setDocLocation('عين كرشة');
+          setDocLocation('');
           setDocSender(activeSettingsRank);
           setDocSigners([activeSettingsRank, 'الناظر', 'مدير المؤسسة']);
         }
@@ -717,7 +717,8 @@ export function useDailyReport() {
 
       const prevData = otherDoc.data();
       if (prevData.rows && prevData.rows.length > 0) {
-        const copied = prevData.rows.map((r: any, i: number) => ({
+        const prevRows = prevData.rows as Array<Partial<ReportRow> & { activity?: string }>;
+        const copied = prevRows.map((r, i: number) => ({
           id: i + 1,
           teacher: r.teacher || '',
           teacherSubject: r.teacherSubject || '',
@@ -1279,7 +1280,7 @@ export function useDailyReport() {
         supervisorNotes: report.supervisorNotes,
         directorNotes: report.directorNotes
       },
-      rows: report.rows as any,
+      rows: report.rows,
       save: false
     });
     const blob = doc.output('blob');
@@ -1320,7 +1321,7 @@ export function useDailyReport() {
         supervisorNotes: report.supervisorNotes,
         directorNotes: report.directorNotes
       },
-      rows: report.rows as any
+      rows: report.rows
     });
   };
 
@@ -1333,7 +1334,7 @@ export function useDailyReport() {
       suggestedOrientation: 'portrait',
       customHtml: html,
       headers: ['#', 'الأستاذ(ة) والمادة', 'التوقيت', 'القسم', 'عنوان النشاط والنوع', 'الأدوات والمواد المستعملة', 'ملاحظات'],
-      rows: (report.rows || []).map((r: any, i: number) => [
+      rows: (report.rows || []).map((r, i: number) => [
         i + 1,
         `${r.teacher || '—'}${r.teacherSubject ? ' (' + r.teacherSubject + ')' : ''}`,
         r.time || '—',

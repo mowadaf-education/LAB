@@ -31,7 +31,7 @@ export default function SpeechPlaybackButton({
       try {
         audioRef.current.pause();
         audioRef.current.currentTime = 0;
-      } catch {}
+      } catch { /* ignore audio cleanup error */ }
       audioRef.current = null;
     }
     if (activeSpeechMessageId === messageId) {
@@ -44,7 +44,7 @@ export default function SpeechPlaybackButton({
       try {
         audioRef.current.pause();
         audioRef.current.currentTime = 0;
-      } catch {}
+      } catch { /* ignore audio cleanup error */ }
       audioRef.current = null;
     }
   }, [activeSpeechMessageId, messageId]);
@@ -54,7 +54,7 @@ export default function SpeechPlaybackButton({
       if (audioRef.current) {
         try {
           audioRef.current.pause();
-        } catch {}
+        } catch { /* ignore audio cleanup error */ }
         audioRef.current = null;
       }
     };

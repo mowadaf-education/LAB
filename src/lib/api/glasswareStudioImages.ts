@@ -57,7 +57,7 @@ function getPrimaryStorageKey(): string {
 export function sanitizeStudioImageId(raw?: string): string {
   const cleaned = (raw || '')
     .trim()
-    .replace(/[^a-zA-Z0-9_\-]+/g, '_')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 120);
   if (cleaned.length >= 2) return cleaned;

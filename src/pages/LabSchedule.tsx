@@ -17,7 +17,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import { cn } from '../lib/utils';
-import { useSqlCollection } from '../hooks/useSqlCollection';
+import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import { useFeedback } from '../context/FeedbackContext';
 import { detectScheduleConflict } from '../utils/labReadiness';
 import {
@@ -37,7 +37,7 @@ export default function LabSchedule() {
   const navigate = useNavigate();
 
   const { data: reservations, invalidate } = 
-    useSqlCollection<LabReservation>('lab_schedule', '/api/db/lab-schedule');
+    useFirestoreCollection<LabReservation>('lab_schedule');
 
   const [filterLab, setFilterLab] = useState('');
   const [searchTerm, setSearchTerm] = useState('');

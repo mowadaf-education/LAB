@@ -1,4 +1,5 @@
 // Client-side lightweight school directory service with Wilaya caching
+import { auth } from '../firebase';
 
 export interface WilayaSummary {
   id: string;
@@ -6,9 +7,14 @@ export interface WilayaSummary {
   wilayaNum: number;
 }
 
+export interface SchoolDirectoryEntry {
+  code: string;
+  name: string;
+}
+
 export interface CommuneData {
   name: string;
-  cycles: Record<string, Array<{ code: string; name: string }>>;
+  cycles: Record<string, SchoolDirectoryEntry[]>;
 }
 
 export interface WilayaDetail {
@@ -17,69 +23,68 @@ export interface WilayaDetail {
   communes: Record<string, CommuneData>;
 }
 
+export interface SchoolSearchSuggestion {
+  name: string;
+  directorate?: string;
+  commune?: string;
+  cycle?: string;
+}
+
+export interface SchoolSearchMatch {
+  dirId: string;
+  comId: string;
+  cycle: string;
+  schoolCode: string;
+}
+
 // Memory caches
 let cachedWilayasList: WilayaSummary[] | null = null;
 const cachedWilayasDetail = new Map<string, WilayaDetail>();
 
 /**
- * Fetches the lightweight directorates (Wilayas) list (only ~58 items, ~5KB).
+ * Fetches the lightweight directorates (Wilayas) list (~58 items, ~5KB).
  */
 export async function getWilayasList(): Promise<WilayaSummary[]> {
   if (cachedWilayasList && cachedWilayasList.length > 0) {
     return cachedWilayasList;
   }
 
-  // 1. Check localStorage cache
   try {
     const local = localStorage.getItem('school_directory_wilayas');
     if (local) {
-      cachedWilayasList = JSON.parse(local);
-      return cachedWilayasList!;
+      const parsed = JSON.parse(local) as WilayaSummary[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        cachedWilayasList = parsed;
+        return parsed;
+      }
     }
-  } catch (e) {
+  } catch {
     // Ignore localStorage parse error
   }
 
-  // 2. Try server endpoint
   try {
     const res = await fetch('/api/schools/wilayas');
     if (res.ok) {
-      const data = await res.json();
+      const data = (await res.json()) as WilayaSummary[];
       if (Array.isArray(data) && data.length > 0) {
         cachedWilayasList = data;
         try {
           localStorage.setItem('school_directory_wilayas', JSON.stringify(data));
-        } catch (e) {
+        } catch {
           // Ignore quota error
         }
         return data;
       }
     }
-  } catch (err) {
-    // Network or server error, fallback below
+  } catch {
+    // Network or server error
   }
 
-  // 3. Fallback: dynamic import of schools.ts only if endpoint fails
-  try {
-    const { SCHOOL_DB } = await import('../data/schools');
-    const list = Object.entries(SCHOOL_DB).map(([id, data]) => {
-      const wilayaNum = parseInt(id.slice(0, 2), 10) || 99;
-      return {
-        id,
-        name: data.name,
-        wilayaNum
-      };
-    }).sort((a, b) => a.wilayaNum - b.wilayaNum || a.name.localeCompare(b.name, 'ar'));
-    cachedWilayasList = list;
-    return list;
-  } catch (err) {
-    console.error('Failed to load fallback wilayas:', err);
-    return [];
-  }
+  return [];
 }
 
 /**
- * Fetches data for a single Wilaya on demand and caches it.
+ * Fetches data for a single Wilaya on demand from the server API and caches it locally.
  */
 export async function getWilayaDetail(wilayaId: string): Promise<WilayaDetail | null> {
   if (!wilayaId) return null;
@@ -88,52 +93,117 @@ export async function getWilayaDetail(wilayaId: string): Promise<WilayaDetail | 
     return cachedWilayasDetail.get(wilayaId)!;
   }
 
-  // 1. Check localStorage cache
   const cacheKey = `school_wilaya_${wilayaId}`;
   try {
     const local = localStorage.getItem(cacheKey);
     if (local) {
-      const parsed = JSON.parse(local);
+      const parsed = JSON.parse(local) as WilayaDetail;
       cachedWilayasDetail.set(wilayaId, parsed);
       return parsed;
     }
-  } catch (e) {
+  } catch {
     // Ignore localStorage parse error
   }
 
-  // 2. Try server endpoint
   try {
     const res = await fetch(`/api/schools/wilaya/${encodeURIComponent(wilayaId)}`);
     if (res.ok) {
-      const detail: WilayaDetail = await res.json();
+      const detail = (await res.json()) as WilayaDetail;
       cachedWilayasDetail.set(wilayaId, detail);
       try {
         localStorage.setItem(cacheKey, JSON.stringify(detail));
-      } catch (e) {
+      } catch {
         // Ignore quota error
       }
       return detail;
     }
-  } catch (err) {
-    // Endpoint failed, fallback below
-  }
-
-  // 3. Fallback: dynamic import of schools.ts
-  try {
-    const { SCHOOL_DB } = await import('../data/schools');
-    const wilayaData = (SCHOOL_DB as any)[wilayaId];
-    if (wilayaData) {
-      const detail: WilayaDetail = {
-        id: wilayaId,
-        name: wilayaData.name,
-        communes: wilayaData.communes
-      };
-      cachedWilayasDetail.set(wilayaId, detail);
-      return detail;
-    }
-  } catch (err) {
-    console.error(`Failed to load fallback wilaya for ${wilayaId}:`, err);
+  } catch {
+    // Server unavailable
   }
 
   return null;
+}
+
+/**
+ * Searches the full school directory on the authenticated server endpoint.
+ */
+export async function findBestMatchingSchool(
+  suggestion: SchoolSearchSuggestion
+): Promise<SchoolSearchMatch | null> {
+  if (!suggestion?.name?.trim()) return null;
+
+  try {
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return null;
+
+    const response = await fetch('/api/schools/search', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ suggestion }),
+    });
+
+    if (!response.ok) return null;
+    const data = (await response.json()) as { bestMatch?: SchoolSearchMatch | null };
+    return data.bestMatch || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Searches already-cached Wilaya details in memory/localStorage without bundling the full directory.
+ */
+export function getCachedSchoolsByCommune(communeName?: string): Array<{
+  name: string;
+  directorate: string;
+  commune: string;
+  cycle: string;
+}> {
+  const results: Array<{ name: string; directorate: string; commune: string; cycle: string }> = [];
+  const detailsToScan = new Map<string, WilayaDetail>(cachedWilayasDetail);
+
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('school_wilaya_')) {
+        const wilayaId = key.replace('school_wilaya_', '');
+        if (!detailsToScan.has(wilayaId)) {
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            const parsed = JSON.parse(raw) as WilayaDetail;
+            if (parsed?.communes) {
+              detailsToScan.set(wilayaId, parsed);
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  for (const dir of detailsToScan.values()) {
+    for (const com of Object.values(dir.communes || {})) {
+      const matchesCommune =
+        !communeName || com.name.includes(communeName) || communeName.includes(com.name);
+      if (!matchesCommune) continue;
+
+      for (const [cycle, schools] of Object.entries(com.cycles || {})) {
+        for (const sch of schools) {
+          results.push({
+            name: sch.name,
+            directorate: dir.name,
+            commune: com.name,
+            cycle,
+          });
+          if (results.length >= 6) return results;
+        }
+      }
+    }
+  }
+
+  return results;
 }

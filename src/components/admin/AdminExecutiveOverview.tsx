@@ -66,7 +66,7 @@ const CHART_COLORS = ['#2b3d22', '#415437', '#5c6146', '#694819', '#8a6f42'];
 
 export default function AdminExecutiveOverview({
   users,
-  settingsMap,
+  settingsMap: _settingsMap,
   registeredSchools,
   tickets,
   activityLogs,

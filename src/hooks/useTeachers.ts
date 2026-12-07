@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
-import { useSqlCollection } from './useSqlCollection';
+import { useFirestoreCollection } from './useFirestoreCollection';
 import * as XLSX from 'xlsx';
 import { Teacher } from '../types/teachers';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -95,7 +95,7 @@ export function useTeachers() {
     return `${day}/${month}/${year}`;
   };
 
-  const { data: sqlTeachers, loading: sqlLoading } = useSqlCollection<Teacher>('teachers', '/api/db/teachers');
+  const { data: sqlTeachers, loading: sqlLoading } = useFirestoreCollection<Teacher>('teachers');
 
   useEffect(() => {
     if (sqlTeachers) {
@@ -270,7 +270,7 @@ export function useTeachers() {
       .toLowerCase();
   };
 
-  const formatTextCell = (val: any): string => {
+  const formatTextCell = (val: unknown): string => {
     if (val === undefined || val === null) return '';
     if (typeof val === 'number') return String(val).trim();
     if (val instanceof Date) {
@@ -282,7 +282,7 @@ export function useTeachers() {
     return String(val).trim();
   };
 
-  const formatDateCell = (val: any): string => {
+  const formatDateCell = (val: unknown): string => {
     if (val === undefined || val === null) return '';
     if (val instanceof Date) {
       if (isNaN(val.getTime())) return '';
@@ -551,14 +551,14 @@ export function useTeachers() {
       }
 
       // Pick best sheet (score sheets by teacher header matches, preferring staff/teacher sheets)
-      let selectedRawRows: any[][] = [];
+      let selectedRawRows: unknown[][] = [];
       let headerRowIndex = -1;
       let maxMatches = 0;
       let bestColMap: Record<number, TeacherFieldKey> = {};
 
       for (const sheetName of wb.SheetNames) {
         const ws = wb.Sheets[sheetName];
-        const rawRows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', blankrows: false }) as any[][];
+        const rawRows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', blankrows: false }) as unknown[][];
         if (!rawRows || rawRows.length === 0) continue;
 
         let sheetBestRow = -1;
@@ -639,7 +639,7 @@ export function useTeachers() {
         if (!hasContent) continue;
 
         // Extract strictly by mapped column index (prevents any column shifting or mixing)
-        const rowData: Partial<Record<TeacherFieldKey, any>> = {};
+        const rowData: Partial<Record<TeacherFieldKey, unknown>> = {};
         for (const [colIdxStr, field] of Object.entries(bestColMap)) {
           const colIdx = Number(colIdxStr);
           if (colIdx < rowCells.length) {
@@ -672,7 +672,7 @@ export function useTeachers() {
         const phone = formatTextCell(rowData.phone);
         const levelsRaw = formatTextCell(rowData.levels);
         const levels = levelsRaw
-          ? levelsRaw.split(/[;،,\/]/).map(s => s.trim()).filter(Boolean)
+          ? levelsRaw.split(/[;،,/]/).map(s => s.trim()).filter(Boolean)
           : [];
 
         // Skip repeated header row if encountered inside data rows
@@ -865,7 +865,7 @@ export function useTeachers() {
 
       const matchesColumnFilters = Object.entries(columnFilters).every(([key, value]) => {
         if (!value) return true;
-        const teacherValue = String((t as any)[key] || '').toLowerCase();
+        const teacherValue = String((t as unknown as Record<string, unknown>)[key] ?? '').toLowerCase();
         return teacherValue.includes(value.toLowerCase());
       });
 
@@ -985,7 +985,7 @@ export function useTeachers() {
     if (!wb.Workbook) wb.Workbook = {};
     wb.Workbook.Views = [{ RTL: true }];
     XLSX.utils.book_append_sheet(wb, ws, 'قائمة الأساتذة');
-    const safeYear = (academicYear || '2025-2026').replace(/[\/\\]/g, '-');
+    const safeYear = (academicYear || '2025-2026').replace(/[/\\]/g, '-');
     XLSX.writeFile(wb, `قائمة_الأساتذة_${safeYear}.xlsx`);
     showToast(`تم تصدير ${list.length} سجل إلى ملف Excel بنجاح`);
   }, [selectedIds, sortedTeachers, academicYear, showToast]);
@@ -1007,8 +1007,8 @@ export function useTeachers() {
       },
       {
         'الرمز الوظيفي': '2019087412',
-        'اللقب': 'عسول',
-        'الاسم': 'فيصل',
+        'اللقب': 'مختاري',
+        'الاسم': 'كريم',
         'تاريخ الازدياد': '1988-11-22',
         'الرتبة': 'ملحق رئيسي بالمخابر',
         'المادة': 'العلوم الفيزيائية والطبيعية',

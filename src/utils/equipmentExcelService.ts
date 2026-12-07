@@ -1105,8 +1105,8 @@ export function parseEquipmentExcelBuffer(buffer: ArrayBuffer): Partial<Equipmen
     const explicitBroken = parseOptionalCountCell(rowData.brokenQuantity);
 
     let totalQty = explicitTotal ?? 1;
-    let availableQty = 0;
-    let brokenQty = 0;
+    let availableQty: number;
+    let brokenQty: number;
 
     if (explicitAvail !== null || explicitBroken !== null) {
       if (explicitTotal === null) {

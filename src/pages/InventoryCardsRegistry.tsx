@@ -35,7 +35,7 @@ import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import logo from '/ministry-logo.png';
 import { useTranslation } from 'react-i18next';
-import { useSqlCollection } from '../hooks/useSqlCollection';
+import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import { createEquipment, updateEquipment } from '../lib/api/equipment';
 import { Equipment } from '../types/equipment';
 import {
@@ -170,7 +170,7 @@ export default function InventoryCardsRegistry() {
   const navigate = useNavigate();
 
   // Load equipment directly from the centralized equipment SQL database
-  const { data: sqlEquipment, loading: sqlLoading } = useSqlCollection<Equipment>('equipment', '/api/db/equipment');
+  const { data: sqlEquipment, loading: sqlLoading } = useFirestoreCollection<Equipment>('equipment');
 
   useEffect(() => {
     const handleAfterPrint = () => {
@@ -225,7 +225,7 @@ export default function InventoryCardsRegistry() {
   const handleUpdateItem = async (id: string, field: string, value: any) => {
     try {
       let finalValue = value;
-      let finalField = field;
+      const finalField = field;
 
       // Map back status labels if needed
       if (field === 'status') {
@@ -804,7 +804,7 @@ export default function InventoryCardsRegistry() {
       affectation: didacticDefaults.affectation.trim() || undefined,
     });
 
-    let targetItems: InventoryItem[] = [];
+    let targetItems: InventoryItem[];
     if (printModalMode === 'blank') {
       targetItems = [{
         id: 'blank',
@@ -3061,9 +3061,9 @@ export default function InventoryCardsRegistry() {
         initialVersoRowDensity={versoRowDensity}
         initialDidacticOverrides={didacticDefaults}
         schoolInfo={{
-          directorate: directorate || "مديرية التربية لولاية أم البواقي",
-          schoolName: schoolName || "متوسطة قطاف الطاهر",
-          commune: commune || "عين كرشة",
+          directorate: directorate || "",
+          schoolName: schoolName || "",
+          commune: commune || "",
           academicYear: academicYear || "2026/2027"
         }}
       />

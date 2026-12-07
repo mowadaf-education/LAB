@@ -41,63 +41,77 @@ interface SchoolContextType {
 const DEFAULT_SCHOOL_ID = 'school_001';
 const SCHOOL_ID_KEY = 'algeria_lab_school_id';
 
+function safeGetStorage(key: string): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetStorage(key: string, value: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore QuotaExceededError or restricted storage SecurityError
+  }
+}
+
+function safeRemoveStorage(key: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore restricted storage errors
+  }
+}
+
 const SchoolContext = createContext<SchoolContextType | undefined>(undefined);
 
 export function SchoolProvider({ children }: { children: React.ReactNode }) {
   const [schoolId, setSchoolIdState] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem(SCHOOL_ID_KEY);
-      if (stored && stored !== DEFAULT_SCHOOL_ID) return stored;
-    }
+    const stored = safeGetStorage(SCHOOL_ID_KEY);
+    if (stored && stored !== DEFAULT_SCHOOL_ID) return stored;
     return DEFAULT_SCHOOL_ID;
   });
 
   const [schoolName, setSchoolName] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('algeria_lab_school_name') || 'المؤسسة التعليمية';
-    }
-    return 'المؤسسة التعليمية';
+    return safeGetStorage('algeria_lab_school_name') || 'المؤسسة التعليمية';
   });
 
   const [directorate, setDirectorate] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('algeria_lab_directorate') || 'مديرية التربية';
-    }
-    return 'مديرية التربية';
+    return safeGetStorage('algeria_lab_directorate') || 'مديرية التربية';
   });
 
   const [commune, setCommune] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('algeria_lab_commune') || '';
-    }
-    return '';
+    return safeGetStorage('algeria_lab_commune') || '';
   });
 
   const [address] = useState('');
   const [jobTitle, setJobTitle] = useState(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const profileRaw = localStorage.getItem('current_user_profile');
-        const profileGrade = profileRaw ? (JSON.parse(profileRaw)?.grade || '') : '';
-        const candidates = [
-          profileGrade,
-          localStorage.getItem('algeria_lab_grade_name'),
-          localStorage.getItem('algeria_lab_job_title'),
-          localStorage.getItem('algeria_lab_statutory_grade'),
-        ];
-        for (const candidate of candidates) {
-          const trimmed = (candidate || '').replace(/\s*\(في طريق الزوال\)\s*/g, '').trim();
-          if (
-            trimmed &&
-            !isGenericLabRolePlaceholder(trimmed) &&
-            (trimmed.includes('ملحق') || trimmed.includes('عون') || trimmed.includes('معاون') || trimmed.includes('مخبر'))
-          ) {
-            return trimmed;
-          }
+    try {
+      const profileRaw = safeGetStorage('current_user_profile');
+      const profileGrade = profileRaw ? (JSON.parse(profileRaw)?.grade || '') : '';
+      const candidates = [
+        profileGrade,
+        safeGetStorage('algeria_lab_grade_name'),
+        safeGetStorage('algeria_lab_job_title'),
+        safeGetStorage('algeria_lab_statutory_grade'),
+      ];
+      for (const candidate of candidates) {
+        const trimmed = (candidate || '').replace(/\s*\(في طريق الزوال\)\s*/g, '').trim();
+        if (
+          trimmed &&
+          !isGenericLabRolePlaceholder(trimmed) &&
+          (trimmed.includes('ملحق') || trimmed.includes('عون') || trimmed.includes('معاون') || trimmed.includes('مخبر'))
+        ) {
+          return trimmed;
         }
-      } catch {
-        // fallback below
       }
+    } catch {
+      // fallback below
     }
     return 'ملحق بالمخابر';
   });
@@ -105,44 +119,29 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
   const [hasCompletedSchoolSetup, setHasCompletedSchoolSetup] = useState<boolean>(true);
 
   const [academicYearMode, setAcademicYearModeState] = useState<'auto' | 'manual'>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('algeria_lab_academic_year_mode') === 'manual' ? 'manual' : 'auto';
-    }
-    return 'auto';
+    return safeGetStorage('algeria_lab_academic_year_mode') === 'manual' ? 'manual' : 'auto';
   });
 
   const [academicYear, setAcademicYearState] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return resolveActiveAcademicYear(
-        localStorage.getItem('algeria_lab_academic_year'),
-        localStorage.getItem('algeria_lab_academic_year_mode')
-      );
-    }
-    return getCurrentAcademicYear();
+    return resolveActiveAcademicYear(
+      safeGetStorage('algeria_lab_academic_year'),
+      safeGetStorage('algeria_lab_academic_year_mode')
+    );
   });
 
   const [fiscalYearMode, setFiscalYearModeState] = useState<'auto' | 'manual'>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('algeria_lab_fiscal_year_mode') === 'manual' ? 'manual' : 'auto';
-    }
-    return 'auto';
+    return safeGetStorage('algeria_lab_fiscal_year_mode') === 'manual' ? 'manual' : 'auto';
   });
 
   const [fiscalYear, setFiscalYearState] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return resolveActiveFiscalYear(
-        localStorage.getItem('algeria_lab_fiscal_year'),
-        localStorage.getItem('algeria_lab_fiscal_year_mode')
-      );
-    }
-    return getCurrentFiscalYear();
+    return resolveActiveFiscalYear(
+      safeGetStorage('algeria_lab_fiscal_year'),
+      safeGetStorage('algeria_lab_fiscal_year_mode')
+    );
   });
 
   const [schoolLogo, setSchoolLogoState] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('algeria_lab_school_logo') || '';
-    }
-    return '';
+    return safeGetStorage('algeria_lab_school_logo') || '';
   });
 
   const [loading, setLoading] = useState(true);
@@ -158,9 +157,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
     if (resolvedId && resolvedId !== schoolIdRef.current) {
       schoolIdRef.current = resolvedId;
       setSchoolIdState(resolvedId);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(SCHOOL_ID_KEY, resolvedId);
-      }
+      safeSetStorage(SCHOOL_ID_KEY, resolvedId);
     }
     const sName = data.schoolName || data.name || data.school || 'المؤسسة التعليمية';
     const dName = data.directorateName || data.directorate || 'مديرية التربية';
@@ -186,9 +183,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
         (jTitle.includes('ملحق') || jTitle.includes('عون') || jTitle.includes('معاون') || jTitle.includes('مخبر'))
       ) {
         setJobTitle(jTitle);
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('algeria_lab_job_title', jTitle);
-        }
+        safeSetStorage('algeria_lab_job_title', jTitle);
       }
     }
     setAcademicYearModeState(aMode);
@@ -202,19 +197,17 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
       setHasCompletedSchoolSetup(Boolean(data.hasCompletedSchoolSetup));
     }
 
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('algeria_lab_school_name', sName);
-      localStorage.setItem('algeria_lab_directorate', dName);
-      localStorage.setItem('algeria_lab_academic_year', aYear);
-      localStorage.setItem('algeria_lab_academic_year_mode', aMode);
-      localStorage.setItem('algeria_lab_fiscal_year', fYear);
-      localStorage.setItem('algeria_lab_fiscal_year_mode', fMode);
-      if (cName) localStorage.setItem('algeria_lab_commune', cName);
-      if (logoUrl) {
-        localStorage.setItem('algeria_lab_school_logo', logoUrl);
-      } else {
-        localStorage.removeItem('algeria_lab_school_logo');
-      }
+    safeSetStorage('algeria_lab_school_name', sName);
+    safeSetStorage('algeria_lab_directorate', dName);
+    safeSetStorage('algeria_lab_academic_year', aYear);
+    safeSetStorage('algeria_lab_academic_year_mode', aMode);
+    safeSetStorage('algeria_lab_fiscal_year', fYear);
+    safeSetStorage('algeria_lab_fiscal_year_mode', fMode);
+    if (cName) safeSetStorage('algeria_lab_commune', cName);
+    if (logoUrl) {
+      safeSetStorage('algeria_lab_school_logo', logoUrl);
+    } else {
+      safeRemoveStorage('algeria_lab_school_logo');
     }
   }, []);
 
@@ -273,9 +266,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
       }
 
       setSchoolIdState(targetSchoolId);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(SCHOOL_ID_KEY, targetSchoolId);
-      }
+      safeSetStorage(SCHOOL_ID_KEY, targetSchoolId);
 
       // Check if setup is completed for this user/school
       if (userData?.hasCompletedSchoolSetup !== undefined) {
@@ -337,9 +328,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
             (personalRank.includes('ملحق') || personalRank.includes('عون') || personalRank.includes('معاون') || personalRank.includes('مخبر'))
           ) {
             setJobTitle(personalRank);
-            if (typeof window !== 'undefined') {
-              localStorage.setItem('algeria_lab_job_title', personalRank);
-            }
+            safeSetStorage('algeria_lab_job_title', personalRank);
           }
           const personalCycle = (uSettings.cycle || userData?.educationLevel || '').trim();
           if (personalCycle) {
@@ -350,15 +339,11 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
                 ? 'Lycée'
                 : 'Autre';
             setEducationLevel(mappedLevel);
-            if (typeof window !== 'undefined') {
-              localStorage.setItem('algeria_lab_education_level', personalCycle);
-            }
+            safeSetStorage('algeria_lab_education_level', personalCycle);
           }
         } else if (isUserGradeLab) {
           setJobTitle(userGradeClean);
-          if (typeof window !== 'undefined') {
-            localStorage.setItem('algeria_lab_job_title', userGradeClean);
-          }
+          safeSetStorage('algeria_lab_job_title', userGradeClean);
         }
       } catch (usErr) {
         console.warn('Notice reading user settings doc:', usErr);
@@ -478,9 +463,7 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
 
   const setSchoolId = (id: string) => {
     setSchoolIdState(id);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(SCHOOL_ID_KEY, id);
-    }
+    safeSetStorage(SCHOOL_ID_KEY, id);
   };
 
   const setAcademicYear = (year: string, mode?: 'auto' | 'manual') => {
@@ -491,17 +474,17 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
     setAcademicYearModeState(resolvedMode);
     setAcademicYearState(cleanYear);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('algeria_lab_academic_year_mode', resolvedMode);
-      localStorage.setItem('algeria_lab_academic_year', cleanYear);
+      safeSetStorage('algeria_lab_academic_year_mode', resolvedMode);
+      safeSetStorage('algeria_lab_academic_year', cleanYear);
       try {
-        const storedPrint = localStorage.getItem('algeria_lab_print_settings');
+        const storedPrint = safeGetStorage('algeria_lab_print_settings');
         if (storedPrint) {
           const parsed = JSON.parse(storedPrint);
           if (!parsed.institution) parsed.institution = {};
           parsed.institution.academicYear = cleanYear;
-          localStorage.setItem('algeria_lab_print_settings', JSON.stringify(parsed));
+          safeSetStorage('algeria_lab_print_settings', JSON.stringify(parsed));
         }
-      } catch (e) {}
+      } catch { /* ignore malformed print settings JSON */ }
       window.dispatchEvent(new Event('academic_year_changed'));
     }
   };
@@ -514,29 +497,27 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
     setFiscalYearModeState(resolvedMode);
     setFiscalYearState(cleanYear);
     if (typeof window !== 'undefined') {
-      localStorage.setItem('algeria_lab_fiscal_year_mode', resolvedMode);
-      localStorage.setItem('algeria_lab_fiscal_year', cleanYear);
+      safeSetStorage('algeria_lab_fiscal_year_mode', resolvedMode);
+      safeSetStorage('algeria_lab_fiscal_year', cleanYear);
       try {
-        const storedPrint = localStorage.getItem('algeria_lab_print_settings');
+        const storedPrint = safeGetStorage('algeria_lab_print_settings');
         if (storedPrint) {
           const parsed = JSON.parse(storedPrint);
           if (!parsed.institution) parsed.institution = {};
           parsed.institution.fiscalYear = cleanYear;
-          localStorage.setItem('algeria_lab_print_settings', JSON.stringify(parsed));
+          safeSetStorage('algeria_lab_print_settings', JSON.stringify(parsed));
         }
-      } catch (e) {}
+      } catch { /* ignore malformed print settings JSON */ }
       window.dispatchEvent(new Event('fiscal_year_changed'));
     }
   };
 
   const setSchoolLogo = (logoUrl: string) => {
     setSchoolLogoState(logoUrl);
-    if (typeof window !== 'undefined') {
-      if (logoUrl) {
-        localStorage.setItem('algeria_lab_school_logo', logoUrl);
-      } else {
-        localStorage.removeItem('algeria_lab_school_logo');
-      }
+    if (logoUrl) {
+      safeSetStorage('algeria_lab_school_logo', logoUrl);
+    } else {
+      safeRemoveStorage('algeria_lab_school_logo');
     }
   };
 

@@ -20,7 +20,7 @@ import { onSnapshot, query } from 'firebase/firestore';
 import { getUserCollection } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
 import { useFeedback } from '../context/FeedbackContext';
-import { useSqlCollection } from '../hooks/useSqlCollection';
+import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import {
   LabUsageLog,
   createLabUsageLog,
@@ -65,7 +65,7 @@ export default function FollowUpRegistry() {
   const [isTimeManagerOpen, setIsTimeManagerOpen] = useState(false);
 
   const { data: persistedToolLogs, invalidate: invalidateToolLogs } =
-    useSqlCollection<LabUsageLog>('lab_usage_logs', '/api/db/lab-usage-logs');
+    useFirestoreCollection<LabUsageLog>('lab_usage_logs');
 
   const tabs = [
     { id: 'tools', title: 'سجل استعمال الوسائل', icon: Wrench },

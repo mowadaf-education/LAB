@@ -17,15 +17,15 @@ export function cleanSchoolName(name?: string): string {
 
 /**
  * Formats institution name with its municipality (commune).
- * E.g.: "متوسطة قطاف الطاهر - عين كرشة"
+ * E.g.: "متوسطة نموذجية - البلدية"
  * Removes any leading "المؤسسة:" prefix and attaches commune cleanly.
  */
 export function formatSchoolWithCommune(school?: string, commune?: string): string {
   if (!school && !commune) return '';
   
   // Clean off any leading labels like "المؤسسة:", "المؤسسة التعليمية:", "المؤسسة التربوية:"
-  let cleaned = (school || '')
-    .replace(/^(المؤسسة\s*التعليمية|المؤسسة\s*التربوية|المؤسسة)\s*[:：\-]?\s*/i, '')
+  const cleaned = (school || '')
+    .replace(/^(المؤسسة\s*التعليمية|المؤسسة\s*التربوية|المؤسسة)\s*[:：-]?\s*/i, '')
     .trim();
 
   const trimmedCommune = (commune || '').trim();
@@ -393,7 +393,7 @@ export function getNextWorkingDay(dateInput?: string | Date | null): string {
   const d = new Date(year, month, day);
   const dayOfWeek = d.getDay(); // 0 = Sun, 1 = Mon, 2 = Tue, 3 = Wed, 4 = Thu, 5 = Fri, 6 = Sat
 
-  let daysToAdd = 1;
+  let daysToAdd: number;
   if (dayOfWeek === 4) {
     // Thursday -> next working day is Sunday (+3 days)
     daysToAdd = 3;

@@ -27,7 +27,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
-import { useSqlCollection } from '../hooks/useSqlCollection';
+import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import { Equipment } from '../types/equipment';
 import { createEquipmentScrapping } from '../lib/api/equipmentScrapping';
 import { usePdfPreview } from '../context/PdfPreviewContext';
@@ -142,8 +142,8 @@ export default function EquipmentScrapping() {
     };
   }, [attachments]);
 
-  const { data: sqlEquipment } = useSqlCollection<Equipment>('equipment', '/api/db/equipment');
-  const { data: sqlTeachers } = useSqlCollection<any>('teachers', '/api/db/teachers');
+  const { data: sqlEquipment } = useFirestoreCollection<Equipment>('equipment');
+  const { data: sqlTeachers } = useFirestoreCollection<any>('teachers');
 
   useEffect(() => {
     if (sqlEquipment.length > 0) {
@@ -681,7 +681,7 @@ export default function EquipmentScrapping() {
             <div className="pt-16 border-t-2 border-outline/5 flex flex-col md:flex-row justify-between items-end gap-12">
                <div className="space-y-4">
                   <div className="flex items-center gap-3 font-bold text-on-surface/60">
-                    <span>حرر بـ عين كرشة في:</span>
+                    <span>{commune ? `حرر بـ ${commune} في:` : 'حرر في:'}</span>
                     <span className="border-b-2 border-outline/10 h-8 min-w-[150px] inline-block">{new Date().toLocaleDateString('ar-DZ')}</span>
                   </div>
                   <div className="h-40 w-72 border-2 border-dashed border-primary/10 rounded-[32px] flex items-center justify-center text-[10px] font-black text-primary/20 uppercase tracking-[0.3em]">توقيع {activeLabRank}</div>

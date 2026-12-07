@@ -4,9 +4,7 @@ import {
   Plus,
   Search,
   Printer,
-  FileDown,
   Download,
-  FileUp,
   Trash2,
   Edit3,
   Eye,
@@ -43,7 +41,7 @@ import { useUserRole } from '../context/UserRoleContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
-import { useSqlCollection } from '../hooks/useSqlCollection';
+import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import { PDFService } from '../services/pdfService';
 import { ROUTES } from '../config/routes';
 import { cn, formatSchoolWithCommune, getCurrentAcademicYear } from '../lib/utils';
@@ -182,9 +180,9 @@ export default function GlasswareStore() {
     data: items,
     loading,
     invalidate,
-  } = useSqlCollection<GlasswareItem>('glassware_inventory', '/api/db/glassware');
+  } = useFirestoreCollection<GlasswareItem>('glassware_inventory');
 
-  const { data: equipmentList } = useSqlCollection<Equipment>('equipment', '/api/db/equipment');
+  const { data: equipmentList } = useFirestoreCollection<Equipment>('equipment');
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('stock');
   const [searchTerm, setSearchTerm] = useState('');

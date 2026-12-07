@@ -83,7 +83,7 @@ export default function Support() {
           </div>
           <div className="space-y-2">
             <h2 className="text-2xl font-black text-emerald-900">تم إرسال طلبك بنجاح!</h2>
-            <p className="text-emerald-700/70 font-bold text-lg">سوف يقوم فريق الإدارة (فيصل عسول) بمراجعة طلبك والرد عليك في أقرب وقت.</p>
+            <p className="text-emerald-700/70 font-bold text-lg">سوف يقوم فريق الإدارة والدعم التقني بمراجعة طلبك والرد عليك في أقرب وقت.</p>
           </div>
           <button 
             onClick={() => setSuccess(false)}

@@ -60,7 +60,7 @@ export default function VoiceDictationButton({
         if (recorderRef.current && recorderRef.current.state !== 'inactive') {
           recorderRef.current.stop();
         }
-      } catch {}
+      } catch { /* ignore recorder stop error on unmount */ }
       cleanupMedia();
     };
   }, []);
@@ -134,7 +134,7 @@ export default function VoiceDictationButton({
           if (prev >= 59) {
             try {
               recorder.stop();
-            } catch {}
+            } catch { /* ignore recorder stop error */ }
             return 60;
           }
           return prev + 1;

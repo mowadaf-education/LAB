@@ -61,7 +61,7 @@ export default function CensorPortal() {
           try {
             const cached = JSON.parse(localStorage.getItem('offline_daily_reports') || '[]');
             if (cached.length) setDailyReports(cached);
-          } catch {}
+          } catch { /* ignore invalid offline cache */ }
         });
 
         // 3. Listen to Safety/Breakage Incidents
@@ -83,7 +83,7 @@ export default function CensorPortal() {
           setDailyReports(storedReports);
           const storedBreakages = JSON.parse(localStorage.getItem('offline_safety_incidents') || '[]');
           setBreakages(storedBreakages);
-        } catch {}
+        } catch { /* ignore invalid offline cache */ }
       }
     } catch (e) {
       console.warn('Realtime listener fallback for CensorPortal', e);

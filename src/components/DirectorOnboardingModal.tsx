@@ -50,26 +50,34 @@ export default function DirectorOnboardingModal({
 
   // Form Fields
   const [schoolName, setSchoolName] = useState(
-    userProfile?.institution || (currentSchoolName !== 'ثانوية عامة' ? currentSchoolName : 'متوسطة قطاف الطاهر')
+    userProfile?.institution ||
+      (currentSchoolName && currentSchoolName !== 'ثانوية عامة' && currentSchoolName !== 'المؤسسة التعليمية'
+        ? currentSchoolName
+        : '')
   );
   const [educationLevel, setEducationLevel] = useState<'CEM' | 'Lycée' | 'Autre'>(
     schoolName.includes('متوسط') ? 'CEM' : 'Lycée'
   );
-  const [wilaya, setWilaya] = useState(userProfile?.wilaya || '07 - بسكرة');
+  const [wilaya, setWilaya] = useState(userProfile?.wilaya || '');
   const [directorate, setDirectorate] = useState(
-    currentDirectorate !== 'مديرية التربية' ? currentDirectorate : `مديرية التربية لولاية ${getWilayaName(wilaya)}`
+    currentDirectorate && currentDirectorate !== 'مديرية التربية'
+      ? currentDirectorate
+      : userProfile?.wilaya
+        ? `مديرية التربية لولاية ${getWilayaName(userProfile.wilaya)}`
+        : ''
   );
-  const [commune, setCommune] = useState(currentCommune || userProfile?.institution ? 'سيدي عقبة' : '');
+  const [commune, setCommune] = useState(currentCommune || '');
   const [address] = useState('');
   
   // Director info
   const [directorName, setDirectorName] = useState(userProfile?.name || 'مدير المؤسسة');
-  const [directorEmail, setDirectorEmail] = useState(auth.currentUser?.email || userProfile?.email || 'cemguettaftaher@gmail.com');
+  const [directorEmail, setDirectorEmail] = useState(auth.currentUser?.email || userProfile?.email || '');
   const [phone, setPhone] = useState(userProfile?.phone || '');
   const [academicYear, setAcademicYear] = useState(currentAcademicYear || '2026/2027');
 
   useEffect(() => {
     // Dynamically adjust directorate when wilaya changes
+    if (!wilaya) return;
     const wName = getWilayaName(wilaya);
     if (!directorate || directorate.includes('مديرية التربية')) {
       setDirectorate(`مديرية التربية لولاية ${wName}`);
@@ -225,7 +233,7 @@ export default function DirectorOnboardingModal({
                       if (e.target.value.includes('متوسط')) setEducationLevel('CEM');
                       else if (e.target.value.includes('ثانوي')) setEducationLevel('Lycée');
                     }}
-                    placeholder="مثال: متوسطة قطاف الطاهر أو ثانوية الأمير عبد القادر"
+                    placeholder="مثال: متوسطة / ثانوية الأمير عبد القادر"
                     className="w-full bg-surface border border-outline/20 focus:border-primary rounded-xl py-3 pr-11 pl-4 text-sm font-bold text-on-surface outline-none transition-all shadow-xs"
                   />
                 </div>
@@ -273,6 +281,7 @@ export default function DirectorOnboardingModal({
                     onChange={(e) => setWilaya(e.target.value)}
                     className="w-full bg-surface border border-outline/20 focus:border-primary rounded-xl py-3 px-3 text-xs font-bold text-on-surface outline-none transition-all"
                   >
+                    <option value="">-- اختر الولاية --</option>
                     {ALGERIAN_WILAYAS.map((w) => (
                       <option key={w} value={w}>{w}</option>
                     ))}
@@ -301,7 +310,7 @@ export default function DirectorOnboardingModal({
                     type="text"
                     value={commune}
                     onChange={(e) => setCommune(e.target.value)}
-                    placeholder="مثال: سيدي عقبة"
+                    placeholder="مثال: اسم البلدية"
                     className="w-full bg-surface border border-outline/20 focus:border-primary rounded-xl py-2.5 px-3 text-xs font-bold text-on-surface outline-none"
                   />
                 </div>

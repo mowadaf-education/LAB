@@ -380,7 +380,7 @@ export default function Layout() {
     queryClient.clear();
     try {
       await signOut(auth);
-    } catch {}
+    } catch { /* ignore signOut errors during logout */ }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('role_changed'));
     }

@@ -319,9 +319,9 @@ export default function ActivityRequest() {
     const schoolInfo = {
       country: 'الجمهورية الجزائرية الديمقراطية الشعبية',
       ministry: 'وزارة التربية الوطنية',
-      directorate: directorate || 'مديرية التربية لولاية أم البواقي',
-      school: schoolName || 'المؤسسة التعليمية',
-      commune: commune || 'عين كرشة',
+      directorate: directorate || '',
+      school: schoolName || '',
+      commune: commune || '',
       laboratory: lab || 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
       academicYear: academicYear || '2026/2027',
       date: requestDate
@@ -557,7 +557,7 @@ export default function ActivityRequest() {
             <div className="flex flex-col md:flex-row justify-between items-start border-b-2 border-primary/20 pb-8 gap-6">
               {/* Right Column: Directorate & Institution */}
               <div className="text-right text-xs font-bold space-y-1.5 text-primary order-2 md:order-1">
-                <p className="font-black text-sm">{directorate || 'مديرية التربية لولاية أم البواقي'}</p>
+                <p className="font-black text-sm">{directorate || ''}</p>
                 <p className="font-black text-sm">{formatSchoolWithCommune(schoolName, commune)}</p>
               </div>
 
@@ -976,7 +976,7 @@ export default function ActivityRequest() {
             <div className="pt-10 border-t border-outline/10 flex flex-col md:flex-row justify-between items-start md:items-end gap-8">
               <div className="space-y-4">
                 <div className="flex items-center gap-3 font-bold text-on-surface/70 text-sm">
-                  <span>حرر بـ : {commune || 'عين كرشة'} في :</span>
+                  <span>{commune ? `حرر بـ : ${commune} في :` : 'حرر في :'}</span>
                   <input 
                     type="date" 
                     value={signDate} 

@@ -74,7 +74,7 @@ export function useEducationalMap() {
         const data = docSnap.data();
         const cycle = data.cycle || 'ثانوي';
         
-        let mapData: EducationalMapItem[] = [];
+        let mapData: EducationalMapItem[];
         if (data.educationalMap && Array.isArray(data.educationalMap) && data.educationalMap.length > 0) {
           mapData = data.educationalMap;
         } else {
@@ -91,7 +91,7 @@ export function useEducationalMap() {
             }
             
             item.groups.forEach(groupNum => {
-              let groupLabel = '';
+              let groupLabel: string;
               const formattedGroupNum = groupNum.toString().padStart(2, '0');
 
               if (cycle === 'متوسط') {

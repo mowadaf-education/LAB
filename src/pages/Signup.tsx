@@ -1093,7 +1093,7 @@ export default function Signup() {
                         <input
                           type="text"
                           required
-                          placeholder="اكتب اسم المؤسسة التعليمية كاملاً (مثال: متوسطة قطاف الطاهر)..."
+                          placeholder="اكتب اسم المؤسسة التعليمية كاملاً..."
                           value={customSchoolName}
                           onChange={(e) => setCustomSchoolName(e.target.value)}
                           className="w-full px-3.5 py-2.5 rounded-xl border border-outline/15 bg-surface text-xs font-medium focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all"

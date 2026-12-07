@@ -286,7 +286,7 @@ export default function EducationalMap() {
         </div>
 
         <div className="v7map-grid">
-          {filteredGroups.map((item, idx) => (
+          {filteredGroups.map((item) => (
             <div key={`${item.level}-${item.branch}`} className="v7map-card">
               <div className="mc-head">{getCleanLevel(item.level)}</div>
               {cycle === 'ثانوي' && <div className="mc-sub">{getCleanBranch(item.branch)}</div>}

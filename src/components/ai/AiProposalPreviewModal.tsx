@@ -53,7 +53,7 @@ export default function AiProposalPreviewModal() {
       await navigator.clipboard.writeText(lines.join('\n'));
       setCopiedFeedback(true);
       setTimeout(() => setCopiedFeedback(false), 2000);
-    } catch {}
+    } catch { /* clipboard unavailable */ }
   };
 
   const handleConfirm = async () => {

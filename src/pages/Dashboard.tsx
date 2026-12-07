@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { logger } from '../services/loggingService';
 import { useSchool } from '../context/SchoolContext';
 import { onSnapshot, doc, writeBatch, serverTimestamp, getDocs } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType, getUserCollection, auth, isProjectOwner } from '../firebase';
+import { db, getUserCollection, auth, isProjectOwner } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { useNavigate } from 'react-router-dom';
 import { useRegisterPageAi } from '../context/PageAiContext';
@@ -13,7 +13,7 @@ import {
   exportComprehensiveProjectJson,
   importComprehensiveProjectFile,
 } from '../services/comprehensiveDataTransferService';
-import { useSqlCollection } from '../hooks/useSqlCollection';
+import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import { LabReservation } from '../lib/api/labSchedule';
 import { GlasswareItem } from '../lib/api/glassware';
 import {
@@ -164,10 +164,10 @@ export default function Dashboard() {
 
   // Fetch Lab Schedule & Glassware Inventory from Firestore
   const { data: rawReservations, loading: scheduleLoading } =
-    useSqlCollection<LabReservation>('lab_schedule');
+    useFirestoreCollection<LabReservation>('lab_schedule');
 
   const { data: rawGlassware } =
-    useSqlCollection<GlasswareItem>('glassware_inventory');
+    useFirestoreCollection<GlasswareItem>('glassware_inventory');
 
   const glasswareStats = useMemo(() => {
     const list = Array.isArray(rawGlassware) ? rawGlassware : [];

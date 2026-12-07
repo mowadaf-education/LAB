@@ -4,7 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { auth, db, getUserCollection } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
-import { useSqlCollection } from './useSqlCollection';
+import { useFirestoreCollection } from './useFirestoreCollection';
 import * as XLSX from 'xlsx';
 import { getEquipmentIntelligence, ensureApiKey } from '../services/geminiService';
 import { AiServiceError } from '../utils/aiEndpointUtils';
@@ -57,6 +57,7 @@ import {
   EquipmentDiffFieldKey,
   EquipmentDiffPreviewItem,
   EquipmentSmartPatch,
+  EquipmentSmartSuggestion,
   EquipmentSmartUpdateOptions,
   isEquipmentMissingInfo,
   normalizeEquipmentSuggestion,
@@ -135,7 +136,7 @@ export function useEquipmentLogic(_isNested = false) {
   const [currentEquipName, setCurrentEquipName] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isBulkUpdating, setIsBulkUpdating] = useState(false);
-  const [suggestedUpdate, setSuggestedUpdate] = useState<any>(null);
+  const [suggestedUpdate, setSuggestedUpdate] = useState<EquipmentSmartSuggestion | null>(null);
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [isBulkConfirmOpen, setIsBulkConfirmOpen] = useState(false);
   const [selectedEquipment, setSelectedEquipment] = useState<Equipment | null>(null);
@@ -165,7 +166,7 @@ export function useEquipmentLogic(_isNested = false) {
     decennialReview: ''
   });
 
-  const { data: sqlEquipment, loading: sqlLoading } = useSqlCollection<Equipment>('equipment', '/api/db/equipment');
+  const { data: sqlEquipment, loading: sqlLoading } = useFirestoreCollection<Equipment>('equipment');
 
   useEffect(() => {
     if (sqlEquipment) {
@@ -485,15 +486,16 @@ export function useEquipmentLogic(_isNested = false) {
   const handleUpdateStatus = async (id: string, currentStatus: string, newStatus: string) => {
     if (currentStatus === newStatus) return;
     try {
-      setEquipment(prev => prev.map(item => item.id === id ? { ...item, status: newStatus as any } : item));
+      const typedStatus = newStatus as EquipmentStatus;
+      setEquipment(prev => prev.map(item => item.id === id ? { ...item, status: typedStatus } : item));
       const { updateEquipment } = await import('../lib/api/equipment');
-      await updateEquipment(id, { status: newStatus as any });
+      await updateEquipment(id, { status: typedStatus });
     } catch (error) {
       console.error('Failed to update status', error);
     }
   };
 
-  const handleInlineUpdate = async (id: string, field: keyof Equipment, value: any) => {
+  const handleInlineUpdate = async (id: string, field: keyof Equipment, value: unknown) => {
     const existingItem = equipment.find((item) => item.id === id);
     let autoResolvedType: Equipment['type'] | undefined;
     if (
@@ -510,9 +512,9 @@ export function useEquipmentLogic(_isNested = false) {
 
     setEquipment(prev => prev.map(item => {
       if (item.id !== id) return item;
-      const updated = { ...item, [field]: value };
-      if (field === 'source') updated.supplier = value;
-      if (field === 'supplier') updated.source = value;
+      const updated = { ...item, [field]: value } as Equipment;
+      if (field === 'source') updated.supplier = String(value ?? '');
+      if (field === 'supplier') updated.source = String(value ?? '');
       if (field === 'type') updated.typeManuallySet = true;
       if (autoResolvedType) updated.type = autoResolvedType;
       return updated;
@@ -520,9 +522,9 @@ export function useEquipmentLogic(_isNested = false) {
 
     try {
       const { updateEquipment } = await import('../lib/api/equipment');
-      const payload: Partial<Equipment> = { [field]: value };
-      if (field === 'source') payload.supplier = value;
-      if (field === 'supplier') payload.source = value;
+      const payload = { [field]: value } as Partial<Equipment>;
+      if (field === 'source') payload.supplier = String(value ?? '');
+      if (field === 'supplier') payload.source = String(value ?? '');
       if (field === 'type') payload.typeManuallySet = true;
       if (autoResolvedType) payload.type = autoResolvedType;
       await updateEquipment(id, payload);
@@ -904,9 +906,9 @@ export function useEquipmentLogic(_isNested = false) {
       }
 
       notifyGlobal('تم التحديث الذكي لجميع التجهيزات بنجاح!', 'success');
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Error in smart update:', error);
-      const errorMsg = error.message || '';
+      const errorMsg = error instanceof Error ? error.message : String(error);
       if (errorMsg.includes('429') || errorMsg.includes('quota') || errorMsg.includes('RESOURCE_EXHAUSTED')) {
         notifyGlobal('تم تجاوز حد الاستخدام المسموح به للذكاء الاصطناعي (Quota Exceeded). يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.', 'error');
       } else {
@@ -1061,7 +1063,7 @@ export function useEquipmentLogic(_isNested = false) {
       setDiffOverwriteExisting(true);
       setDiffPreviewItems([previewEntry]);
       setIsDiffPreviewOpen(true);
-    } catch (error: any) {
+    } catch (error: unknown) {
       if (error instanceof AiServiceError) {
         setSmartAiError({ message: error.message, code: error.code });
         notifyGlobal(error.message, 'error');
@@ -1146,7 +1148,7 @@ export function useEquipmentLogic(_isNested = false) {
               smartNameAr: e.smartNameAr,
             }))
           );
-        } catch (err: any) {
+        } catch (err: unknown) {
           if (err instanceof AiServiceError) {
             abortedWithError = err;
             break;
@@ -1196,7 +1198,7 @@ export function useEquipmentLogic(_isNested = false) {
       } else if (cancelSmartAnalysisRef.current) {
         notifyGlobal('تم إلغاء عملية التحليل قبل المعاينة.', 'info');
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error(error);
       notifyGlobal('حدث خطأ أثناء تحليل الوسائل التعليمية.', 'error');
     } finally {

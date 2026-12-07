@@ -21,7 +21,7 @@ export const getDateNumeric = (val: any): number => {
   const str = String(val).trim();
   if (!str || str === '---' || str === '-' || str === 'لا شيء' || str === 'لا يوجد') return -1;
 
-  const dmyMatch = str.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})$/);
+  const dmyMatch = str.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/);
   if (dmyMatch) {
     const day = parseInt(dmyMatch[1], 10);
     const month = parseInt(dmyMatch[2], 10) - 1;
@@ -31,7 +31,7 @@ export const getDateNumeric = (val: any): number => {
     return Number.isNaN(d.getTime()) ? -1 : d.getTime();
   }
 
-  const ymdMatch = str.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/);
+  const ymdMatch = str.match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/);
   if (ymdMatch) {
     const d = new Date(parseInt(ymdMatch[1], 10), parseInt(ymdMatch[2], 10) - 1, parseInt(ymdMatch[3], 10));
     return Number.isNaN(d.getTime()) ? -1 : d.getTime();

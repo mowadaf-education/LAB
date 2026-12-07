@@ -70,11 +70,11 @@ test('parseLoginIdentifier classifies email, phone number, and username accurate
   assert.equal(phoneIntl.kind, 'phone');
   assert.equal(phoneIntl.aliasId, phoneLocal.aliasId);
 
-  const usernameRes = parseLoginIdentifier('  Faycal.Lab ');
+  const usernameRes = parseLoginIdentifier('  Officer.Lab ');
   assert.equal(usernameRes.kind, 'username');
   assert.equal(usernameRes.valid, true);
-  assert.equal(usernameRes.normalized, 'faycal.lab');
-  assert.equal(usernameRes.aliasId, 'u_faycal.lab');
+  assert.equal(usernameRes.normalized, 'officer.lab');
+  assert.equal(usernameRes.aliasId, 'u_officer.lab');
 
   const emptyRes = parseLoginIdentifier('   ');
   assert.equal(emptyRes.valid, false);

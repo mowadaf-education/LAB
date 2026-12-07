@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { MapPin, Loader2, School, Navigation, Copy, Check } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { callGeminiAPI } from '../services/geminiService';
+import { getCachedSchoolsByCommune } from '../services/schoolDirectoryService';
 
 export interface InstitutionSuggestion {
   name: string;
@@ -23,33 +24,12 @@ export default function LocationCard({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const getNearbyInstitutions = async (lat: number, lng: number) => {
-    // Helper to query offline school database as resilient fallback
+  const getNearbyInstitutions = async (_lat: number, _lng: number) => {
     const getOfflineSchools = async (): Promise<InstitutionSuggestion[]> => {
       try {
-        const { SCHOOL_DB } = await import('../data/schools');
-        const results: InstitutionSuggestion[] = [];
-        for (const [, dir] of Object.entries(SCHOOL_DB)) {
-          for (const [, com] of Object.entries(dir.communes)) {
-            const matchesCommune = !communeName || com.name.includes(communeName) || communeName.includes(com.name);
-            if (matchesCommune) {
-              for (const [cycle, schools] of Object.entries(com.cycles)) {
-                for (const sch of schools) {
-                  results.push({
-                    name: sch.name,
-                    directorate: dir.name,
-                    commune: com.name,
-                    cycle: cycle
-                  });
-                  if (results.length >= 6) return results;
-                }
-              }
-            }
-          }
-        }
-        return results;
+        return getCachedSchoolsByCommune(communeName);
       } catch (e) {
-        console.error("Failed to load local schools fallback:", e);
+        console.error("Failed to load cached schools fallback:", e);
         return [];
       }
     };

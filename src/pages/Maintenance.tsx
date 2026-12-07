@@ -25,7 +25,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMonths, subMonths, isToday } from 'date-fns';
 import { ar } from 'date-fns/locale';
 import { cn } from '../lib/utils';
-import { useSqlCollection } from '../hooks/useSqlCollection';
+import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import { useFeedback } from '../context/FeedbackContext';
 import { 
   MaintenanceLog, 
@@ -43,9 +43,9 @@ export default function Maintenance() {
   const { schoolName, directorate } = useSchool();
   const { notify, confirm } = useFeedback();
   const { data: logs, invalidate: invalidateLogs } = 
-    useSqlCollection<MaintenanceLog>('maintenance', '/api/db/maintenance');
+    useFirestoreCollection<MaintenanceLog>('maintenance');
   const { data: equipment } = 
-    useSqlCollection<Equipment>('equipment', '/api/db/equipment');
+    useFirestoreCollection<Equipment>('equipment');
 
   const [isAddingLog, setIsAddingLog] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
@@ -93,7 +93,7 @@ export default function Maintenance() {
         startDate: new Date().toISOString().split('T')[0]
       });
       notify('تمت إضافة سجل الصيانة بنجاح.', 'success');
-    } catch (error) {
+    } catch {
       notify('فشل إضافة سجل الصيانة.', 'error');
     }
   };
@@ -106,7 +106,7 @@ export default function Maintenance() {
       });
       await invalidateLogs();
       notify('تم تحديث حالة الصيانة بنجاح.', 'success');
-    } catch (error) {
+    } catch {
       notify('فشل تحديث حالة الصيانة.', 'error');
     }
   };
@@ -122,7 +122,7 @@ export default function Maintenance() {
       await deleteMaintenanceLog(id);
       await invalidateLogs();
       notify('تم حذف سجل الصيانة.', 'success');
-    } catch (error) {
+    } catch {
       notify('فشل حذف سجل الصيانة.', 'error');
     }
   };

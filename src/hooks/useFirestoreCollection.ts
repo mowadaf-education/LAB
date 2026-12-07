@@ -1,63 +1,183 @@
-import { useState, useRef, useEffect, useTransition } from 'react';
-import { logger } from '../services/loggingService';
-import { onSnapshot, Query, DocumentData } from 'firebase/firestore';
-
-interface UseFirestoreCollectionResult<T> {
-  data: T[];
-  loading: boolean;
-  error: Error | null;
-}
+import { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { queryClient } from '../lib/queryClient';
+import { auth, getUserCollection } from '../firebase';
+import { getDocs } from 'firebase/firestore';
+import { onAuthStateChanged } from 'firebase/auth';
+import { useSchool } from '../context/SchoolContext';
 
 /**
- * A hook to fetch a Firestore collection and cache it so that multiple 
- * instances don't unnecessarily re-fetch data.
- * Useful for large static lists like Chemicals or Equipment
+ * Clears offline cache entries from localStorage.
+ * If userId is specified, removes only that user's cached items; otherwise removes all offline caches.
  */
-export function useFirestoreCollection<T = DocumentData>(
-  query: Query<DocumentData>,
-  transformFn: (doc: DocumentData) => T,
-  dependencies: any[] = []
-): UseFirestoreCollectionResult<T> {
-  const [data, setData] = useState<T[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
-  const [, startTransition] = useTransition();
+export function clearOfflineCache(userId?: string) {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('offline_cache_')) {
+        if (!userId || k.startsWith(`offline_cache_${userId}_`)) {
+          keysToRemove.push(k);
+        }
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
-  const unsubscribeRef = useRef<(() => void) | null>(null);
-  const transformFnRef = useRef(transformFn);
-  transformFnRef.current = transformFn;
+// Auto-purge caches when signed out to prevent cross-account data leaks
+if (typeof window !== 'undefined') {
+  onAuthStateChanged(auth, (user) => {
+    if (!user) {
+      clearOfflineCache();
+      queryClient.clear();
+    }
+  });
+}
+
+function getCacheKey(key: string, uid?: string | null): string | null {
+  const activeUid = uid || auth.currentUser?.uid;
+  if (!activeUid) return null;
+  return `offline_cache_${activeUid}_${key}`;
+}
+
+const EMPTY_ARRAY: unknown[] = [];
+
+/**
+ * Firestore-only collection hook backed by React Query and scoped per-user offline cache.
+ */
+export function useFirestoreCollection<T>(key: string) {
+  const { schoolId, loadedUid } = useSchool();
+  const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
+  const [isOffline, setIsOffline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
 
   useEffect(() => {
-    setLoading(true);
-    let mounted = true;
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setAuthUid(u?.uid || null);
+    });
+    return () => unsub();
+  }, []);
 
-    unsubscribeRef.current = onSnapshot(
-      query,
-      (snapshot) => {
-        if (!mounted) return;
-        
-        startTransition(() => {
-          const items = snapshot.docs.map(docSnap => transformFnRef.current(docSnap));
-          setData(items);
-          setLoading(false);
-        });
-      },
-      (err) => {
-        if (!mounted) return;
-        logger.error("Firestore onSnapshot error:", err);
-        setError(err);
-        setLoading(false);
-      }
-    );
-
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
     return () => {
-      mounted = false;
-      if (unsubscribeRef.current) {
-        unsubscribeRef.current();
-      }
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, ...dependencies]);
+  }, []);
 
-  return { data, loading, error };
+  const effectiveSchoolId =
+    schoolId && schoolId !== 'school_001' ? schoolId : authUid;
+  const isReady = Boolean(authUid) && loadedUid === authUid && Boolean(effectiveSchoolId);
+
+  const { data, isLoading, error, refetch } = useQuery<T[]>({
+    queryKey: [key, authUid, effectiveSchoolId],
+    enabled: isReady,
+    queryFn: async () => {
+      if (!authUid || !effectiveSchoolId) return [];
+      const cacheKey = getCacheKey(key, authUid);
+      let firestoreResponded = false;
+
+      try {
+        if (auth.currentUser) {
+          const colRef = getUserCollection(effectiveSchoolId, key);
+          const snap = await getDocs(colRef);
+          firestoreResponded = true;
+
+          if (!snap.empty) {
+            const firestoreItems = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as T[];
+            if (cacheKey) {
+              try {
+                localStorage.setItem(cacheKey, JSON.stringify(firestoreItems));
+              } catch {
+                // Ignore quota
+              }
+            }
+            return firestoreItems;
+          }
+
+          if (effectiveSchoolId !== auth.currentUser.uid) {
+            const uidSnap = await getDocs(getUserCollection(auth.currentUser.uid, key));
+            if (!uidSnap.empty) {
+              const uidItems = uidSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as T[];
+              if (cacheKey) {
+                try {
+                  localStorage.setItem(cacheKey, JSON.stringify(uidItems));
+                } catch {
+                  // Ignore quota
+                }
+              }
+              return uidItems;
+            }
+          }
+        }
+      } catch (fsErr) {
+        console.warn(`Firestore query error in useFirestoreCollection(${key}):`, fsErr);
+      }
+
+      if (firestoreResponded) {
+        if (cacheKey) {
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify([]));
+          } catch {
+            // Ignore quota
+          }
+        }
+        return [];
+      }
+
+      if (cacheKey) {
+        const cached = localStorage.getItem(cacheKey);
+        if (cached) {
+          try {
+            const parsed = JSON.parse(cached) as T[];
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              return parsed;
+            }
+          } catch {
+            // Ignore parse error
+          }
+        }
+      }
+
+      return [];
+    },
+    placeholderData: () => {
+      if (!isReady) return undefined;
+      const cacheKey = getCacheKey(key, authUid);
+      if (!cacheKey) return undefined;
+      try {
+        const cached = localStorage.getItem(cacheKey);
+        return cached ? (JSON.parse(cached) as T[]) : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    staleTime: 1000 * 60 * 5,
+    retry: (failureCount, err) => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('permission') || msg.includes('User not authenticated')) return false;
+      return failureCount < 2;
+    },
+  });
+
+  const finalData = data;
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: [key] });
+
+  return {
+    data: (finalData ?? EMPTY_ARRAY) as T[],
+    loading: isLoading && !finalData,
+    error,
+    refetch,
+    invalidate,
+    isOffline,
+  };
 }

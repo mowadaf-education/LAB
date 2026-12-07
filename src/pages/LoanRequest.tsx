@@ -454,7 +454,7 @@ export default function LoanRequest() {
                   </thead>
                   <tbody>
                     <AnimatePresence initial={false}>
-                      {items.map((item, index) => (
+                      {items.map((item) => (
                         <motion.tr 
                           key={item.id}
                           initial={{ opacity: 0, x: -20 }}
@@ -548,7 +548,7 @@ export default function LoanRequest() {
                   <span className="font-black text-lg">مكان وتاريخ التوقيع</span>
                 </div>
                 <div className="flex items-center gap-4">
-                  <span className="font-bold text-on-surface/60">عين كرشة في:</span>
+                  <span className="font-bold text-on-surface/60">{commune ? `${commune} في:` : 'حرر في:'}</span>
                   <input 
                     type="date"
                     className="flex-1 bg-surface-container-low border-2 border-transparent rounded-2xl px-6 py-4 font-bold focus:border-primary transition-all shadow-inner"

@@ -218,7 +218,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
       } else {
         localStorage.removeItem('current_user_profile');
       }
-    } catch {}
+    } catch { /* ignore storage write errors */ }
   }, []);
 
   const setRole = useCallback((role: UserRole, teacher?: Teacher | null, profile?: UserProfileData | null) => {
@@ -242,7 +242,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('role_changed'));
       }
-    } catch {}
+    } catch { /* ignore storage write errors */ }
   }, [setUserProfile]);
 
   const setTeacherLogin = useCallback((teacher: Teacher) => {
@@ -254,7 +254,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('role_changed'));
       }
-    } catch {}
+    } catch { /* ignore storage write errors */ }
   }, []);
 
   const [needsStatutorySetup, setNeedsStatutorySetup] = useState(false);
@@ -378,7 +378,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
           },
           { merge: true }
         );
-      } catch {}
+      } catch { /* ignore optional settings phone sync error */ }
     }
 
     let teacherObject: Teacher | null = null;
@@ -716,7 +716,7 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('role_changed'));
       }
-    } catch {}
+    } catch { /* ignore dispatchEvent error */ }
   }, [setUserProfile]);
 
   const baseRoleConfig = ROLE_CONFIGS[currentRole] || ROLE_CONFIGS.lab_manager;

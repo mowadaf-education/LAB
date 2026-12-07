@@ -8,17 +8,13 @@ import {
   Sparkles,
   Search,
   Trash2,
-  Printer,
   CheckCircle,
   Package,
-  Layers,
-  Download,
-  FileDown,
-  Eye
+  Layers
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { cn, formatSchoolWithCommune } from '../lib/utils';
-import { useSqlCollection } from '../hooks/useSqlCollection';
+import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
@@ -210,7 +206,7 @@ export default function GlasswareBreakage({ isNested = false }: { isNested?: boo
   const { openPrintPreview } = usePrintSettings();
   const { notify, confirm } = useFeedback();
   const { data: items, invalidate } = 
-    useSqlCollection<GlasswareItem>('glassware_inventory', '/api/db/glassware');
+    useFirestoreCollection<GlasswareItem>('glassware_inventory');
 
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState('');
@@ -231,7 +227,7 @@ export default function GlasswareBreakage({ isNested = false }: { isNested?: boo
       await createGlasswareBulk(INITIAL_GLASSWARE);
       await invalidate();
       notify('تمت إضافة 25 صنف بنجاح إلى سجل الزجاجيات!', 'success');
-    } catch (error) {
+    } catch {
       notify('حدث خطأ أثناء إضافة النماذج.', 'error');
     }
   };
@@ -239,7 +235,7 @@ export default function GlasswareBreakage({ isNested = false }: { isNested?: boo
   const handleUpdateItem = async (id: string, updates: Partial<GlasswareItem>) => {
     try {
       await updateGlassware(id, updates);
-    } catch (error) {
+    } catch {
       notify('فشل تحديث الصنف.', 'error');
     }
   };
@@ -255,7 +251,7 @@ export default function GlasswareBreakage({ isNested = false }: { isNested?: boo
       await deleteGlassware(id);
       await invalidate();
       notify('تم حذف الصنف بنجاح.', 'success');
-    } catch (error) {
+    } catch {
       notify('فشل حذف الصنف.', 'error');
     }
   };
@@ -274,7 +270,7 @@ export default function GlasswareBreakage({ isNested = false }: { isNested?: boo
       });
       await invalidate();
       notify('تمت إضافة قطعة جديدة.', 'success');
-    } catch (error) {
+    } catch {
       notify('فشل إضافة الصنف.', 'error');
     }
   };

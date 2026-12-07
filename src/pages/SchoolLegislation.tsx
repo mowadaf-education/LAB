@@ -125,7 +125,7 @@ export default function SchoolLegislation() {
   const fetchDocuments = async () => {
     setLoading(true);
     try {
-      let combinedDocs: LegislationDoc[] = [];
+      const combinedDocs: LegislationDoc[] = [];
 
       // 1. Fetch Public Official Legislation (Visible to all schools/users)
       try {
@@ -173,7 +173,7 @@ export default function SchoolLegislation() {
             combinedDocs.push(legDoc as LegislationDoc);
           }
         }
-      } catch (legacyErr) {
+      } catch {
         // Non-blocking
       }
 

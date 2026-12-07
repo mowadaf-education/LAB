@@ -62,7 +62,7 @@ class ErrorBoundary extends Component<Props, State> {
             firestoreDetails = parsed;
           }
         }
-      } catch (e) {
+      } catch {
         // Not a JSON error
       }
 

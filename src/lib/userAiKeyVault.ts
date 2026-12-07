@@ -498,7 +498,7 @@ export async function testUserAiKey(
           .collection(USER_AI_SECRETS_COLLECTION)
           .doc(uid)
           .set({ verifiedAt: FieldValue.serverTimestamp() }, { merge: true })
-          .catch(() => null);
+          .catch((): null => null);
       }
 
       return {

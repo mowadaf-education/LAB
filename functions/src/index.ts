@@ -1,7 +1,7 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
 import { initializeApp, getApps } from "firebase-admin/app";
-import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
+import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { GoogleGenAI } from "@google/genai";
 import { defineString } from "firebase-functions/params";
 import {
@@ -35,8 +35,8 @@ function getEncryptionSecret(): string {
 
 function formatTimestamp(val: unknown): string | null {
   if (!val) return null;
-  if (val instanceof Timestamp) {
-    return val.toDate().toISOString();
+  if (val instanceof Date) {
+    return val.toISOString();
   }
   if (typeof (val as { toDate?: () => Date }).toDate === "function") {
     try {

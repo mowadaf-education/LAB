@@ -11,7 +11,6 @@ import {
   GraduationCap,
   X,
   FileUp,
-  Upload,
   Filter,
   ArrowUpDown,
   ArrowUp,

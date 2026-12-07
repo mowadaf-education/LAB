@@ -206,7 +206,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
     if (claim.claimed && claim.claimedUid && claim.claimedUid !== loggedUser.uid) {
       try {
         await signOut(auth);
-      } catch {}
+      } catch { /* ignore signOut error before throwing */ }
       throw new Error(
         `هذا الرمز الوظيفي مرتبط مسبقاً بحساب آخر (${claim.claimedEmailHint || 'حساب مسجل'}). يرجى تسجيل الدخول بنفس الحساب المرتبط.`
       );

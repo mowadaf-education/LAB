@@ -4,7 +4,7 @@ import { auth, db } from '../firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
-import { useSqlCollection } from '../hooks/useSqlCollection';
+import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import * as XLSX from 'xlsx';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -29,7 +29,7 @@ import { ChevronUp, ChevronDown } from 'lucide-react';
 export type ChemicalStatusFilter = 'all' | 'danger' | 'expiring' | 'low' | 'incomplete' | 'duplicates';
 export type ChemicalStateFilter = 'all' | 'solid' | 'liquid' | 'gas';
 
-export function useChemicalsLogic(isNested = false) {
+export function useChemicalsLogic(_isNested = false) {
   const { schoolId, schoolName, directorate: stateName, commune, academicYear: contextAcademicYear, fiscalYear: contextFiscalYear, jobTitle, educationLevel, schoolLogo } = useSchool();
   const { userProfile } = useUserRole();
   const { openPrintPreview } = usePrintSettings();
@@ -106,7 +106,7 @@ export function useChemicalsLogic(isNested = false) {
     notes: ''
   });
 
-  const { data: chemicalsList, loading: chemicalsLoading, error, invalidate } = useSqlCollection<Chemical>('chemicals', '/api/db/chemicals');
+  const { data: chemicalsList, loading: chemicalsLoading, error, invalidate } = useFirestoreCollection<Chemical>('chemicals');
   
   useEffect(() => {
     if (!chemicalsLoading) {
@@ -313,7 +313,7 @@ export function useChemicalsLogic(isNested = false) {
       return;
     }
 
-    let targets: Chemical[] = [];
+    let targets: Chemical[];
     if (options.scope === 'selected' && selectedIds.length > 0) {
       const selectedSet = new Set(selectedIds);
       targets = chemicals.filter(c => selectedSet.has(c.id));
@@ -409,7 +409,7 @@ export function useChemicalsLogic(isNested = false) {
         name: (c.nameEn && c.nameAr && c.nameEn !== c.nameAr ? `${c.nameEn} (${c.nameAr})` : c.nameEn || c.nameAr).trim(),
       }));
 
-      let infoMap = new Map<string, ChemicalBatchIntelligenceItem>();
+      const infoMap = new Map<string, ChemicalBatchIntelligenceItem>();
 
       try {
         const batchResults = await getChemicalsBatchIntelligence(batchPayload);
@@ -418,8 +418,8 @@ export function useChemicalsLogic(isNested = false) {
             if (item?.id) infoMap.set(item.id, item);
           });
         }
-      } catch (error: any) {
-        const errorMessage = error?.message || String(error);
+      } catch (error: unknown) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
         if (errorMessage.includes('RESOURCE_EXHAUSTED') || errorMessage.includes('quota') || errorMessage.includes('429')) {
           stoppedByQuota = true;
           failCount += targets.length - processedCount;
@@ -928,21 +928,21 @@ export function useChemicalsLogic(isNested = false) {
         const wb = XLSX.read(bstr, { type: 'binary', cellDates: true });
         const wsname = wb.SheetNames[0];
         const ws = wb.Sheets[wsname];
-        const data = XLSX.utils.sheet_to_json(ws) as any[];
+        const data = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws);
 
-        const formatDate = (val: any) => {
+        const formatDate = (val: unknown) => {
           if (!val) return '';
           if (val instanceof Date) {
             return val.toISOString().split('T')[0];
           }
-          const d = new Date(val);
+          const d = typeof val === 'number' || typeof val === 'string' ? new Date(val) : new Date(NaN);
           if (!isNaN(d.getTime())) {
             return d.toISOString().split('T')[0];
           }
           return String(val).trim();
         };
 
-        const getVal = (item: any, keys: string[]) => {
+        const getVal = (item: Record<string, unknown>, keys: string[]): unknown => {
           const itemKeys = Object.keys(item);
           for (const key of keys) {
             const foundKey = itemKeys.find(k => k.toLowerCase().trim() === key.toLowerCase().trim());

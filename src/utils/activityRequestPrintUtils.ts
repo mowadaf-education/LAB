@@ -285,10 +285,10 @@ export function buildActivityRequestPrintHtml(options: ActivityRequestHtmlOption
   const school = options.schoolInfo || {};
   const country = escapeActivityHtml(school.country || 'الجمهورية الجزائرية الديمقراطية الشعبية');
   const ministry = escapeActivityHtml(school.ministry || 'وزارة التربية الوطنية');
-  const directorate = escapeActivityHtml(school.directorate || 'مديرية التربية لولاية أم البواقي');
-  const schoolName = school.school || 'متوسطة قطاف الطاهر - عين كرشة';
-  const commune = school.commune || 'عين كرشة';
-  const formattedSchool = escapeActivityHtml(formatSchoolWithCommune(schoolName, commune) || 'المؤسسة التعليمية');
+  const directorate = escapeActivityHtml(school.directorate || '');
+  const schoolName = school.school || '';
+  const commune = school.commune || '';
+  const formattedSchool = escapeActivityHtml(formatSchoolWithCommune(schoolName, commune));
   const laboratory = escapeActivityHtml(options.lab || school.laboratory || 'مخبر العلوم الفيزيائية و العلوم الطبيعية');
   const academicYear = escapeActivityHtml(school.academicYear || getCurrentAcademicYear(new Date(), true));
   const requestDateVal = options.requestDate || new Date().toISOString().split('T')[0];
@@ -529,7 +529,7 @@ export function buildActivityRequestPrintHtml(options: ActivityRequestHtmlOption
 
         ${s.showSignDateLine ? `
           <div class="sign-date-line">
-            حرر بـ : ${escapeActivityHtml(commune)} في : ${isBlank
+            ${commune.trim() ? `حرر بـ : ${escapeActivityHtml(commune.trim())} في : ` : 'حرر في : '}${isBlank
               ? '<span class="blank-date-line">&nbsp;</span>'
               : `<span dir="ltr">${escapeActivityHtml(options.signDate || requestDateVal)}</span>`}
           </div>
@@ -572,7 +572,7 @@ export function buildActivityRequestPrintHtml(options: ActivityRequestHtmlOption
   const totalSheets = s.pagesPerSheet === 1 ? s.copies : 1;
   const sheetsHtml = Array.from({ length: totalSheets }, (_, sheetIdx) => {
     const sheetNum = sheetIdx + 1;
-    let bodyInner = '';
+    let bodyInner: string;
     if (s.pagesPerSheet === 1) {
       const badge = s.copies > 1 ? `النسخة ${sheetNum} من ${s.copies}` : undefined;
       bodyInner = renderCardInner(badge, sheetNum, totalSheets);

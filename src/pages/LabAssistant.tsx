@@ -70,7 +70,7 @@ export default function LabAssistant() {
         } else {
           setMessages(prev => [...prev, { role: 'model', parts: 'عذراً، لم أتمكن من التعرف على محتوى الصورة بشكل دقيق. يرجى محاولة تصوير العنصر بشكل أوضح.' }]);
         }
-      } catch (error) {
+      } catch {
         setMessages(prev => [...prev, { role: 'model', parts: 'حدث خطأ أثناء تحليل الصورة.' }]);
       } finally {
         setLoading(false);
@@ -91,7 +91,7 @@ export default function LabAssistant() {
     try {
       const response = await chatWithLabAssistant(newMessages);
       setMessages(prev => [...prev, { role: 'model', parts: response }]);
-    } catch (error) {
+    } catch {
       setMessages(prev => [...prev, { role: 'model', parts: 'عذراً، حدث خطأ. حاول مرة أخرى.' }]);
     } finally {
       setLoading(false);

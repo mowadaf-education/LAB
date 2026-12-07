@@ -52,7 +52,7 @@ export default function UserAiKeyQuickPrompt({
       if (user) {
         getUserAiKeyStatus()
           .then((res) => setStatus(res))
-          .catch(() => null);
+          .catch((): null => null);
       } else {
         setStatus(null);
       }

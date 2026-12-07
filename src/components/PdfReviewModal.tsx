@@ -185,7 +185,7 @@ export default function PdfReviewModal() {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+      const idToken = await auth.currentUser?.getIdToken().catch((): null => null);
       if (idToken) {
         headers.Authorization = `Bearer ${idToken}`;
       }
@@ -196,7 +196,7 @@ export default function PdfReviewModal() {
       });
 
       if (!proxyResp.ok) {
-        const errJson = await proxyResp.json().catch(() => null);
+        const errJson = await proxyResp.json().catch((): null => null);
         throw new Error(errJson?.error || 'تعذر تحميل الوثيقة عبر وسيط الخادم الآمن.');
       }
 

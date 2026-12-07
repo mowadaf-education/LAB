@@ -91,9 +91,9 @@ export default function VirtualLab() {
       if (chemical.type === 'acid') newBalance -= 1;
       if (chemical.type === 'base') newBalance += 1;
 
-      let hasIndicator = container.state.hasIndicator || chemical.type === 'indicator';
+      const hasIndicator = container.state.hasIndicator || chemical.type === 'indicator';
       
-      let baseColor = container.state.color;
+      const baseColor = container.state.color;
       let addedColor = chemical.color;
       
       // Indicator logic (Phenolphthalein turns pink in base)
@@ -297,7 +297,7 @@ export default function VirtualLab() {
                    </motion.div>
                 )}
 
-                {containers.map((container, index) => {
+                {containers.map((container) => {
                   const isSelected = selectedContainerId === container.id;
                   
                   return (

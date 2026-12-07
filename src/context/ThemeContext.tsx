@@ -11,11 +11,15 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('theme');
-      if (stored) {
-        return stored === 'dark';
+      try {
+        const stored = window.localStorage.getItem('theme');
+        if (stored) {
+          return stored === 'dark';
+        }
+      } catch {
+        // Ignore restricted or unavailable localStorage
       }
-      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
     }
     return false;
   });
@@ -23,10 +27,18 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (isDarkMode) {
       document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
+      try {
+        window.localStorage.setItem('theme', 'dark');
+      } catch {
+        // Ignore QuotaExceededError or SecurityError
+      }
     } else {
       document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
+      try {
+        window.localStorage.setItem('theme', 'light');
+      } catch {
+        // Ignore QuotaExceededError or SecurityError
+      }
     }
   }, [isDarkMode]);
 

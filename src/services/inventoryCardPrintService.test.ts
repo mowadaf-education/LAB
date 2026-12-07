@@ -28,9 +28,9 @@ const SAMPLE_ITEM: InventoryItemForPrint = {
 };
 
 const SCHOOL_INFO = {
-  directorate: 'مديرية التربية لولاية أم البواقي',
-  schoolName: 'متوسطة قطاف الطاهر',
-  commune: 'عين كرشة',
+  directorate: 'مديرية التربية لولاية الجزائر',
+  schoolName: 'ثانوية نموذجية',
+  commune: 'الجزائر الوسطى',
   academicYear: '2026/2027',
 };
 

@@ -120,7 +120,7 @@ function clearCollectionOfflineCaches(colId: string, schoolId: string, uid?: str
   for (const key of candidateKeys) {
     try {
       localStorage.removeItem(key);
-    } catch {}
+    } catch { /* ignore storage removal errors */ }
   }
 }
 
@@ -193,7 +193,7 @@ export default function BackupCenter() {
         const updated = [nextEntry, ...prev].slice(0, 8);
         try {
           localStorage.setItem(historyStorageKey, JSON.stringify(updated));
-        } catch {}
+        } catch { /* ignore storage write errors */ }
         return updated;
       });
     },
@@ -204,7 +204,7 @@ export default function BackupCenter() {
     setCadence(next);
     try {
       localStorage.setItem(cadenceStorageKey, next);
-    } catch {}
+    } catch { /* ignore storage write errors */ }
   };
 
   // Scan all hybrid + Firestore collections + extra project sections for live counts, sizes & health scan
@@ -623,7 +623,7 @@ export default function BackupCenter() {
           try {
             const snap = await getDocs(getUserCollection(scopeId, colId));
             snap.docs.forEach((d) => docsToDelete.push(d.ref));
-          } catch {}
+          } catch { /* ignore missing or inaccessible scope collection */ }
         }
       }
 

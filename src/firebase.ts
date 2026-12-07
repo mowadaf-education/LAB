@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, setPersistence, browserLocalPersistence, initializeRecaptchaConfig } from 'firebase/auth';
+import { initializeRecaptchaConfig } from 'firebase/auth';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check';
 import { initializeFirestore, persistentLocalCache, getFirestore, doc, getDoc, getDocFromServer, collection, setLogLevel } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
@@ -7,6 +7,7 @@ import { getAnalytics } from 'firebase/analytics';
 import { getFunctions } from 'firebase/functions';
 import firebaseConfig from '../firebase-applet-config.json';
 import { awaitFraudDefenseSafely, resolveRecaptchaSiteKey } from './utils/fraudDefense';
+import { initializePersistentAuth } from './utils/authPersistence';
 
 // ── Logger داخلي لـ firebase.ts (يتجنب الاستيراد الدائري من loggingService) ──
 const _isDev = import.meta.env.DEV;
@@ -58,7 +59,7 @@ export const analytics = (() => {
 // Suppress Firestore offline warnings which are completely normal for a PWA
 setLogLevel('silent');
 
-export const auth = getAuth(app);
+export const auth = initializePersistentAuth(app);
 
 export const recaptchaSiteKey = resolveRecaptchaSiteKey({
   envSiteKey: import.meta.env.VITE_RECAPTCHA_SITE_KEY,
@@ -128,14 +129,11 @@ function initAppCheckOnce(): AppCheck | null {
   }
 }
 
-// Set persistence to LOCAL to handle mobile redirects better & pre-load Identity Platform Fraud Defense
+// Pre-load Identity Platform Fraud Defense without overriding auth persistence hierarchy
 export const fraudDefenseReady: Promise<boolean> =
   typeof window !== 'undefined'
     ? (async () => {
         try {
-          await setPersistence(auth, browserLocalPersistence).catch((err) => {
-            fbError('Error setting persistence:', err);
-          });
           if (recaptchaSiteKey) {
             await preloadEnterpriseRecaptchaScript(recaptchaSiteKey);
             initAppCheckOnce();
@@ -251,7 +249,15 @@ export const getUserCollection = (schoolId?: string | null, collectionName: stri
   const safeCollectionName = collectionName || 'reports';
   const effectiveSchoolId = (schoolId && schoolId !== 'school_001' && schoolId.trim() !== '')
     ? schoolId.trim()
-    : (auth.currentUser ? auth.currentUser.uid : (typeof localStorage !== 'undefined' ? localStorage.getItem('algeria_lab_school_id') || 'default_school' : 'default_school'));
+    : (auth.currentUser
+        ? auth.currentUser.uid
+        : (() => {
+            try {
+              return (typeof localStorage !== 'undefined' && localStorage.getItem('algeria_lab_school_id')) || 'default_school';
+            } catch {
+              return 'default_school';
+            }
+          })());
   const path = `schools/${effectiveSchoolId}/${safeCollectionName}`;
   fbLog(`DEBUG: Getting collection at path: ${path}`);
   return collection(db, 'schools', effectiveSchoolId, safeCollectionName);

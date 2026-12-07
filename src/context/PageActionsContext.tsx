@@ -254,7 +254,7 @@ export function PageActionsProvider({ children }: { children: React.ReactNode })
       extraExportItems: activeConfig.extraExportItems || [],
       extraImportItems: activeConfig.extraImportItems || [],
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [activeEntry?.token, activeSignature]);
 
   const invokeHandler = (
@@ -298,7 +298,7 @@ export function PageActionsProvider({ children }: { children: React.ReactNode })
       updateEntryMeta,
       unregisterEntry,
     }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
     [snapshot]
   );
 
@@ -333,7 +333,7 @@ export function useRegisterPageActions(config: PageActionsConfig, enabled = true
     return () => {
       ctx.unregisterEntry(token);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [ctx, enabled]);
 
   useEffect(() => {

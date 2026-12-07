@@ -130,7 +130,7 @@ export function parseLegislationFileInfo(file: File): Omit<BatchItem, 'id' | 'fi
 
   // 4. Detect Reference Number (e.g. رقم 24-15, رقم 123, N° 08-315, 23-45)
   let reference = '';
-  const refPattern = /(?:رقم|num[eé]ro|n[°o\.]?)\s*([0-9]+(?:\s*[-/]\s*[0-9]+)?)/i;
+  const refPattern = /(?:رقم|num[eé]ro|n[°o.]?)\s*([0-9]+(?:\s*[-/]\s*[0-9]+)?)/i;
   const refMatch = cleanName.match(refPattern);
   if (refMatch) {
     reference = `رقم ${refMatch[1].replace(/\s+/g, '')}`;
@@ -143,7 +143,7 @@ export function parseLegislationFileInfo(file: File): Omit<BatchItem, 'id' | 'fi
   }
 
   // 5. Detect Date
-  let detectedDate = '';
+  let detectedDate: string;
   // Try YYYY-MM-DD or YYYY/MM/DD
   const isoMatch = cleanName.match(/\b(19\d\d|20\d\d)[-/.](0[1-9]|1[0-2])[-/.](0[1-9]|[12]\d|3[01])\b/);
   if (isoMatch) {

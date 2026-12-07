@@ -53,7 +53,7 @@ export function sortGlasswareItems<T extends Partial<GlasswareItem>>(
   const dir = sortDirection === 'asc' ? 1 : -1;
 
   return [...items].sort((a, b) => {
-    let cmp = 0;
+    let cmp: number;
 
     if (sortField === 'quantity') {
       cmp = (Number(a.quantity) || 0) - (Number(b.quantity) || 0);

@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import {
   GLASSWARE_CATEGORIES,
-  GLASSWARE_CATALOG,
   GLASSWARE_IMAGE_MAP,
   GlasswareCatalogTemplate,
   GlasswareCategoryId,
