@@ -14,7 +14,8 @@ import {
   AiServiceError,
   formatGeminiHttpError,
   isStaticHostingHostname,
-  shouldAttemptExpressEndpoint,
+  resolveExpressApiUrl,
+  shouldAttemptConfiguredExpressApi,
   shouldDelegateExpressToCloudFunctions,
 } from '../utils/aiEndpointUtils';
 import { getCachedUserHasPersonalKey, getUserAiKeyEnvelopeForRequest } from './userAiKeyService';
@@ -178,8 +179,8 @@ function mapFirebaseFallbackError(err: unknown, isStaticHost: boolean): AiServic
 export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
   const hostname = getRuntimeHostname();
   const isStaticHost = isStaticHostingHostname(hostname);
-  const tryExpress = shouldAttemptExpressEndpoint(hostname);
-  const apiUrl = '/api/gemini';
+  const tryExpress = shouldAttemptConfiguredExpressApi(hostname);
+  const apiUrl = resolveExpressApiUrl('/api/gemini');
   const preferPersonalKey = getCachedUserHasPersonalKey();
 
   let token = '';
@@ -196,7 +197,8 @@ export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
         const headers: Record<string, string> = {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
         };
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
@@ -204,6 +206,7 @@ export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
 
         const res = await fetch(apiUrl, {
           method: 'POST',
+          credentials: 'include',
           headers,
           body: JSON.stringify({
             ...reqBody,
@@ -1404,8 +1407,8 @@ export async function identifyGlasswareWithAI(params: {
 }): Promise<any> {
   const hostname = getRuntimeHostname();
   const isStaticHost = isStaticHostingHostname(hostname);
-  const tryExpress = shouldAttemptExpressEndpoint(hostname);
-  const apiUrl = '/api/gemini/glassware-identify';
+  const tryExpress = shouldAttemptConfiguredExpressApi(hostname);
+  const apiUrl = resolveExpressApiUrl('/api/gemini/glassware-identify');
 
   const sanitizedQuery = params.query ? sanitizeInput(params.query, 900) : '';
   const safeImageBase64 = params.imageBase64 || '';
@@ -1444,6 +1447,7 @@ export async function identifyGlasswareWithAI(params: {
     const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch((): null => null) : null;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
     };
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
@@ -1451,6 +1455,7 @@ export async function identifyGlasswareWithAI(params: {
 
     const res = await fetch(apiUrl, {
       method: 'POST',
+      credentials: 'include',
       headers,
       body: JSON.stringify({
         query: sanitizedQuery,
@@ -2078,7 +2083,7 @@ export async function transcribeAudioWithAI(params: {
 }): Promise<{ text: string; keySource?: 'personal' | 'shared' }> {
   const hostname = getRuntimeHostname();
   const isStaticHost = isStaticHostingHostname(hostname);
-  const tryExpress = shouldAttemptExpressEndpoint(hostname);
+  const tryExpress = shouldAttemptConfiguredExpressApi(hostname);
 
   const invokeCloudFallback = async (): Promise<{ text: string; keySource?: 'personal' | 'shared' }> => {
     if (!auth?.currentUser) {
@@ -2114,13 +2119,15 @@ export async function transcribeAudioWithAI(params: {
     const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch((): null => null) : null;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
     };
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const res = await fetch('/api/gemini/transcribe', {
+    const res = await fetch(resolveExpressApiUrl('/api/gemini/transcribe'), {
       method: 'POST',
+      credentials: 'include',
       headers,
       body: JSON.stringify({
         audioBase64: params.audioBase64,
@@ -2170,7 +2177,7 @@ export async function generateSpeechWithAI(params: {
 }): Promise<{ audioBase64: string; mimeType: string; keySource?: 'personal' | 'shared' }> {
   const hostname = getRuntimeHostname();
   const isStaticHost = isStaticHostingHostname(hostname);
-  const tryExpress = shouldAttemptExpressEndpoint(hostname);
+  const tryExpress = shouldAttemptConfiguredExpressApi(hostname);
 
   const invokeCloudFallback = async (): Promise<{
     audioBase64: string;
@@ -2218,13 +2225,15 @@ export async function generateSpeechWithAI(params: {
     const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch((): null => null) : null;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
     };
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const res = await fetch('/api/gemini/tts', {
+    const res = await fetch(resolveExpressApiUrl('/api/gemini/tts'), {
       method: 'POST',
+      credentials: 'include',
       headers,
       body: JSON.stringify({
         text: params.text,
@@ -2295,7 +2304,7 @@ export async function searchWebGlasswareImages(params: {
   useAiExpansion?: boolean;
 }): Promise<WebGlasswareImageSearchResponse> {
   const hostname = getRuntimeHostname();
-  if (!shouldAttemptExpressEndpoint(hostname)) {
+  if (!shouldAttemptConfiguredExpressApi(hostname)) {
     throw new Error('البحث المباشر عن الصور على الويب يتطلب تشغيل المنصة عبر خادم التطبيق الكامل (API Backend).');
   }
 
@@ -2306,22 +2315,20 @@ export async function searchWebGlasswareImages(params: {
     }
   } catch { /* ignore token retrieval failure */ }
 
-  if (!token) {
-    throw new AiServiceError(formatGeminiHttpError(401, '', false), {
-      code: 'UNAUTHENTICATED',
-      statusCode: 401,
-    });
+  const preferPersonalKey = getCachedUserHasPersonalKey();
+  const encryptedEnvelope = token ? await getUserAiKeyEnvelopeForRequest().catch((): null => null) : null;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
   }
 
-  const preferPersonalKey = getCachedUserHasPersonalKey();
-  const encryptedEnvelope = await getUserAiKeyEnvelopeForRequest().catch((): null => null);
-
-  const res = await fetch('/api/glassware/web-image-search', {
+  const res = await fetch(resolveExpressApiUrl('/api/glassware/web-image-search'), {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
+    credentials: 'include',
+    headers,
     body: JSON.stringify({
       query: sanitizeInput(params.query || '', 240),
       designationFr: sanitizeInput(params.designationFr || '', 240),
@@ -2333,6 +2340,12 @@ export async function searchWebGlasswareImages(params: {
 
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401) {
+      throw new AiServiceError(formatGeminiHttpError(401, payload?.error, isStaticHostingHostname(hostname), payload?.code), {
+        code: 'UNAUTHENTICATED',
+        statusCode: 401,
+      });
+    }
     throw new Error(payload?.error || `تعذر إتمام البحث عن الصور على الويب (HTTP ${res.status}).`);
   }
 
@@ -2351,7 +2364,7 @@ export async function fetchWebGlasswareImageAsDataUrl(url: string): Promise<{
   bytes?: number;
 }> {
   const hostname = getRuntimeHostname();
-  if (!shouldAttemptExpressEndpoint(hostname)) {
+  if (!shouldAttemptConfiguredExpressApi(hostname)) {
     throw new Error('جلب الصور الخارجية يتطلب تشغيل المنصة عبر خادم التطبيق الكامل (API Backend).');
   }
 
@@ -2362,24 +2375,29 @@ export async function fetchWebGlasswareImageAsDataUrl(url: string): Promise<{
     }
   } catch { /* ignore token retrieval failure */ }
 
-  if (!token) {
-    throw new AiServiceError(formatGeminiHttpError(401, '', false), {
-      code: 'UNAUTHENTICATED',
-      statusCode: 401,
-    });
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch('/api/glassware/fetch-web-image', {
+  const res = await fetch(resolveExpressApiUrl('/api/glassware/fetch-web-image'), {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
+    credentials: 'include',
+    headers,
     body: JSON.stringify({ url: (url || '').trim() }),
   });
 
   const payload = await res.json().catch(() => ({}));
   if (!res.ok || !payload?.dataUrl) {
+    if (res.status === 401) {
+      throw new AiServiceError(formatGeminiHttpError(401, payload?.error, isStaticHostingHostname(hostname), payload?.code), {
+        code: 'UNAUTHENTICATED',
+        statusCode: 401,
+      });
+    }
     throw new Error(payload?.error || `تعذر جلب الصورة من الرابط المحدد (HTTP ${res.status}).`);
   }
 

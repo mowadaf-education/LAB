@@ -37,6 +37,7 @@ import {
   GlobalSystemConfig,
 } from '../../context/SystemConfigContext';
 import { cn } from '../../lib/utils';
+import { resolveExpressApiUrl } from '../../utils/aiEndpointUtils';
 import {
   AIInsightsResponse,
   Announcement,
@@ -393,14 +394,18 @@ export default function AdminSystemAndAudit({
   const handleRunLogAnomalyScan = async () => {
     setIsScanningAI(true);
     try {
-      const token = await auth.currentUser?.getIdToken();
-      if (!token) throw new Error('رمز المصادقة غير متوفر.');
-      const res = await fetch('/api/admin/ai-insights', {
+      const token = await auth.currentUser?.getIdToken().catch(() => '');
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await fetch(resolveExpressApiUrl('/api/admin/ai-insights'), {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        credentials: 'include',
+        headers,
         body: JSON.stringify({
           focus: 'audit_and_diagnostics_anomaly_scan',
           activityLogsSample: activityLogs.slice(0, 35).map((l) => ({

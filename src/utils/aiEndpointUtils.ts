@@ -35,6 +35,44 @@ export function shouldAttemptExpressEndpoint(hostname?: string | null): boolean 
   return !isStaticHostingHostname(hostname);
 }
 
+export function getConfiguredApiBaseUrl(override?: string | null): string {
+  const raw =
+    typeof override === 'string'
+      ? override
+      : (typeof import.meta !== 'undefined' &&
+          (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL) ||
+        '';
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && (host === 'localhost' || host === '127.0.0.1'))) {
+      return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+export function resolveExpressApiUrl(path: string, envApiBaseUrl?: string | null): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = getConfiguredApiBaseUrl(envApiBaseUrl);
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return base ? `${base}${normalizedPath}` : normalizedPath;
+}
+
+export function shouldAttemptConfiguredExpressApi(
+  hostname?: string | null,
+  envApiBaseUrl?: string | null
+): boolean {
+  if (getConfiguredApiBaseUrl(envApiBaseUrl)) {
+    return true;
+  }
+  return shouldAttemptExpressEndpoint(hostname);
+}
+
 export function shouldDelegateExpressToCloudFunctions(
   status: number,
   errorCode?: string | null,

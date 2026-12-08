@@ -1,6 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import { adminAuth, getAdminFirestore } from '../lib/firebase-admin.ts';
 import { DecodedIdToken } from 'firebase-admin/auth';
+import {
+  getConfiguredCorsOrigins,
+  verifySessionCookieForRequest,
+  type SessionCookieVerificationDeps,
+} from '../lib/sessionVerification.ts';
 
 export interface AuthRequest extends Request {
   user?: DecodedIdToken;
@@ -66,38 +71,78 @@ export async function resolveVerifiedSchoolId(
   }
 }
 
-export const requireAuth = async (
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction
-) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Unauthorized: Missing or invalid authorization token.' });
-  }
+export interface RequireAuthDeps {
+  verifyBearerTokenFn?: (token: string) => Promise<DecodedIdToken>;
+  verifySessionCookieFn?: (
+    req: Pick<Request, 'headers' | 'method'>,
+    res: Pick<Response, 'setHeader'>,
+    configuredCorsOrigins: string[],
+    deps?: SessionCookieVerificationDeps
+  ) => ReturnType<typeof verifySessionCookieForRequest>;
+  lookupSchoolId?: (targetUid: string) => Promise<string | undefined>;
+  configuredCorsOrigins?: string[];
+}
 
-  const token = authHeader.split('Bearer ')[1].trim();
-  try {
-    const decodedToken = await adminAuth.verifyIdToken(token);
+export function createRequireAuth(deps: RequireAuthDeps = {}) {
+  return async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const authHeader = req.headers.authorization;
+    let decodedToken: DecodedIdToken;
+
+    if (typeof authHeader === 'string' && authHeader.length > 0) {
+      if (!authHeader.startsWith('Bearer ')) {
+        return res.status(401).json({ error: 'Unauthorized: Missing or invalid authorization token.' });
+      }
+      const token = authHeader.slice('Bearer '.length).trim();
+      if (!token) {
+        return res.status(401).json({ error: 'Unauthorized: Empty authorization token.' });
+      }
+      try {
+        const verifyBearer = deps.verifyBearerTokenFn || ((t: string) => adminAuth.verifyIdToken(t));
+        decodedToken = await verifyBearer(token);
+      } catch (error) {
+        console.error('Error verifying Firebase ID token in requireAuth:', error);
+        return res.status(401).json({ error: 'Unauthorized: Invalid or expired token.' });
+      }
+    } else {
+      const configuredOrigins = deps.configuredCorsOrigins || getConfiguredCorsOrigins();
+      const verifyCookie = deps.verifySessionCookieFn || verifySessionCookieForRequest;
+      const cookieResult = await verifyCookie(req, res, configuredOrigins);
+
+      if (!cookieResult.ok) {
+        if (cookieResult.reason === 'csrf') {
+          return res.status(403).json({ error: 'Forbidden: Invalid session request origin.' });
+        }
+        return res.status(401).json({ error: 'Unauthorized: Missing or invalid authentication session.' });
+      }
+      decodedToken = cookieResult.decodedToken;
+    }
+
     req.user = decodedToken;
 
     const normalizedEmail = (decodedToken.email || '').trim().toLowerCase();
-    const isVerifiedOwner = Boolean(normalizedEmail === 'lab.education.dz@gmail.com' && decodedToken.email_verified === true);
+    const isVerifiedOwner = Boolean(
+      normalizedEmail === 'lab.education.dz@gmail.com' && decodedToken.email_verified === true
+    );
     req.isOwner = isVerifiedOwner;
     req.isAdmin = Boolean(decodedToken.admin === true || isVerifiedOwner);
 
     const headerSchoolId = req.headers['x-school-id'] ? String(req.headers['x-school-id']) : undefined;
 
     try {
-      req.schoolId = await resolveVerifiedSchoolId(decodedToken.uid, headerSchoolId, req.isAdmin);
+      req.schoolId = await resolveVerifiedSchoolId(
+        decodedToken.uid,
+        headerSchoolId,
+        req.isAdmin,
+        deps.lookupSchoolId
+      );
     } catch (mismatchErr: unknown) {
-      const message = mismatchErr instanceof Error ? mismatchErr.message : 'Forbidden: Access to this school is denied.';
+      const message =
+        mismatchErr instanceof Error ? mismatchErr.message : 'Forbidden: Access to this school is denied.';
       return res.status(403).json({ error: message });
     }
 
     next();
-  } catch (error) {
-    console.error('Error verifying Firebase ID token in requireAuth:', error);
-    return res.status(401).json({ error: 'Unauthorized: Invalid or expired token.' });
-  }
-};
+  };
+}
+
+export const requireAuth = createRequireAuth();

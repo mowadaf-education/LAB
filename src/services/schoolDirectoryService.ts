@@ -1,5 +1,9 @@
 // Client-side lightweight school directory service with Wilaya caching
 import { auth } from '../firebase';
+import {
+  resolveExpressApiUrl,
+  shouldAttemptConfiguredExpressApi,
+} from '../utils/aiEndpointUtils';
 
 export interface WilayaSummary {
   id: string;
@@ -62,8 +66,17 @@ export async function getWilayasList(): Promise<WilayaSummary[]> {
     // Ignore localStorage parse error
   }
 
+  if (!shouldAttemptConfiguredExpressApi()) {
+    return [];
+  }
+
   try {
-    const res = await fetch('/api/schools/wilayas');
+    const res = await fetch(resolveExpressApiUrl('/api/schools/wilayas'), {
+      credentials: 'include',
+      headers: {
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+    });
     if (res.ok) {
       const data = (await res.json()) as WilayaSummary[];
       if (Array.isArray(data) && data.length > 0) {
@@ -105,8 +118,20 @@ export async function getWilayaDetail(wilayaId: string): Promise<WilayaDetail | 
     // Ignore localStorage parse error
   }
 
+  if (!shouldAttemptConfiguredExpressApi()) {
+    return null;
+  }
+
   try {
-    const res = await fetch(`/api/schools/wilaya/${encodeURIComponent(wilayaId)}`);
+    const res = await fetch(
+      resolveExpressApiUrl(`/api/schools/wilaya/${encodeURIComponent(wilayaId)}`),
+      {
+        credentials: 'include',
+        headers: {
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+      }
+    );
     if (res.ok) {
       const detail = (await res.json()) as WilayaDetail;
       cachedWilayasDetail.set(wilayaId, detail);
@@ -132,16 +157,22 @@ export async function findBestMatchingSchool(
 ): Promise<SchoolSearchMatch | null> {
   if (!suggestion?.name?.trim()) return null;
 
-  try {
-    const token = await auth.currentUser?.getIdToken();
-    if (!token) return null;
+  if (!shouldAttemptConfiguredExpressApi()) return null;
 
-    const response = await fetch('/api/schools/search', {
+  try {
+    const token = await auth.currentUser?.getIdToken().catch(() => '');
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    const response = await fetch(resolveExpressApiUrl('/api/schools/search'), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
+      credentials: 'include',
+      headers,
       body: JSON.stringify({ suggestion }),
     });
 

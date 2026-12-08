@@ -29,6 +29,7 @@ import {
 import { auth } from '../../firebase';
 import { ROLE_CONFIGS, UserRole } from '../../context/UserRoleContext';
 import { cn } from '../../lib/utils';
+import { resolveExpressApiUrl } from '../../utils/aiEndpointUtils';
 import {
   AdminUser,
   AdminWorkspaceId,
@@ -185,10 +186,7 @@ export default function AdminExecutiveOverview({
     setIsLoadingAI(true);
     setAiError(null);
     try {
-      const token = await auth.currentUser?.getIdToken();
-      if (!token) {
-        throw new Error('تعذر الحصول على رمز المصادقة. يرجى إعادة تسجيل الدخول.');
-      }
+      const token = await auth.currentUser?.getIdToken().catch(() => '');
 
       const lowStockCount = chemicals.filter(
         (c) => Number(c.quantity ?? 0) <= Number(c.minQuantity ?? 5)
@@ -242,12 +240,18 @@ export default function AdminExecutiveOverview({
         },
       };
 
-      const res = await fetch('/api/admin/ai-insights', {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
+      const res = await fetch(resolveExpressApiUrl('/api/admin/ai-insights'), {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        credentials: 'include',
+        headers,
         body: JSON.stringify(snapshot),
       });
 

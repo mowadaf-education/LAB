@@ -243,3 +243,54 @@ test('syncServerSessionCookie deduplicates redundant cookie writes for the same 
     resetServerCookieSessionCacheForTest();
   }
 });
+
+test('session cookie sync skips static GitHub Pages host without apiBaseUrl and targets configured remote API when set', async () => {
+  resetServerCookieSessionCacheForTest();
+  const requestedUrls: string[] = [];
+
+  const mockFetch = (async (input: RequestInfo | URL) => {
+    requestedUrls.push(String(input));
+    return new Response(
+      JSON.stringify({ ok: true, authenticated: false }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  const mockUser = {
+    uid: 'uid-gh-1',
+    isAnonymous: false,
+    refreshToken: 'refresh-gh-1',
+    getIdToken: async () => 'id-token-gh-1',
+    toJSON: () => ({ stsTokenManager: { refreshToken: 'refresh-gh-1' } }),
+  } as any;
+
+  try {
+    // Pure static host without VITE_API_BASE_URL: skips /api/auth/session cleanly
+    const skippedSync = await syncServerSessionCookie(mockUser, {
+      fetchFn: mockFetch,
+      hostname: 'mowadaf-education.github.io',
+      apiBaseUrl: '',
+    });
+    assert.equal(skippedSync, false);
+    assert.equal(requestedUrls.length, 0);
+
+    // GitHub Pages with configured Cloud Run API base URL: syncs and clears via remote endpoint
+    const syncedRemote = await syncServerSessionCookie(mockUser, {
+      fetchFn: mockFetch,
+      hostname: 'mowadaf-education.github.io',
+      apiBaseUrl: 'https://lab-api.europe-west2.run.app/',
+    });
+    assert.equal(syncedRemote, true);
+    await clearServerSessionCookie({
+      fetchFn: mockFetch,
+      hostname: 'mowadaf-education.github.io',
+      apiBaseUrl: 'https://lab-api.europe-west2.run.app/',
+    });
+    assert.deepEqual(requestedUrls, [
+      'https://lab-api.europe-west2.run.app/api/auth/session',
+      'https://lab-api.europe-west2.run.app/api/auth/session',
+    ]);
+  } finally {
+    resetServerCookieSessionCacheForTest();
+  }
+});

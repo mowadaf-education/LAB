@@ -181,7 +181,7 @@ export function verifySessionMutationCsrf(
       if (expectedHosts.has(originUrl.host.toLowerCase())) {
         return true;
       }
-      if (configuredCorsOrigins.length > 0 && isCorsOriginAllowed(originHeader, configuredCorsOrigins)) {
+      if (isCorsOriginAllowed(originHeader, configuredCorsOrigins)) {
         return true;
       }
     } catch {
@@ -194,7 +194,10 @@ export function verifySessionMutationCsrf(
   if (refererHeader) {
     try {
       const refererUrl = new URL(refererHeader);
-      if (expectedHosts.has(refererUrl.host.toLowerCase())) {
+      if (
+        expectedHosts.has(refererUrl.host.toLowerCase()) ||
+        isCorsOriginAllowed(refererUrl.origin, configuredCorsOrigins)
+      ) {
         return true;
       }
     } catch {

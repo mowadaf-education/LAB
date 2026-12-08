@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatGeminiHttpError,
+  getConfiguredApiBaseUrl,
   isCorsOriginAllowed,
   isStaticHostingHostname,
+  resolveExpressApiUrl,
+  shouldAttemptConfiguredExpressApi,
   shouldAttemptExpressEndpoint,
   shouldDelegateExpressToCloudFunctions,
 } from './aiEndpointUtils';
@@ -22,6 +25,21 @@ test('shouldAttemptExpressEndpoint skips same-origin /api on GitHub Pages static
     shouldAttemptExpressEndpoint('ais-pre-taasz6avz63v2tmlffkref-711250098837.europe-west2.run.app'),
     true
   );
+});
+
+test('shouldAttemptConfiguredExpressApi and resolveExpressApiUrl enable static hosts when VITE_API_BASE_URL is configured', () => {
+  assert.equal(shouldAttemptConfiguredExpressApi('mowadaf-education.github.io', ''), false);
+  assert.equal(
+    shouldAttemptConfiguredExpressApi('mowadaf-education.github.io', 'https://api.example.run.app/'),
+    true
+  );
+  assert.equal(getConfiguredApiBaseUrl('https://api.example.run.app/'), 'https://api.example.run.app');
+  assert.equal(getConfiguredApiBaseUrl('http://insecure.example.com'), '');
+  assert.equal(
+    resolveExpressApiUrl('/api/auth/session', 'https://api.example.run.app/'),
+    'https://api.example.run.app/api/auth/session'
+  );
+  assert.equal(resolveExpressApiUrl('/api/auth/session', ''), '/api/auth/session');
 });
 
 test('shouldDelegateExpressToCloudFunctions handles 404/405, non-JSON responses, and 503 vault delegation', () => {

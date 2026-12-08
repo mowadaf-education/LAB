@@ -56,6 +56,7 @@ import {
   searchArabicPdfPages,
   type ArabicSearchPageMatch,
 } from '../utils/pdfViewerUtils';
+import { resolveExpressApiUrl } from '../utils/aiEndpointUtils';
 
 interface PdfDocMetadataInfo {
   author?: string;
@@ -184,13 +185,15 @@ export default function PdfReviewModal() {
     const loadViaServerProxy = async (targetUrl: string): Promise<{ bytes: Uint8Array; mime: string }> => {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
       };
       const idToken = await auth.currentUser?.getIdToken().catch((): null => null);
       if (idToken) {
         headers.Authorization = `Bearer ${idToken}`;
       }
-      const proxyResp = await fetch('/api/pdf-proxy', {
+      const proxyResp = await fetch(resolveExpressApiUrl('/api/pdf-proxy'), {
         method: 'POST',
+        credentials: 'include',
         headers,
         body: JSON.stringify({ url: targetUrl }),
       });

@@ -14,7 +14,10 @@ import {
   onAuthStateChanged,
   signOut,
 } from 'firebase/auth';
-import { shouldAttemptExpressEndpoint } from './aiEndpointUtils';
+import {
+  resolveExpressApiUrl,
+  shouldAttemptConfiguredExpressApi,
+} from './aiEndpointUtils';
 
 export interface StorageProbeTarget {
   getItem(key: string): string | null;
@@ -64,6 +67,7 @@ export interface ServerSessionUserJson {
 export interface SessionSyncDeps {
   fetchFn?: typeof fetch;
   hostname?: string;
+  apiBaseUrl?: string | null;
   timeoutMs?: number;
 }
 
@@ -102,21 +106,22 @@ export async function fetchServerSessionUserJson(
   deps: SessionSyncDeps = {}
 ): Promise<ServerSessionUserJson | null> {
   const hostname = resolveRuntimeHostname(deps.hostname);
-  if (!shouldAttemptExpressEndpoint(hostname)) return null;
+  if (!shouldAttemptConfiguredExpressApi(hostname, deps.apiBaseUrl)) return null;
 
   const fetchImpl = deps.fetchFn || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
   if (!fetchImpl) return null;
 
   const controller = new AbortController();
-  const timeoutMs = deps.timeoutMs ?? 4500;
+  const timeoutMs = deps.timeoutMs ?? 8000;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetchImpl('/api/auth/session', {
+    const response = await fetchImpl(resolveExpressApiUrl('/api/auth/session', deps.apiBaseUrl), {
       method: 'GET',
       credentials: 'include',
       headers: {
         Accept: 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
       },
       signal: controller.signal,
     });
@@ -151,7 +156,7 @@ async function postServerSessionToken(
   deps: SessionSyncDeps = {}
 ): Promise<boolean> {
   const hostname = resolveRuntimeHostname(deps.hostname);
-  if (!shouldAttemptExpressEndpoint(hostname)) return false;
+  if (!shouldAttemptConfiguredExpressApi(hostname, deps.apiBaseUrl)) return false;
 
   const fetchImpl = deps.fetchFn || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
   if (!fetchImpl || !uid || !idToken || !refreshToken) return false;
@@ -166,9 +171,9 @@ async function postServerSessionToken(
 
   const syncPromise = (async () => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? 4500);
+    const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? 8000);
     try {
-      const response = await fetchImpl('/api/auth/session', {
+      const response = await fetchImpl(resolveExpressApiUrl('/api/auth/session', deps.apiBaseUrl), {
         method: 'POST',
         credentials: 'include',
         headers: {
@@ -238,16 +243,16 @@ export async function clearServerSessionCookie(deps: SessionSyncDeps = {}): Prom
   serverCookieMemoryCache.clear();
 
   const hostname = resolveRuntimeHostname(deps.hostname);
-  if (!shouldAttemptExpressEndpoint(hostname)) return;
+  if (!shouldAttemptConfiguredExpressApi(hostname, deps.apiBaseUrl)) return;
 
   const fetchImpl = deps.fetchFn || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
   if (!fetchImpl) return;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? 3500);
+  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? 5000);
 
   try {
-    await fetchImpl('/api/auth/session', {
+    await fetchImpl(resolveExpressApiUrl('/api/auth/session', deps.apiBaseUrl), {
       method: 'DELETE',
       credentials: 'include',
       headers: {
@@ -285,7 +290,7 @@ export class ServerCookiePersistence {
     if (typeof window === 'undefined' || typeof fetch !== 'function') {
       return false;
     }
-    return shouldAttemptExpressEndpoint(window.location?.hostname || '');
+    return shouldAttemptConfiguredExpressApi(window.location?.hostname || '');
   }
 
   async _get(key: string): Promise<ServerSessionUserJson | null> {

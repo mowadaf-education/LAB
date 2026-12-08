@@ -6,7 +6,10 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { RegisteredSchool, RegisteredSchoolSummary } from '../types/school';
-import { shouldAttemptExpressEndpoint } from '../utils/aiEndpointUtils';
+import {
+  resolveExpressApiUrl,
+  shouldAttemptConfiguredExpressApi,
+} from '../utils/aiEndpointUtils';
 
 /**
  * Normalizes Arabic text for flexible matching across variations in spelling,
@@ -94,24 +97,27 @@ async function fetchRegisteredSchoolsPage(params: {
   page?: number;
   limit?: number;
 }): Promise<{ schools: RegisteredSchoolSummary[]; hasMore: boolean }> {
-  if (!shouldAttemptExpressEndpoint()) {
+  if (!shouldAttemptConfiguredExpressApi()) {
     return { schools: [], hasMore: false };
   }
   const currentUser = auth.currentUser;
-  if (!currentUser) {
-    return { schools: [], hasMore: false };
-  }
-  const token = await currentUser.getIdToken();
+  const token = currentUser ? await currentUser.getIdToken().catch(() => '') : '';
   const qs = new URLSearchParams();
   if (params.wilaya) qs.set('wilaya', params.wilaya);
   if (params.q) qs.set('q', params.q);
   if (params.page) qs.set('page', String(params.page));
   if (params.limit) qs.set('limit', String(params.limit));
 
-  const resp = await fetch(`/api/schools/registered?${qs.toString()}`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const resp = await fetch(resolveExpressApiUrl(`/api/schools/registered?${qs.toString()}`), {
+    credentials: 'include',
+    headers,
   });
   if (!resp.ok) {
     return { schools: [], hasMore: false };

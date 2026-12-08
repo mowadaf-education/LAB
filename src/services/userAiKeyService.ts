@@ -26,7 +26,8 @@ import {
 import {
   AiServiceError,
   isStaticHostingHostname,
-  shouldAttemptExpressEndpoint,
+  resolveExpressApiUrl,
+  shouldAttemptConfiguredExpressApi,
   shouldDelegateExpressToCloudFunctions,
 } from '../utils/aiEndpointUtils';
 import { getFraudDefenseAuthErrorMessage } from '../utils/fraudDefense';
@@ -389,20 +390,19 @@ async function callExpressKeyEndpoint<T>(
   body?: Record<string, unknown>
 ): Promise<{ delegateToFunctions: boolean; data?: T }> {
   const user = auth.currentUser;
-  if (!user) {
-    throw new AiServiceError('يرجى تسجيل الدخول أولاً.', {
-      code: 'UNAUTHENTICATED',
-      statusCode: 401,
-    });
+  const token = user ? await user.getIdToken().catch(() => '') : '';
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
   }
 
-  const token = await user.getIdToken();
-  const res = await fetch(path, {
+  const res = await fetch(resolveExpressApiUrl(path), {
     method,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
+    headers,
+    credentials: 'include',
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
 
@@ -433,7 +433,7 @@ export async function getUserAiKeyStatus(): Promise<UserAiKeyStatus> {
   }
 
   const hostname = getRuntimeHostname();
-  if (shouldAttemptExpressEndpoint(hostname)) {
+  if (shouldAttemptConfiguredExpressApi(hostname)) {
     try {
       const expressRes = await callExpressKeyEndpoint<UserAiKeyStatus>('GET', '/api/user/ai-key');
       if (!expressRes.delegateToFunctions && expressRes.data) {
@@ -505,7 +505,7 @@ export async function saveUserAiKey(rawApiKey: string): Promise<UserAiKeyStatus>
   }
 
   const hostname = getRuntimeHostname();
-  if (shouldAttemptExpressEndpoint(hostname)) {
+  if (shouldAttemptConfiguredExpressApi(hostname)) {
     const expressRes = await callExpressKeyEndpoint<UserAiKeyStatus>('PUT', '/api/user/ai-key', {
       apiKey: validation.cleaned,
     });
@@ -540,7 +540,7 @@ export async function testUserAiKey(candidateApiKey?: string): Promise<UserAiKey
   }
 
   const hostname = getRuntimeHostname();
-  if (shouldAttemptExpressEndpoint(hostname)) {
+  if (shouldAttemptConfiguredExpressApi(hostname)) {
     const body: Record<string, unknown> = {};
     if (trimmed) {
       body.apiKey = trimmed;
@@ -580,7 +580,7 @@ export async function testUserAiKey(candidateApiKey?: string): Promise<UserAiKey
 export async function deleteUserAiKey(): Promise<UserAiKeyStatus> {
   const user = auth.currentUser;
   const hostname = getRuntimeHostname();
-  if (shouldAttemptExpressEndpoint(hostname)) {
+  if (shouldAttemptConfiguredExpressApi(hostname)) {
     const expressRes = await callExpressKeyEndpoint<UserAiKeyStatus>('DELETE', '/api/user/ai-key');
     if (!expressRes.delegateToFunctions && expressRes.data) {
       if (expressRes.data.storageMode === 'client_firestore' && user?.uid) {

@@ -8,6 +8,7 @@ import { createGlasswareWebRouter } from './server/routes/glasswareWebRoutes.ts'
 import { createPdfProxyRouter } from './server/routes/pdfProxyRoutes.ts';
 import { createSchoolsRouter } from './server/routes/schoolsRoutes.ts';
 import { createAuthSessionRouter } from './server/routes/authSessionRoutes.ts';
+import { getConfiguredCorsOrigins } from './server/lib/sessionVerification.ts';
 
 async function startServer() {
   const app = express();
@@ -16,10 +17,7 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '10mb' }));
 
-  const configuredCorsOrigins = [
-    process.env.APP_URL,
-    process.env.CORS_ORIGIN,
-  ].filter((v): v is string => Boolean(v && v.trim()));
+  const configuredCorsOrigins = getConfiguredCorsOrigins();
 
   app.use('/api', (req: Request, res: Response, next: NextFunction) => {
     const requestOrigin = req.headers.origin;
