@@ -3,8 +3,8 @@ import { PrintSettings, DEFAULT_PRINT_SETTINGS, PrintPreviewData } from '../type
 import { useSchool } from './SchoolContext';
 import { useUserRole } from './UserRoleContext';
 import { PrintService } from '../services/printService';
-import { auth, db } from '../firebase';
-import { onAuthStateChanged } from 'firebase/auth';
+import { auth, authPersistenceReady, db } from '../firebase';
+import { attachAuthStateObserver } from '../utils/authPersistence';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import {
   resolveActiveAcademicYear,
@@ -241,19 +241,23 @@ export function PrintSettingsProvider({ children }: { children: React.ReactNode 
       }
     };
 
-    const unsub = onAuthStateChanged(auth, (user) => {
-      if (user) {
-        loadCloudSettings(user.uid);
-      } else if (active) {
-        setSettings({
-          ...DEFAULT_PRINT_SETTINGS,
-          signatures: {
-            ...DEFAULT_PRINT_SETTINGS.signatures,
-            labManagerTitle: resolveProfileLabRank([latestProfileRankRef.current.profileGrade, latestProfileRankRef.current.jobTitle])
-          }
-        });
-      }
-    });
+    const unsub = attachAuthStateObserver(
+      auth,
+      (user) => {
+        if (user) {
+          loadCloudSettings(user.uid);
+        } else if (active) {
+          setSettings({
+            ...DEFAULT_PRINT_SETTINGS,
+            signatures: {
+              ...DEFAULT_PRINT_SETTINGS.signatures,
+              labManagerTitle: resolveProfileLabRank([latestProfileRankRef.current.profileGrade, latestProfileRankRef.current.jobTitle])
+            }
+          });
+        }
+      },
+      { persistenceReady: authPersistenceReady }
+    );
 
     return () => {
       active = false;

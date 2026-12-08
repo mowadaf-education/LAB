@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
-import { onAuthStateChanged } from 'firebase/auth';
 import { getDocs, writeBatch } from 'firebase/firestore';
 import {
   AlertTriangle,
@@ -25,7 +24,8 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { db, auth, getUserCollection } from '../firebase';
+import { db, auth, authPersistenceReady, getUserCollection } from '../firebase';
+import { attachAuthStateObserver } from '../utils/authPersistence';
 import { queryClient } from '../lib/queryClient';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
@@ -163,10 +163,13 @@ export default function BackupCenter() {
   const [cadence, setCadence] = useState<ReminderCadence>('weekly');
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setAuthUid(user?.uid || null);
-    });
-    return () => unsub();
+    return attachAuthStateObserver(
+      auth,
+      (user) => {
+        setAuthUid(user?.uid || null);
+      },
+      { persistenceReady: authPersistenceReady }
+    );
   }, []);
 
   useEffect(() => {

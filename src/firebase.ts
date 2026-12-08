@@ -327,8 +327,8 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     const domainMsg = "نطاق هذا الموقع غير مصرح به في إعدادات Firebase. يرجى إضافة النطاقات التالية إلى Authorized Domains في Firebase Console:";
     const domains = [
       window.location.hostname,
-      "ais-dev-szpfy7hlvbt6f6dfitbcum-711250098837.europe-west2.run.app",
-      "ais-pre-szpfy7hlvbt6f6dfitbcum-711250098837.europe-west2.run.app"
+      "ais-dev-taasz6avz63v2tmlffkref-711250098837.europe-west2.run.app",
+      "ais-pre-taasz6avz63v2tmlffkref-711250098837.europe-west2.run.app"
     ].join(', ');
     
     throw new Error(JSON.stringify({

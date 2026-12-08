@@ -2,8 +2,8 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { logger } from '../services/loggingService';
 import { useSchool } from '../context/SchoolContext';
 import { onSnapshot, doc, writeBatch, serverTimestamp, getDocs } from 'firebase/firestore';
-import { db, getUserCollection, auth, isProjectOwner } from '../firebase';
-import { onAuthStateChanged } from 'firebase/auth';
+import { db, getUserCollection, auth, authPersistenceReady, isProjectOwner } from '../firebase';
+import { attachAuthStateObserver } from '../utils/authPersistence';
 import { useNavigate } from 'react-router-dom';
 import { useRegisterPageAi } from '../context/PageAiContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
@@ -184,10 +184,13 @@ export default function Dashboard() {
 
   useEffect(() => {
     setIsOwner(isProjectOwner(auth.currentUser));
-    const unsubAuth = onAuthStateChanged(auth, (u) => {
-      setIsOwner(isProjectOwner(u));
-    });
-    return () => unsubAuth();
+    return attachAuthStateObserver(
+      auth,
+      (u) => {
+        setIsOwner(isProjectOwner(u));
+      },
+      { persistenceReady: authPersistenceReady }
+    );
   }, []);
 
   // Firestore Subscriptions

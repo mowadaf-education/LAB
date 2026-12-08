@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
-import { db, auth } from '../firebase';
+import { db, auth, authPersistenceReady } from '../firebase';
+import { attachAuthStateObserver } from '../utils/authPersistence';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
 
@@ -13,10 +13,13 @@ export default function FirebaseSetup({ onComplete }: { onComplete?: () => void 
   onCompleteRef.current = onComplete;
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setAuthUid(u?.uid || null);
-    });
-    return () => unsub();
+    return attachAuthStateObserver(
+      auth,
+      (u) => {
+        setAuthUid(u?.uid || null);
+      },
+      { persistenceReady: authPersistenceReady }
+    );
   }, []);
 
   useEffect(() => {

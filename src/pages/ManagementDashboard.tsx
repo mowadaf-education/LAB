@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import { useUserRole } from '../context/UserRoleContext';
 import { useSystemConfig } from '../context/SystemConfigContext';
-import { auth, isProjectOwner } from '../firebase';
-import { onAuthStateChanged } from 'firebase/auth';
+import { auth, authPersistenceReady, isProjectOwner } from '../firebase';
+import { attachAuthStateObserver } from '../utils/authPersistence';
 import {
   Settings,
   Database,
@@ -183,10 +183,13 @@ export default function ManagementDashboard() {
 
   useEffect(() => {
     setIsOwner(isProjectOwner(auth.currentUser));
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setIsOwner(isProjectOwner(user));
-    });
-    return () => unsub();
+    return attachAuthStateObserver(
+      auth,
+      (user) => {
+        setIsOwner(isProjectOwner(user));
+      },
+      { persistenceReady: authPersistenceReady }
+    );
   }, []);
 
   const visibleSections = useMemo(() => {

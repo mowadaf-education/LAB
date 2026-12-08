@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
+import type { User } from 'firebase/auth';
 import {
   AlertCircle,
   CheckCircle2,
@@ -13,7 +13,8 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
-import { auth } from '../firebase';
+import { auth, authPersistenceReady } from '../firebase';
+import { attachAuthStateObserver } from '../utils/authPersistence';
 import {
   deleteUserAiKey,
   getUserAiKeyStatus,
@@ -47,16 +48,20 @@ export default function UserAiKeyQuickPrompt({
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   useEffect(() => {
-    const unsubAuth = onAuthStateChanged(auth, (user) => {
-      setAuthUser(user);
-      if (user) {
-        getUserAiKeyStatus()
-          .then((res) => setStatus(res))
-          .catch((): null => null);
-      } else {
-        setStatus(null);
-      }
-    });
+    const unsubAuth = attachAuthStateObserver(
+      auth,
+      (user) => {
+        setAuthUser(user);
+        if (user) {
+          getUserAiKeyStatus()
+            .then((res) => setStatus(res))
+            .catch((): null => null);
+        } else {
+          setStatus(null);
+        }
+      },
+      { persistenceReady: authPersistenceReady }
+    );
 
     const unsubStatus = subscribeUserAiKeyStatus((nextStatus) => {
       setStatus(nextStatus);

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { onSnapshot, query, orderBy } from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
-import { auth, getUserCollection } from '../firebase';
+import { auth, authPersistenceReady, getUserCollection } from '../firebase';
+import { attachAuthStateObserver } from '../utils/authPersistence';
 import { useSchool } from '../context/SchoolContext';
 
 export interface ResourceItem {
@@ -19,10 +19,13 @@ export function useResources() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setAuthUid(u?.uid || null);
-    });
-    return () => unsub();
+    return attachAuthStateObserver(
+      auth,
+      (u) => {
+        setAuthUid(u?.uid || null);
+      },
+      { persistenceReady: authPersistenceReady }
+    );
   }, []);
 
   useEffect(() => {

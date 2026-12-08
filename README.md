@@ -29,7 +29,8 @@ Set these on the Cloud Run service:
 
 - `GEMINI_API_KEY` — Server-side Gemini API key fallback
 - `AI_KEY_ENCRYPTION_SECRET` — 32+ character secret used for AES-256-GCM encryption of per-user Gemini API keys (must match Cloud Functions if deployed)
-- `APP_URL` — Public base URL of the deployed Cloud Run service (e.g. `https://your-service-xxxx.a.run.app`)
+- `SESSION_SECRET` *(optional)* — 32+ character secret for signing/encrypting `HttpOnly` session cookies (`mekhbari_session`); falls back to `AI_KEY_ENCRYPTION_SECRET` if unset
+- `APP_URL` — Public base URL of the deployed Cloud Run service (e.g. `https://ais-pre-taasz6avz63v2tmlffkref-711250098837.europe-west2.run.app`)
 - `CORS_ORIGIN` — Allowed frontend origin(s) for `/api/*` requests (comma-separated if multiple)
 
 ### Required GitHub Repository Configuration
@@ -39,14 +40,15 @@ Set these on the Cloud Run service:
   - `VITE_RECAPTCHA_SITE_KEY` *(optional)* — Public reCAPTCHA Enterprise site key if overriding `firebase-applet-config.json`
 - **Variables**:
   - `GCP_CLOUD_RUN_SERVICE` — Target Cloud Run service name (the deploy job is skipped if unset)
-  - `GCP_REGION` *(optional, defaults to `europe-west1`)* — Target Google Cloud region
+  - `GCP_REGION` *(optional, defaults to `europe-west2`)* — Target Google Cloud region
+  - `VITE_API_BASE_URL` *(optional, defaults to live Cloud Run URL)* — Backend API origin baked into static Vite builds
 
 ### First Manual Deploy (`gcloud`)
 
 ```bash
 gcloud run deploy lab-education-dz \
   --source . \
-  --region europe-west1 \
+  --region europe-west2 \
   --port 3000 \
   --allow-unauthenticated \
   --set-env-vars "NODE_ENV=production,APP_URL=https://YOUR_SERVICE_URL,CORS_ORIGIN=https://YOUR_SERVICE_URL" \

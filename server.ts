@@ -1,5 +1,4 @@
 import express, { Request, Response, NextFunction } from 'express';
-import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { isCorsOriginAllowed } from './src/utils/aiEndpointUtils.ts';
 import { createAiKeyRouter } from './server/routes/aiKeyRoutes.ts';
@@ -41,6 +40,11 @@ async function startServer() {
     return res.status(200).send('fbvthxxtta2cr1lkxsr1x7syknal90');
   });
 
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({ ok: true });
+  });
+
   // Modular API Routers
   app.use(createAuthSessionRouter(configuredCorsOrigins));
   app.use(createAiKeyRouter());
@@ -51,6 +55,7 @@ async function startServer() {
 
   // Vite dev middleware or production static SPA serving
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

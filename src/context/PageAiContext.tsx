@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { onAuthStateChanged } from 'firebase/auth';
-import { auth } from '../firebase';
+import { auth, authPersistenceReady } from '../firebase';
+import { attachAuthStateObserver } from '../utils/authPersistence';
 import { useUserRole } from './UserRoleContext';
 import {
   AiProposalPayload,
@@ -144,18 +144,21 @@ export function PageAiProvider({ children }: { children: React.ReactNode }) {
 
   // Clear ephemeral AI history & modals on sign-out / account switch
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      if (!user) {
-        setMessagesByRoute({});
-        setStemAnswerByRoute({});
-        setActiveProposalState(null);
-        setIsCopilotOpen(false);
-        setIsCameraModalOpen(false);
-        setIsStemTutorOpen(false);
-        setLastErrorCode(undefined);
-      }
-    });
-    return () => unsub();
+    return attachAuthStateObserver(
+      auth,
+      (user) => {
+        if (!user) {
+          setMessagesByRoute({});
+          setStemAnswerByRoute({});
+          setActiveProposalState(null);
+          setIsCopilotOpen(false);
+          setIsCameraModalOpen(false);
+          setIsStemTutorOpen(false);
+          setLastErrorCode(undefined);
+        }
+      },
+      { persistenceReady: authPersistenceReady }
+    );
   }, []);
 
   // Reset route registration on route change if stale

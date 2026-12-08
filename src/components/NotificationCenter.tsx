@@ -3,8 +3,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Bell, ShieldAlert, Package, Wrench, Check, Activity, FileText } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { onSnapshot, query, where, collection } from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
-import { db, getUserCollection, auth } from '../firebase';
+import { db, getUserCollection, auth, authPersistenceReady } from '../firebase';
+import { attachAuthStateObserver } from '../utils/authPersistence';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { Link } from 'react-router-dom';
@@ -36,10 +36,13 @@ export default function NotificationCenter() {
   );
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setAuthUid(u?.uid || null);
-    });
-    return () => unsub();
+    return attachAuthStateObserver(
+      auth,
+      (u) => {
+        setAuthUid(u?.uid || null);
+      },
+      { persistenceReady: authPersistenceReady }
+    );
   }, []);
 
   // Close when clicking outside
