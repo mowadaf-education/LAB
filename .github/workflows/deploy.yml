@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - gh-pages
   pull_request:
     branches:
       - main
@@ -42,7 +43,7 @@ jobs:
 
   deploy-cloud-run:
     needs: ci
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.GCP_CLOUD_RUN_SERVICE != ''
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/gh-pages') && vars.GCP_CLOUD_RUN_SERVICE != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read

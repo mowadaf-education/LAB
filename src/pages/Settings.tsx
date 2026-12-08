@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { ROUTES } from '../config/routes';
+import { queryClient } from '../lib/queryClient';
 import {
   User,
   Shield,
@@ -34,9 +37,10 @@ import {
 import { getFraudDefenseAuthErrorMessage } from '../utils/fraudDefense';
 import { formatNormalizedPhoneE164, validateUsername } from '../utils/authIdentifier';
 import { checkIdentifierAvailability, syncUserLoginAliases } from '../services/authIdentifierService';
+import { clearUserScopedStorage } from '../utils/authSessionBootstrap';
+import { signOutWithSessionCleanup } from '../utils/authPersistence';
 import {
   updateProfile,
-  signOut,
   updatePassword,
   linkWithPopup,
   GoogleAuthProvider,
@@ -174,7 +178,8 @@ export default function SettingsPage() {
     fiscalYearMode: contextFiscalYearMode,
     setFiscalYear: setContextFiscalYear,
   } = useSchool();
-  const { userProfile, setUserProfile, syncUserRoleFromAuth } = useUserRole();
+  const navigate = useNavigate();
+  const { userProfile, setUserProfile, syncUserRoleFromAuth, logoutRole } = useUserRole();
   const { settings: printSettings, updateSettings: updatePrintSettings } = usePrintSettings();
 
   const [academicYearMode, setAcademicYearMode] = useState<'auto' | 'manual'>(contextAcademicYearMode || 'auto');
@@ -1332,11 +1337,18 @@ export default function SettingsPage() {
   };
 
   const handleLogout = async () => {
+    logoutRole();
+    clearUserScopedStorage();
+    queryClient.clear();
     try {
-      await signOut(auth);
+      await signOutWithSessionCleanup(auth);
     } catch (error) {
       console.error('Error signing out:', error);
     }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('role_changed'));
+    }
+    navigate(ROUTES.LOGIN);
   };
 
   const handleUpdatePassword = async () => {

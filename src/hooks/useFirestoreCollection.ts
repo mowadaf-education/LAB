@@ -43,6 +43,38 @@ function getCacheKey(key: string, uid?: string | null): string | null {
   return `offline_cache_${activeUid}_${key}`;
 }
 
+const MAX_OFFLINE_CACHE_BYTES = 350 * 1024;
+
+function safeSetOfflineCache(cacheKey: string, value: unknown): void {
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    return;
+  }
+
+  // Skip oversized payloads so 5MB localStorage quota stays free for auth/session state
+  if (serialized.length > MAX_OFFLINE_CACHE_BYTES) {
+    return;
+  }
+
+  try {
+    localStorage.setItem(cacheKey, serialized);
+  } catch {
+    // Evict only offline_cache_* entries on QuotaExceededError, preserving auth & school keys
+    clearOfflineCache();
+    try {
+      localStorage.setItem(cacheKey, serialized);
+    } catch {
+      try {
+        localStorage.removeItem(cacheKey);
+      } catch {
+        // Ignore cleanup failure
+      }
+    }
+  }
+}
+
 const EMPTY_ARRAY: unknown[] = [];
 
 /**
@@ -94,11 +126,7 @@ export function useFirestoreCollection<T>(key: string) {
           if (!snap.empty) {
             const firestoreItems = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as T[];
             if (cacheKey) {
-              try {
-                localStorage.setItem(cacheKey, JSON.stringify(firestoreItems));
-              } catch {
-                // Ignore quota
-              }
+              safeSetOfflineCache(cacheKey, firestoreItems);
             }
             return firestoreItems;
           }
@@ -108,11 +136,7 @@ export function useFirestoreCollection<T>(key: string) {
             if (!uidSnap.empty) {
               const uidItems = uidSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as T[];
               if (cacheKey) {
-                try {
-                  localStorage.setItem(cacheKey, JSON.stringify(uidItems));
-                } catch {
-                  // Ignore quota
-                }
+                safeSetOfflineCache(cacheKey, uidItems);
               }
               return uidItems;
             }
@@ -124,11 +148,7 @@ export function useFirestoreCollection<T>(key: string) {
 
       if (firestoreResponded) {
         if (cacheKey) {
-          try {
-            localStorage.setItem(cacheKey, JSON.stringify([]));
-          } catch {
-            // Ignore quota
-          }
+          safeSetOfflineCache(cacheKey, []);
         }
         return [];
       }

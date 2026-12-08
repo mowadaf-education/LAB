@@ -1,8 +1,8 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCcw, ExternalLink, LogOut } from 'lucide-react';
-import { signOut } from 'firebase/auth';
 import { auth } from '../firebase';
 import { clearUserScopedStorage, syncActiveAuthStorageUid } from '../utils/authSessionBootstrap';
+import { signOutWithSessionCleanup } from '../utils/authPersistence';
 import { queryClient } from '../lib/queryClient';
 
 interface Props {
@@ -40,7 +40,7 @@ class ErrorBoundary extends Component<Props, State> {
       clearUserScopedStorage();
       syncActiveAuthStorageUid(null);
       queryClient.clear();
-      await signOut(auth).catch(() => {});
+      await signOutWithSessionCleanup(auth).catch(() => {});
     } catch {
       // ignore cleanup failures
     }

@@ -8,7 +8,6 @@ import {
   getRedirectResult,
   sendPasswordResetEmail,
   linkWithCredential,
-  signOut,
   GoogleAuthProvider,
   FacebookAuthProvider,
 } from 'firebase/auth';
@@ -22,6 +21,7 @@ import {
 import { parseLoginIdentifier } from '../utils/authIdentifier';
 import { resolveEmailForLogin } from '../services/authIdentifierService';
 import { beginAuthTransaction, isInIframeSession } from '../utils/authSessionBootstrap';
+import { syncServerSessionCookie, signOutWithSessionCleanup } from '../utils/authPersistence';
 import {
   Lock as LockIcon,
   User,
@@ -205,7 +205,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
   const finalizeVerifiedTeacherSession = async (loggedUser: any, claim: VerifiedTeacherClaim) => {
     if (claim.claimed && claim.claimedUid && claim.claimedUid !== loggedUser.uid) {
       try {
-        await signOut(auth);
+        await signOutWithSessionCleanup(auth);
       } catch { /* ignore signOut error before throwing */ }
       throw new Error(
         `هذا الرمز الوظيفي مرتبط مسبقاً بحساب آخر (${claim.claimedEmailHint || 'حساب مسجل'}). يرجى تسجيل الدخول بنفس الحساب المرتبط.`
@@ -253,6 +253,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
       window.dispatchEvent(new Event('school_changed'));
     }
 
+    await syncServerSessionCookie(loggedUser);
     await syncUserRoleFromAuth(loggedUser.uid, loggedUser.email);
     await refreshSchoolData();
     onRoleLogin?.();
@@ -441,6 +442,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
           createdAt: new Date().toISOString()
         }, { merge: true });
 
+        await syncServerSessionCookie(newUser);
         const resolvedRole = await syncUserRoleFromAuth(newUser.uid, newUser.email);
         await refreshSchoolData();
         onRoleLogin?.();
@@ -559,6 +561,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
   };
 
   const handlePostLoginUserSync = async (user: any) => {
+    await syncServerSessionCookie(user);
     if (pendingCred) {
       try {
         await linkWithCredential(user, pendingCred);

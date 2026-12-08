@@ -1,8 +1,9 @@
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { auth, db, isProjectOwner } from '../firebase';
-import { signOut, onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged } from 'firebase/auth';
 import { queryClient } from '../lib/queryClient';
 import { clearUserScopedStorage } from '../utils/authSessionBootstrap';
+import { signOutWithSessionCleanup } from '../utils/authPersistence';
 import {
   LayoutDashboard,
   FlaskConical,
@@ -379,7 +380,7 @@ export default function Layout() {
     clearUserScopedStorage();
     queryClient.clear();
     try {
-      await signOut(auth);
+      await signOutWithSessionCleanup(auth);
     } catch { /* ignore signOut errors during logout */ }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('role_changed'));

@@ -7,6 +7,7 @@ import { createGeminiRouter } from './server/routes/geminiRoutes.ts';
 import { createGlasswareWebRouter } from './server/routes/glasswareWebRoutes.ts';
 import { createPdfProxyRouter } from './server/routes/pdfProxyRoutes.ts';
 import { createSchoolsRouter } from './server/routes/schoolsRoutes.ts';
+import { createAuthSessionRouter } from './server/routes/authSessionRoutes.ts';
 
 async function startServer() {
   const app = express();
@@ -24,9 +25,10 @@ async function startServer() {
     const requestOrigin = req.headers.origin;
     if (requestOrigin && isCorsOriginAllowed(requestOrigin, configuredCorsOrigins)) {
       res.setHeader('Access-Control-Allow-Origin', requestOrigin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-School-Id');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-School-Id, X-Requested-With');
     }
     if (req.method === 'OPTIONS') {
       return res.sendStatus(204);
@@ -42,6 +44,7 @@ async function startServer() {
   });
 
   // Modular API Routers
+  app.use(createAuthSessionRouter(configuredCorsOrigins));
   app.use(createAiKeyRouter());
   app.use(createGeminiRouter());
   app.use(createGlasswareWebRouter());

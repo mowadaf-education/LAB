@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { initializeRecaptchaConfig } from 'firebase/auth';
+import { initializeRecaptchaConfig, onIdTokenChanged } from 'firebase/auth';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider, type AppCheck } from 'firebase/app-check';
 import { initializeFirestore, persistentLocalCache, getFirestore, doc, getDoc, getDocFromServer, collection, setLogLevel } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
@@ -7,7 +7,7 @@ import { getAnalytics } from 'firebase/analytics';
 import { getFunctions } from 'firebase/functions';
 import firebaseConfig from '../firebase-applet-config.json';
 import { awaitFraudDefenseSafely, resolveRecaptchaSiteKey } from './utils/fraudDefense';
-import { initializePersistentAuth } from './utils/authPersistence';
+import { initializePersistentAuth, syncServerSessionCookie } from './utils/authPersistence';
 
 // ── Logger داخلي لـ firebase.ts (يتجنب الاستيراد الدائري من loggingService) ──
 const _isDev = import.meta.env.DEV;
@@ -60,6 +60,14 @@ export const analytics = (() => {
 setLogLevel('silent');
 
 export const auth = initializePersistentAuth(app);
+
+if (typeof window !== 'undefined') {
+  onIdTokenChanged(auth, (currentUser) => {
+    if (currentUser) {
+      void syncServerSessionCookie(currentUser);
+    }
+  });
+}
 
 export const recaptchaSiteKey = resolveRecaptchaSiteKey({
   envSiteKey: import.meta.env.VITE_RECAPTCHA_SITE_KEY,

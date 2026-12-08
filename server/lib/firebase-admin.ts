@@ -7,18 +7,45 @@ import path from 'path';
 let cachedAuth: Auth | null = null;
 let cachedFirestore: Firestore | null = null;
 
+export interface FirebaseAppletWebConfig {
+  projectId: string;
+  apiKey: string;
+  firestoreDatabaseId?: string;
+}
+
+export function getFirebaseWebConfig(): FirebaseAppletWebConfig {
+  let projectId = 'education-dz-lab';
+  let apiKey = '';
+  let firestoreDatabaseId: string | undefined;
+
+  try {
+    const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
+      const config = JSON.parse(fs.readFileSync(configPath, 'utf8')) as {
+        projectId?: unknown;
+        apiKey?: unknown;
+        firestoreDatabaseId?: unknown;
+      };
+      if (typeof config.projectId === 'string' && config.projectId.trim()) {
+        projectId = config.projectId.trim();
+      }
+      if (typeof config.apiKey === 'string' && config.apiKey.trim()) {
+        apiKey = config.apiKey.trim();
+      }
+      if (typeof config.firestoreDatabaseId === 'string' && config.firestoreDatabaseId.trim()) {
+        firestoreDatabaseId = config.firestoreDatabaseId.trim();
+      }
+    }
+  } catch (e) {
+    console.warn('Could not read firebase-applet-config.json, using default projectId', e);
+  }
+
+  return { projectId, apiKey, firestoreDatabaseId };
+}
+
 function ensureAdminInitialized() {
   if (!getApps().length) {
-    let projectId = 'education-dz-lab';
-    try {
-      const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
-      if (fs.existsSync(configPath)) {
-        const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-        if (config.projectId) projectId = config.projectId;
-      }
-    } catch (e) {
-      console.warn('Could not read firebase-applet-config.json, using default projectId', e);
-    }
+    const { projectId } = getFirebaseWebConfig();
     initializeApp({ projectId });
   }
 }

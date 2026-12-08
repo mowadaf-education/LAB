@@ -15,6 +15,7 @@ export default defineConfig(({mode}) => {
         workbox: { 
           globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
           globIgnores: ['**/pdfjs/**'],
+          navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           runtimeCaching: [
             {

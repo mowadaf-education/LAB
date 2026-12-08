@@ -12,7 +12,9 @@ import {
   indexedDBLocalPersistence,
   initializeAuth,
   onAuthStateChanged,
+  signOut,
 } from 'firebase/auth';
+import { shouldAttemptExpressEndpoint } from './aiEndpointUtils';
 
 export interface StorageProbeTarget {
   getItem(key: string): string | null;
@@ -44,11 +46,304 @@ export function probeStorageWritable(storage: StorageProbeTarget | null | undefi
   }
 }
 
+export interface ServerSessionUserJson {
+  uid: string;
+  email?: string;
+  emailVerified: boolean;
+  isAnonymous: boolean;
+  apiKey: string;
+  appName: string;
+  stsTokenManager: {
+    refreshToken: string;
+    accessToken: string;
+    expirationTime: number;
+  };
+  [key: string]: unknown;
+}
+
+export interface SessionSyncDeps {
+  fetchFn?: typeof fetch;
+  hostname?: string;
+  timeoutMs?: number;
+}
+
+const serverCookieMemoryCache = new Map<string, ServerSessionUserJson>();
+let lastSyncedSessionKey: string | null = null;
+let inFlightSessionSync: { key: string; promise: Promise<boolean> } | null = null;
+
+function resolveRuntimeHostname(override?: string): string {
+  if (typeof override === 'string') return override;
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    return window.location.hostname;
+  }
+  return '';
+}
+
+function isValidServerSessionUserJson(value: unknown): value is ServerSessionUserJson {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<ServerSessionUserJson>;
+  const stm = candidate.stsTokenManager as
+    | { refreshToken?: unknown; accessToken?: unknown; expirationTime?: unknown }
+    | undefined;
+  return (
+    typeof candidate.uid === 'string' &&
+    candidate.uid.trim().length > 0 &&
+    typeof candidate.emailVerified === 'boolean' &&
+    typeof candidate.isAnonymous === 'boolean' &&
+    Boolean(stm) &&
+    typeof stm?.refreshToken === 'string' &&
+    stm.refreshToken.trim().length > 0 &&
+    typeof stm?.accessToken === 'string' &&
+    stm.accessToken.trim().length > 0
+  );
+}
+
+export async function fetchServerSessionUserJson(
+  deps: SessionSyncDeps = {}
+): Promise<ServerSessionUserJson | null> {
+  const hostname = resolveRuntimeHostname(deps.hostname);
+  if (!shouldAttemptExpressEndpoint(hostname)) return null;
+
+  const fetchImpl = deps.fetchFn || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+  if (!fetchImpl) return null;
+
+  const controller = new AbortController();
+  const timeoutMs = deps.timeoutMs ?? 4500;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetchImpl('/api/auth/session', {
+      method: 'GET',
+      credentials: 'include',
+      headers: {
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok || !contentType.includes('application/json')) {
+      return null;
+    }
+
+    const payload = (await response.json().catch(() => null)) as {
+      authenticated?: unknown;
+      authUserJson?: unknown;
+    } | null;
+
+    if (!payload || payload.authenticated !== true || !isValidServerSessionUserJson(payload.authUserJson)) {
+      return null;
+    }
+
+    return payload.authUserJson;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function postServerSessionToken(
+  uid: string,
+  idToken: string,
+  refreshToken: string,
+  isAnonymous: boolean,
+  deps: SessionSyncDeps = {}
+): Promise<boolean> {
+  const hostname = resolveRuntimeHostname(deps.hostname);
+  if (!shouldAttemptExpressEndpoint(hostname)) return false;
+
+  const fetchImpl = deps.fetchFn || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+  if (!fetchImpl || !uid || !idToken || !refreshToken) return false;
+
+  const syncKey = `${uid}:${refreshToken}`;
+  if (lastSyncedSessionKey === syncKey) {
+    return true;
+  }
+  if (inFlightSessionSync && inFlightSessionSync.key === syncKey) {
+    return inFlightSessionSync.promise;
+  }
+
+  const syncPromise = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? 4500);
+    try {
+      const response = await fetchImpl('/api/auth/session', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({
+          refreshToken,
+          isAnonymous,
+        }),
+        signal: controller.signal,
+      });
+
+      const contentType = response.headers.get('content-type') || '';
+      if (response.ok && contentType.includes('application/json')) {
+        lastSyncedSessionKey = syncKey;
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+      if (inFlightSessionSync?.key === syncKey) {
+        inFlightSessionSync = null;
+      }
+    }
+  })();
+
+  inFlightSessionSync = { key: syncKey, promise: syncPromise };
+  return syncPromise;
+}
+
+export async function syncServerSessionCookie(
+  user: User | null | undefined,
+  deps: SessionSyncDeps = {}
+): Promise<boolean> {
+  if (!user) return false;
+  try {
+    const userJson = typeof user.toJSON === 'function' ? (user.toJSON() as Record<string, unknown>) : null;
+    const stm = userJson?.stsTokenManager as { refreshToken?: unknown } | undefined;
+    const refreshToken =
+      (typeof user.refreshToken === 'string' && user.refreshToken.trim()) ||
+      (typeof stm?.refreshToken === 'string' && stm.refreshToken.trim()) ||
+      '';
+    if (!refreshToken) return false;
+
+    const idToken = await user.getIdToken();
+    if (!idToken) return false;
+
+    return await postServerSessionToken(
+      user.uid,
+      idToken,
+      refreshToken,
+      Boolean(user.isAnonymous),
+      deps
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function clearServerSessionCookie(deps: SessionSyncDeps = {}): Promise<void> {
+  lastSyncedSessionKey = null;
+  inFlightSessionSync = null;
+  serverCookieMemoryCache.clear();
+
+  const hostname = resolveRuntimeHostname(deps.hostname);
+  if (!shouldAttemptExpressEndpoint(hostname)) return;
+
+  const fetchImpl = deps.fetchFn || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+  if (!fetchImpl) return;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? 3500);
+
+  try {
+    await fetchImpl('/api/auth/session', {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: {
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      signal: controller.signal,
+    });
+  } catch {
+    // Ignore network errors during explicit logout cleanup
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function signOutWithSessionCleanup(
+  authInstance: Auth,
+  deps: SessionSyncDeps = {}
+): Promise<void> {
+  await clearServerSessionCookie(deps);
+  await signOut(authInstance);
+}
+
+/**
+ * Custom Firebase Auth Persistence adapter backed by an encrypted HttpOnly, Secure,
+ * SameSite=None, Partitioned server session cookie (/api/auth/session).
+ * Acts as a resilient fallback whenever IndexedDB / Web Storage are blocked,
+ * quota-exhausted, or wiped across reloads inside embedded iframes.
+ */
+export class ServerCookiePersistence {
+  static type = 'LOCAL' as const;
+  readonly type = 'LOCAL' as const;
+  readonly _shouldAllowMigration = true;
+
+  async _isAvailable(): Promise<boolean> {
+    if (typeof window === 'undefined' || typeof fetch !== 'function') {
+      return false;
+    }
+    return shouldAttemptExpressEndpoint(window.location?.hostname || '');
+  }
+
+  async _get(key: string): Promise<ServerSessionUserJson | null> {
+    const cached = serverCookieMemoryCache.get(key);
+    if (cached) {
+      return cached;
+    }
+
+    const restored = await fetchServerSessionUserJson();
+    if (restored) {
+      serverCookieMemoryCache.set(key, restored);
+      return restored;
+    }
+    return null;
+  }
+
+  async _set(key: string, value: unknown): Promise<void> {
+    if (!isValidServerSessionUserJson(value)) return;
+    serverCookieMemoryCache.set(key, value);
+    void postServerSessionToken(
+      value.uid,
+      value.stsTokenManager.accessToken,
+      value.stsTokenManager.refreshToken,
+      Boolean(value.isAnonymous)
+    );
+  }
+
+  async _remove(key: string): Promise<void> {
+    // Only drop local in-memory cache here so Firebase startup migration between
+    // persistences never deletes the HttpOnly cookie; explicit logout uses clearServerSessionCookie().
+    serverCookieMemoryCache.delete(key);
+  }
+
+  _addListener(_key: string, _listener: unknown): void {
+    // No cross-tab listener needed for server cookie fallback
+  }
+
+  _removeListener(_key: string, _listener: unknown): void {
+    // No cross-tab listener needed for server cookie fallback
+  }
+}
+
 export interface AuthPersistenceCandidates {
   indexedDB?: Persistence | null;
   local?: Persistence | null;
   session?: Persistence | null;
+  serverCookie?: Persistence | null;
   memory?: Persistence | null;
+}
+
+export function getDefaultAuthPersistenceCandidates(): AuthPersistenceCandidates {
+  return {
+    indexedDB: indexedDBLocalPersistence,
+    local: browserLocalPersistence,
+    session: browserSessionPersistence,
+    serverCookie: ServerCookiePersistence as unknown as Persistence,
+    memory: inMemoryPersistence,
+  };
 }
 
 /**
@@ -56,20 +351,17 @@ export interface AuthPersistenceCandidates {
  * 1. IndexedDB (immune to 5MB localStorage quota & persists across reloads/restarts)
  * 2. localStorage (browserLocalPersistence fallback if IndexedDB is unavailable)
  * 3. sessionStorage (survives page reloads/refreshes in restricted iframes/private tabs)
- * 4. in-memory (final graceful fallback)
+ * 4. Server HttpOnly cookie fallback (persists across reloads even when browser storage fails)
+ * 5. in-memory (final graceful fallback)
  */
 export function buildAuthPersistenceHierarchy(
-  candidates: AuthPersistenceCandidates = {
-    indexedDB: indexedDBLocalPersistence,
-    local: browserLocalPersistence,
-    session: browserSessionPersistence,
-    memory: inMemoryPersistence,
-  }
+  candidates: AuthPersistenceCandidates = getDefaultAuthPersistenceCandidates()
 ): Persistence[] {
   const ordered = [
     candidates.indexedDB,
     candidates.local,
     candidates.session,
+    candidates.serverCookie,
     candidates.memory,
   ].filter((item): item is Persistence => Boolean(item));
 
@@ -156,4 +448,10 @@ export async function waitForAuthStateReady(
       }
     );
   });
+}
+
+export function resetServerCookieSessionCacheForTest(): void {
+  lastSyncedSessionKey = null;
+  inFlightSessionSync = null;
+  serverCookieMemoryCache.clear();
 }

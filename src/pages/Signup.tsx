@@ -11,6 +11,7 @@ import { getFraudDefenseAuthErrorMessage, isFraudDefenseAuthError } from '../uti
 import { validatePhoneNumber } from '../utils/authIdentifier';
 import { checkIdentifierAvailability, syncUserLoginAliases } from '../services/authIdentifierService';
 import { beginAuthTransaction } from '../utils/authSessionBootstrap';
+import { syncServerSessionCookie } from '../utils/authPersistence';
 import {
   Building2,
   FileCheck,
@@ -320,6 +321,7 @@ export default function Signup() {
         firebaseUser = userCred.user;
         uid = firebaseUser.uid;
         await updateProfile(firebaseUser, { displayName: fullName.trim() });
+        await syncServerSessionCookie(firebaseUser);
       } catch (authErr: any) {
         const code = authErr?.code || '';
         const fraudMsg = getFraudDefenseAuthErrorMessage(
