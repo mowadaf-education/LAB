@@ -15,6 +15,7 @@ import {
   getPaperFormatCapabilities,
   calculatePrintMetrics,
   getItemCategoryBilingual,
+  resolveInventoryCardDesignations,
 } from '../../services/inventoryCardPrintService';
 import { DidacticOverridesState } from './InventoryPrintSettingsDrawer';
 
@@ -472,6 +473,13 @@ export default function InventoryPrintPreviewPane({
 
                 const renderSingleCardPreview = (cardItem: InventoryItemForPrint, compactDual: boolean) => {
                   const cardBlank = isBlank || (!cardItem.name?.trim() && !cardItem.serialNumber?.trim());
+                  const cardDesignations = !cardBlank
+                    ? resolveInventoryCardDesignations({
+                        ...cardItem,
+                        designationAr: didacticOverrides.designationAr?.trim() || cardItem.designationAr,
+                        designationFr: didacticOverrides.designationFr?.trim() || cardItem.designationFr,
+                      })
+                    : { ar: '', fr: '', isBlank: true };
                   const padClass = compactDual ? 'p-2' : 'p-3.5 sm:p-4';
                   const idCellHeight = compactDual ? 'min-h-[26px]' : paperFormat === 'A4' ? 'min-h-[54px]' : 'min-h-[40px]';
 
@@ -644,11 +652,21 @@ export default function InventoryPrintPreviewPane({
                               </div>
                               <div className={`${compactDual ? 'p-1.5 min-h-[26px]' : paperFormat === 'A4' ? 'p-2.5 min-h-[72px]' : 'p-2 min-h-[46px]'} flex-1 flex flex-col justify-center`}>
                                 {!cardBlank ? (
-                                  <div
-                                    className="font-black uppercase tracking-wide"
-                                    style={{ fontSize: sp(compactDual ? 8 : paperFormat === 'A5' ? 9.5 : 11) }}
-                                  >
-                                    {cardItem.name}
+                                  <div className={`w-full flex flex-col ${compactDual ? 'gap-0.5' : 'gap-1'}`}>
+                                    <div
+                                      dir="rtl"
+                                      className="font-black text-black leading-snug text-right"
+                                      style={{ fontSize: sp(compactDual ? 7.6 : paperFormat === 'A5' ? 9.2 : 10.6) }}
+                                    >
+                                      {cardDesignations.ar}
+                                    </div>
+                                    <div
+                                      dir="ltr"
+                                      className={`font-extrabold uppercase tracking-wide text-gray-800 leading-snug text-left border-t border-dotted border-slate-300 ${compactDual ? 'pt-0.5' : 'pt-1'}`}
+                                      style={{ fontSize: sp(compactDual ? 6.6 : paperFormat === 'A5' ? 8 : 9.4) }}
+                                    >
+                                      {cardDesignations.fr}
+                                    </div>
                                   </div>
                                 ) : (
                                   <div className="space-y-2 pt-0.5">

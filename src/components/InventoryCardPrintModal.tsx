@@ -74,6 +74,8 @@ interface InventoryCardPrintModalProps {
   initialCardBorderStyle?: CardBorderStyle;
   initialVersoRowDensity?: VersoRowDensity;
   initialDidacticOverrides?: {
+    designationAr?: string;
+    designationFr?: string;
     fichier?: string;
     section?: string;
     characteristics?: string;
@@ -130,6 +132,8 @@ export default function InventoryCardPrintModal({
   const [activeSettingsTab, setActiveSettingsTab] = useState<SettingsTabId>('page');
 
   const [didacticOverrides, setDidacticOverrides] = useState<DidacticOverridesState>({
+    designationAr: '',
+    designationFr: '',
     fichier: '',
     section: '',
     characteristics: '',
@@ -290,6 +294,8 @@ export default function InventoryCardPrintModal({
       setPrincipalTitle(globalSettings.signatures.principalTitle || 'مدير المؤسسة');
       setReserveStampSpace(globalSettings.signatures.reserveStampSpace ?? false);
       setDidacticOverrides({
+        designationAr: initialDidacticOverrides?.designationAr || '',
+        designationFr: initialDidacticOverrides?.designationFr || '',
         fichier: initialDidacticOverrides?.fichier || '',
         section: initialDidacticOverrides?.section || '',
         characteristics: initialDidacticOverrides?.characteristics || '',
@@ -415,6 +421,8 @@ export default function InventoryCardPrintModal({
   const buildPrintPayload = useCallback(() => {
     const mergeDidactic = (it: InventoryItemForPrint): InventoryItemForPrint => ({
       ...it,
+      designationAr: didacticOverrides.designationAr?.trim() || it.designationAr,
+      designationFr: didacticOverrides.designationFr?.trim() || it.designationFr,
       fichier: didacticOverrides.fichier.trim() || it.fichier,
       section: didacticOverrides.section.trim() || it.section,
       characteristics: didacticOverrides.characteristics.trim() || it.characteristics,
@@ -438,6 +446,8 @@ export default function InventoryCardPrintModal({
         status: '',
         notes: '',
         ...didacticOverrides,
+        designationAr: '',
+        designationFr: '',
       }];
     } else if (printScope === 'table' || printScope === 'all') {
       targetItems = items.map(mergeDidactic);

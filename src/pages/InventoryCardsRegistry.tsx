@@ -54,6 +54,7 @@ import {
   getPaperFormatCapabilities,
   calculatePrintMetrics,
   getItemCategoryBilingual,
+  resolveInventoryCardDesignations,
 } from '../services/inventoryCardPrintService';
 import InventoryCardPrintModal from '../components/InventoryCardPrintModal';
 import { usePrintSettings } from '../context/PrintSettingsContext';
@@ -77,6 +78,11 @@ interface InventoryItem {
   id: string;
   serialNumber: string;
   name: string;
+  type?: Equipment['type'];
+  smartNameAr?: string;
+  smartDescriptionAr?: string;
+  imageKeyword?: string;
+  designationFr?: string;
   foundationalInventory: string;
   decennialReview: string;
   totalQuantity: number;
@@ -204,6 +210,11 @@ export default function InventoryCardsRegistry() {
           id: data.id,
           serialNumber: data.serialNumber || '',
           name: data.smartNameAr || data.name || '',
+          type: data.type,
+          smartNameAr: data.smartNameAr,
+          smartDescriptionAr: data.smartDescriptionAr,
+          imageKeyword: data.imageKeyword,
+          designationFr: (data as Equipment & { designationFr?: string }).designationFr,
           foundationalInventory: data.registrationDate || data.foundationalInventory || '',
           decennialReview: data.decennialReview || '',
           totalQuantity: data.totalQuantity || 1,
@@ -547,6 +558,7 @@ export default function InventoryCardsRegistry() {
           id: created.id,
           serialNumber: created.serialNumber || newCardForm.serialNumber.trim(),
           name: created.smartNameAr || created.name || newCardForm.name.trim(),
+          type: created.type || newCardForm.type,
           foundationalInventory: created.registrationDate || created.foundationalInventory || newCardForm.foundationalInventory.trim(),
           decennialReview: created.decennialReview || newCardForm.decennialReview.trim(),
           totalQuantity: created.totalQuantity ?? qty,
@@ -1372,8 +1384,22 @@ export default function InventoryCardsRegistry() {
                             <span>التعيين / DÉSIGNATION</span>
                             <span className="text-[5.8pt] font-bold text-gray-700">(أحرف طباعية كبيرة / Lettres Capitales d'Imprimerie)</span>
                           </div>
-                          <div className="p-2 flex-1 flex items-center font-black text-[9.5pt]">
-                            {isBlankFallback ? <div className={`w-full border-b ${lineBorderStyle} border-gray-600 h-4`} /> : item.name}
+                          <div className="p-2 flex-1 flex flex-col justify-center">
+                            {isBlankFallback ? (
+                              <div className={`w-full border-b ${lineBorderStyle} border-gray-600 h-4`} />
+                            ) : (() => {
+                              const desig = resolveInventoryCardDesignations(item);
+                              return (
+                                <div className="w-full flex flex-col gap-0.5">
+                                  <div dir="rtl" className="font-black text-[9pt] text-right leading-tight">
+                                    {desig.ar}
+                                  </div>
+                                  <div dir="ltr" className="font-extrabold uppercase text-[7.8pt] text-gray-800 text-left leading-tight border-t border-dotted border-slate-300 pt-0.5">
+                                    {desig.fr}
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </div>
                         </div>
 

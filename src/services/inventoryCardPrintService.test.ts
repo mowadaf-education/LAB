@@ -5,6 +5,7 @@ import {
   generateInventoryCardsHtml,
   getItemCategoryBilingual,
   getPaperFormatCapabilities,
+  resolveInventoryCardDesignations,
   InventoryItemForPrint,
 } from './inventoryCardPrintService';
 
@@ -61,9 +62,11 @@ test('generateInventoryCardsHtml renders bilingual_didactic Recto and Verso with
   assert.ok(html.includes('رقم الجرد<span class="fr">N° d\'inventaire</span>'));
   assert.ok(html.includes('ختم المؤسسة<span class="fr">Cachet de l\'établissement</span>'));
 
-  // Recto blocks: Designation, Characteristics, Accessories & Entry Date
+  // Recto blocks: Designation (both Arabic & uppercase French), Characteristics, Accessories & Entry Date
   assert.ok(html.includes('التعيين / DÉSIGNATION'));
   assert.ok(html.includes("Lettres Capitales d'Imprimerie"));
+  assert.ok(html.includes('class="bd-designation-ar" dir="rtl">مجهر ضوئي ثنائي العينية</div>'));
+  assert.ok(html.includes('class="bd-designation-fr" dir="ltr">MICROSCOPE OPTIQUE BINOCULAIRE DE LABORATOIRE</div>'));
   assert.ok(html.includes('الخصائص / CARACTÉRISTIQUES'));
   assert.ok(html.includes('تاريخ الدخول<span class="fr">Date d\'entrée</span>'));
   assert.ok(html.includes('اللواحق<span class="fr">Accessoires Éventuels</span>'));
@@ -450,4 +453,82 @@ test('A4_DUAL uses flex sizing for equal half-page cards and mirrors duplex gutt
   assert.ok(dualHtml.includes('padding: 0 0 0 10mm;'));
   assert.ok(dualHtml.includes('class="has-standalone-toolbar"') || dualHtml.includes('has-standalone-toolbar'));
 });
+
+test('resolveInventoryCardDesignations and التعيين / DÉSIGNATION render both Arabic and uppercase French designations across A5/A4/A4_DUAL', () => {
+  const arOnly = resolveInventoryCardDesignations({
+    id: 'ar-1',
+    serialNumber: '2026/011',
+    name: 'راسم الاهتزاز المهبطي',
+  });
+  assert.equal(arOnly.isBlank, false);
+  assert.equal(arOnly.ar, 'راسم الاهتزاز المهبطي');
+  assert.equal(arOnly.fr, 'OSCILLOSCOPE BI-COURBE DE LABORATOIRE');
+
+  const frOnly = resolveInventoryCardDesignations({
+    id: 'fr-1',
+    serialNumber: '2026/012',
+    name: 'Oscilloscope',
+  });
+  assert.equal(frOnly.isBlank, false);
+  assert.equal(frOnly.ar, 'راسم الاهتزاز المهبطي ثنائي المسار');
+  assert.equal(frOnly.fr, 'OSCILLOSCOPE BI-COURBE DE LABORATOIRE');
+
+  const typedFallback = resolveInventoryCardDesignations({
+    id: 'opt-1',
+    serialNumber: '2026/013',
+    name: 'مطياف ضوئي تعليمي',
+    type: 'optics',
+  });
+  assert.equal(typedFallback.ar, 'مطياف ضوئي تعليمي');
+  assert.equal(typedFallback.fr, 'APPAREIL ET MATÉRIEL D’OPTIQUE');
+
+  const overridden = resolveInventoryCardDesignations({
+    id: 'ovr-1',
+    serialNumber: '2026/014',
+    name: 'جهاز خاص',
+    designationAr: 'مطياف الكتلة التعليمي',
+    designationFr: 'spectromètre de masse didactique',
+  });
+  assert.equal(overridden.ar, 'مطياف الكتلة التعليمي');
+  assert.equal(overridden.fr, 'SPECTROMÈTRE DE MASSE DIDACTIQUE');
+
+  const blank = resolveInventoryCardDesignations({
+    id: 'blank-1',
+    serialNumber: '',
+    name: '',
+  });
+  assert.equal(blank.isBlank, true);
+
+  const arOnlyHtml = generateInventoryCardsHtml({
+    items: [
+      {
+        ...SAMPLE_ITEM,
+        name: 'راسم الاهتزاز المهبطي',
+      },
+    ],
+    paperFormat: 'A4_DUAL',
+    printSides: 'front',
+    printScope: 'single',
+    ...SCHOOL_INFO,
+  });
+  assert.ok(arOnlyHtml.includes('<div class="bd-designation-ar" dir="rtl">راسم الاهتزاز المهبطي</div>'));
+  assert.ok(arOnlyHtml.includes('<div class="bd-designation-fr" dir="ltr">OSCILLOSCOPE BI-COURBE DE LABORATOIRE</div>'));
+
+  const blankHtml = generateInventoryCardsHtml({
+    items: [
+      {
+        ...SAMPLE_ITEM,
+        serialNumber: '',
+        name: '',
+      },
+    ],
+    paperFormat: 'A5',
+    printSides: 'front',
+    printScope: 'single',
+    ...SCHOOL_INFO,
+  });
+  assert.equal(blankHtml.includes('class="bd-designation-ar"'), false);
+  assert.equal(blankHtml.includes('class="bd-designation-fr"'), false);
+});
+
 

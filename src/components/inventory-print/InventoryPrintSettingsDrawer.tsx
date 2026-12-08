@@ -37,9 +37,12 @@ import {
   getPaperFormatCapabilities,
   calculatePrintMetrics,
   getItemCategoryBilingual,
+  resolveInventoryCardDesignations,
 } from '../../services/inventoryCardPrintService';
 
 export interface DidacticOverridesState {
+  designationAr?: string;
+  designationFr?: string;
   fichier: string;
   section: string;
   characteristics: string;
@@ -1506,8 +1509,11 @@ export default function InventoryPrintSettingsDrawer({
                           type="button"
                           onClick={() => {
                             const suggested = getItemCategoryBilingual(currentItem.name) || 'وسائل تعليمية / Matériel didactique';
+                            const resolvedNames = resolveInventoryCardDesignations(currentItem);
                             setDidacticOverrides(prev => ({
                               ...prev,
+                              designationAr: prev.designationAr || (!resolvedNames.isBlank ? resolvedNames.ar : ''),
+                              designationFr: prev.designationFr || (!resolvedNames.isBlank ? resolvedNames.fr : ''),
                               fichier: prev.fichier || suggested,
                               section: prev.section || 'مخبر العلوم / Labo Sciences',
                               affectation: prev.affectation || currentItem.location || 'مخبر الوسائل التعليمية',
@@ -1520,6 +1526,8 @@ export default function InventoryPrintSettingsDrawer({
                         <button
                           type="button"
                           onClick={() => setDidacticOverrides({
+                            designationAr: '',
+                            designationFr: '',
                             fichier: '',
                             section: '',
                             characteristics: '',
@@ -1532,6 +1540,25 @@ export default function InventoryPrintSettingsDrawer({
                           مسح
                         </button>
                       </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <input
+                        type="text"
+                        dir="rtl"
+                        placeholder="التسمية بالعربية — DÉSIGNATION (AR)"
+                        value={didacticOverrides.designationAr || ''}
+                        onChange={(e) => setDidacticOverrides(prev => ({ ...prev, designationAr: e.target.value }))}
+                        className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface-container-low text-[11px] font-bold outline-none focus:border-primary"
+                      />
+                      <input
+                        type="text"
+                        dir="ltr"
+                        placeholder="DÉSIGNATION (FR) — LETTRES CAPITALES"
+                        value={didacticOverrides.designationFr || ''}
+                        onChange={(e) => setDidacticOverrides(prev => ({ ...prev, designationFr: e.target.value }))}
+                        className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface-container-low text-[11px] font-bold uppercase text-left outline-none focus:border-primary"
+                      />
                     </div>
 
                     <div className="grid grid-cols-2 gap-1.5">

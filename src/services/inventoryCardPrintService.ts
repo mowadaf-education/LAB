@@ -2,11 +2,23 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QRCodeSVG } from 'qrcode.react';
 import { formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
+import { EquipmentType } from '../types/equipment';
+import {
+  EquipmentWithOptionalFr,
+  resolveEquipmentArabicDesignation,
+  resolveEquipmentFrenchDesignation,
+} from './equipmentRegistryPrintService';
 
 export interface InventoryItemForPrint {
   id: string;
   serialNumber: string;
   name: string;
+  designationAr?: string;
+  designationFr?: string;
+  type?: EquipmentType | string;
+  smartNameAr?: string;
+  smartDescriptionAr?: string;
+  imageKeyword?: string;
   foundationalInventory: string;
   decennialReview: string;
   totalQuantity: number;
@@ -269,6 +281,47 @@ function escapeHtml(value: unknown): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+export interface BilingualInventoryDesignation {
+  ar: string;
+  fr: string;
+  isBlank: boolean;
+}
+
+export function resolveInventoryCardDesignations(
+  item: Partial<InventoryItemForPrint>
+): BilingualInventoryDesignation {
+  const isBlank =
+    !item.name?.trim() &&
+    !item.serialNumber?.trim() &&
+    !item.designationAr?.trim() &&
+    !item.designationFr?.trim();
+  if (isBlank) {
+    return { ar: '', fr: '', isBlank: true };
+  }
+
+  const explicitAr = item.designationAr?.trim();
+  const explicitFr = item.designationFr?.trim();
+  const rawName = String(item.name || item.smartNameAr || '').trim();
+
+  let ar = explicitAr || '';
+  if (!ar) {
+    const resolvedAr = resolveEquipmentArabicDesignation(item as Partial<EquipmentWithOptionalFr>);
+    ar = /<\/?[A-Za-z][^>]*>/.test(rawName)
+      ? resolvedAr.replace(/>\s+([\u0600-\u06FF])/g, '>$1')
+      : resolvedAr;
+  }
+
+  const fr = explicitFr
+    ? explicitFr.toLocaleUpperCase('fr-FR')
+    : resolveEquipmentFrenchDesignation(item as Partial<EquipmentWithOptionalFr>);
+
+  return {
+    ar: ar || 'وسيلة تعليمية',
+    fr: (fr || 'MATÉRIEL DIDACTIQUE ET SCIENTIFIQUE DE LABORATOIRE').toLocaleUpperCase('fr-FR'),
+    isBlank: false,
+  };
 }
 
 export function getItemCategoryBilingual(name: string): string {
@@ -1019,11 +1072,30 @@ export function generateInventoryCardsHtml(options: InventoryCardPrintOptions): 
       min-height: ${isDual ? '28px' : isA5 ? '50px' : '78px'};
     }
     .bd-designation-val {
-      font-size: ${((isDual ? 8 : isA5 ? 9.5 : 11) * fontScaleFactor).toFixed(2)}pt;
+      display: flex;
+      flex-direction: column;
+      gap: ${isDual ? '2px' : '4px'};
+      width: 100%;
+    }
+    .bd-designation-ar {
+      font-size: ${((isDual ? 7.6 : isA5 ? 9.2 : 10.6) * fontScaleFactor).toFixed(2)}pt;
       font-weight: 900;
+      color: #000000;
+      line-height: 1.25;
+      text-align: right;
+      direction: rtl;
+    }
+    .bd-designation-fr {
+      font-size: ${((isDual ? 6.6 : isA5 ? 8 : 9.4) * fontScaleFactor).toFixed(2)}pt;
+      font-weight: 800;
+      color: #1f2937;
       text-transform: uppercase;
-      letter-spacing: 0.3px;
-      line-height: 1.35;
+      letter-spacing: 0.35px;
+      line-height: 1.25;
+      text-align: left;
+      direction: ltr;
+      border-top: 1px dotted #cbd5e1;
+      padding-top: ${isDual ? '1.5px' : '3px'};
     }
     .bd-char-val {
       font-size: ${((isDual ? 6.5 : isA5 ? 7.4 : 8.4) * fontScaleFactor).toFixed(2)}pt;
@@ -1554,7 +1626,7 @@ function renderBilingualDidacticCardFront(
   const fichierValue = item.fichier?.trim() || (isBlank ? '' : getItemCategoryBilingual(item.name));
   const sectionValue = item.section?.trim() || (isBlank ? '' : 'مخبر العلوم / Labo Sciences');
   const serialValue = item.serialNumber?.trim() || '';
-  const designationValue = item.name?.trim() || '';
+  const designations = !isBlank ? resolveInventoryCardDesignations(item) : { ar: '', fr: '', isBlank: true };
   const characteristicsValue = item.characteristics?.trim() || item.notes?.trim() || '';
   const entryDateValue = item.entryDate?.trim() || item.foundationalInventory?.trim() || '';
   const accessoriesValue = item.accessories?.trim() || '';
@@ -1658,8 +1730,11 @@ function renderBilingualDidacticCardFront(
             <span class="fr-hint">(أحرف طباعية كبيرة / Lettres Capitales d'Imprimerie)</span>
           </div>
           <div class="bd-block-body">
-            ${designationValue
-              ? `<div class="bd-designation-val">${escapeHtml(designationValue)}</div>`
+            ${!isBlank
+              ? `<div class="bd-designation-val">
+                  <div class="bd-designation-ar" dir="rtl">${escapeHtml(designations.ar)}</div>
+                  <div class="bd-designation-fr" dir="ltr">${escapeHtml(designations.fr)}</div>
+                </div>`
               : Array.from({ length: designationDottedLines }).map(() => '<div class="bd-dotted-line"></div>').join('')}
           </div>
         </div>
