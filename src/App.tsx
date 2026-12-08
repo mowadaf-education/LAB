@@ -7,7 +7,7 @@ import { HashRouter as Router, Routes, Route, Navigate, Link } from 'react-route
 import React, { useEffect, useState, Suspense, useCallback } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { HelmetProvider } from 'react-helmet-async';
-import { auth, testFirestoreConnection } from './firebase';
+import { auth, authPersistenceReady, testFirestoreConnection } from './firebase';
 import { getUserAiKeyStatus, resetCachedUserAiKeyStatus } from './services/userAiKeyService';
 import {
   isAuthBootstrapReady,
@@ -134,6 +134,7 @@ function RoleBasedRedirect() {
 
 interface AppRoutesProps {
   user: User | null;
+  authReady: boolean;
   setupCompletedUid: string | null;
   onSetupComplete: () => void;
   connectionError: string | null;
@@ -142,6 +143,7 @@ interface AppRoutesProps {
 
 function AppRoutes({
   user,
+  authReady,
   setupCompletedUid,
   onSetupComplete,
   connectionError,
@@ -237,7 +239,9 @@ function AppRoutes({
             <Route
               path={ROUTES.HOME}
               element={
-                !user ? (
+                !authReady ? (
+                  <BootstrapLoadingScreen subtitle="جاري التحقق من حالة الجلسة..." />
+                ) : !user ? (
                   <Navigate to={ROUTES.LOGIN} replace />
                 ) : isAuthenticatedReady ? (
                   <Layout key={user.uid} />
@@ -338,7 +342,7 @@ export default function App() {
 
   useEffect(() => {
     let isActive = true;
-    let authSettled = false;
+    let unsubscribe: (() => void) | null = null;
     let connTimer: ReturnType<typeof setTimeout> | null = null;
 
     const applyAuthState = (currentUser: User | null) => {
@@ -371,27 +375,29 @@ export default function App() {
       setLoading(false);
     };
 
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      if (!authSettled) return;
-      applyAuthState(currentUser);
-    });
-
-    waitForAuthStateReady(auth)
-      .then((settledUser) => {
+    const initAuth = async () => {
+      try {
+        await authPersistenceReady;
+        const settledUser = await waitForAuthStateReady(auth);
         if (!isActive) return;
-        authSettled = true;
         applyAuthState(settledUser);
-      })
-      .catch(() => {
+      } catch {
         if (!isActive) return;
-        authSettled = true;
         applyAuthState(auth.currentUser ?? null);
+      }
+
+      if (!isActive) return;
+      unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+        applyAuthState(currentUser);
       });
+    };
+
+    void initAuth();
 
     return () => {
       isActive = false;
       if (connTimer) clearTimeout(connTimer);
-      unsubscribe();
+      unsubscribe?.();
     };
   }, []);
 
@@ -425,6 +431,7 @@ export default function App() {
                     <PdfPreviewProvider>
                       <AppRoutes
                         user={user}
+                        authReady={!loading}
                         setupCompletedUid={setupCompletedUid}
                         onSetupComplete={handleSetupComplete}
                         connectionError={connectionError}

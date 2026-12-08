@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { Teacher } from '../types/teachers';
-import { auth, db } from '../firebase';
-import { onAuthStateChanged } from 'firebase/auth';
+import { auth, authPersistenceReady, db } from '../firebase';
+import { attachAuthStateObserver } from '../utils/authPersistence';
 import { doc, getDoc } from 'firebase/firestore';
 import { findGradeByCodeOrName, cleanGradeName, getWorkspaceRoleForGrade } from '../constants/grades';
 import { DEFAULT_FALLBACK_LAB_RANK, getCurrentAcademicYear, isGenericLabRolePlaceholder, resolveActiveLabRank } from '../lib/utils';
@@ -674,32 +674,35 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
   }, [setRole]);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        syncActiveAuthStorageUid(user.uid);
-        setRoleLoading(true);
-        await waitForAuthTransaction();
-        if (auth.currentUser?.uid !== user.uid) {
-          return;
-        }
-        if (syncedUidRef.current !== user.uid) {
-          await syncUserRoleFromAuth(user.uid, user.email);
+    return attachAuthStateObserver(
+      auth,
+      async (user) => {
+        if (user) {
+          syncActiveAuthStorageUid(user.uid);
+          setRoleLoading(true);
+          await waitForAuthTransaction();
+          if (auth.currentUser?.uid !== user.uid) {
+            return;
+          }
+          if (syncedUidRef.current !== user.uid) {
+            await syncUserRoleFromAuth(user.uid, user.email);
+          } else {
+            setRoleLoading(false);
+          }
         } else {
+          syncedUidRef.current = null;
+          setSyncedUid(null);
           setRoleLoading(false);
+          setTeacherProfile(null);
+          setUserProfile(null);
+          setCurrentRole('lab_manager');
+          setNeedsStatutorySetup(false);
+          setIsStatutoryModalOpen(false);
+          syncActiveAuthStorageUid(null);
         }
-      } else {
-        syncedUidRef.current = null;
-        setSyncedUid(null);
-        setRoleLoading(false);
-        setTeacherProfile(null);
-        setUserProfile(null);
-        setCurrentRole('lab_manager');
-        setNeedsStatutorySetup(false);
-        setIsStatutoryModalOpen(false);
-        syncActiveAuthStorageUid(null);
-      }
-    });
-    return () => unsub();
+      },
+      { persistenceReady: authPersistenceReady }
+    );
   }, [setUserProfile, syncUserRoleFromAuth]);
 
   const logoutRole = useCallback(() => {

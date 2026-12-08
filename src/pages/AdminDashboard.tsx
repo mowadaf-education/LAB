@@ -38,10 +38,12 @@ import ministryLogo from '/ministry-logo.png';
 import {
   db,
   auth,
+  authPersistenceReady,
   isProjectOwner,
   PROJECT_OWNER_EMAIL,
   testFirestoreConnection,
 } from '../firebase';
+import { waitForAuthStateReady } from '../utils/authPersistence';
 import { ROUTES } from '../config/routes';
 import { useTheme } from '../context/ThemeContext';
 import { useSystemConfig } from '../context/SystemConfigContext';
@@ -139,12 +141,40 @@ export default function AdminDashboard() {
   );
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setCurrentUserEmail(user?.email || '');
-      setIsOwner(isProjectOwner(user));
-      setIsVerifyingAuth(false);
-    });
-    return () => unsubscribe();
+    let isActive = true;
+    let unsubscribe: (() => void) | null = null;
+
+    const initAdminAuth = async () => {
+      try {
+        await authPersistenceReady;
+        const settledUser = await waitForAuthStateReady(auth);
+        if (!isActive) return;
+        setCurrentUserEmail(settledUser?.email || '');
+        setIsOwner(isProjectOwner(settledUser));
+      } catch {
+        if (!isActive) return;
+        setCurrentUserEmail(auth.currentUser?.email || '');
+        setIsOwner(isProjectOwner(auth.currentUser));
+      } finally {
+        if (isActive) {
+          setIsVerifyingAuth(false);
+        }
+      }
+
+      if (!isActive) return;
+      unsubscribe = onAuthStateChanged(auth, (user) => {
+        setCurrentUserEmail(user?.email || '');
+        setIsOwner(isProjectOwner(user));
+        setIsVerifyingAuth(false);
+      });
+    };
+
+    void initAdminAuth();
+
+    return () => {
+      isActive = false;
+      unsubscribe?.();
+    };
   }, []);
 
   const refreshSystemLogs = useCallback(async () => {

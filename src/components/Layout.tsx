@@ -1,9 +1,8 @@
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { auth, db, isProjectOwner } from '../firebase';
-import { onAuthStateChanged } from 'firebase/auth';
+import { auth, authPersistenceReady, db, isProjectOwner } from '../firebase';
 import { queryClient } from '../lib/queryClient';
 import { clearUserScopedStorage } from '../utils/authSessionBootstrap';
-import { signOutWithSessionCleanup } from '../utils/authPersistence';
+import { attachAuthStateObserver, signOutWithSessionCleanup } from '../utils/authPersistence';
 import {
   LayoutDashboard,
   FlaskConical,
@@ -124,11 +123,14 @@ export default function Layout() {
   useEffect(() => {
     setIsOwner(isProjectOwner(auth.currentUser));
     setAuthUid(auth.currentUser?.uid || null);
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setIsOwner(isProjectOwner(u));
-      setAuthUid(u?.uid || null);
-    });
-    return () => unsub();
+    return attachAuthStateObserver(
+      auth,
+      (u) => {
+        setIsOwner(isProjectOwner(u));
+        setAuthUid(u?.uid || null);
+      },
+      { persistenceReady: authPersistenceReady }
+    );
   }, []);
 
   useEffect(() => {

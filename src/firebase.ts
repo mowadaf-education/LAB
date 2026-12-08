@@ -7,7 +7,11 @@ import { getAnalytics } from 'firebase/analytics';
 import { getFunctions } from 'firebase/functions';
 import firebaseConfig from '../firebase-applet-config.json';
 import { awaitFraudDefenseSafely, resolveRecaptchaSiteKey } from './utils/fraudDefense';
-import { initializePersistentAuth, syncServerSessionCookie } from './utils/authPersistence';
+import {
+  ensureAuthPersistenceConfigured,
+  initializePersistentAuth,
+  syncServerSessionCookie,
+} from './utils/authPersistence';
 
 // ── Logger داخلي لـ firebase.ts (يتجنب الاستيراد الدائري من loggingService) ──
 const _isDev = import.meta.env.DEV;
@@ -61,11 +65,18 @@ setLogLevel('silent');
 
 export const auth = initializePersistentAuth(app);
 
+export const authPersistenceReady: Promise<void> =
+  typeof window !== 'undefined'
+    ? ensureAuthPersistenceConfigured(auth)
+    : Promise.resolve();
+
 if (typeof window !== 'undefined') {
-  onIdTokenChanged(auth, (currentUser) => {
-    if (currentUser) {
-      void syncServerSessionCookie(currentUser);
-    }
+  void authPersistenceReady.then(() => {
+    onIdTokenChanged(auth, (currentUser) => {
+      if (currentUser) {
+        void syncServerSessionCookie(currentUser);
+      }
+    });
   });
 }
 

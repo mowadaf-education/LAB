@@ -1,11 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { FirebaseApp } from 'firebase/app';
-import type { Persistence, PopupRedirectResolver } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  indexedDBLocalPersistence,
+  type Auth,
+  type Persistence,
+  type PopupRedirectResolver,
+  type User,
+} from 'firebase/auth';
 import {
   ServerCookiePersistence,
+  attachAuthStateObserver,
   buildAuthPersistenceHierarchy,
   clearServerSessionCookie,
+  ensureAuthPersistenceConfigured,
   initializePersistentAuth,
   probeStorageWritable,
   resetServerCookieSessionCacheForTest,
@@ -293,4 +302,120 @@ test('session cookie sync skips static GitHub Pages host without apiBaseUrl and 
   } finally {
     resetServerCookieSessionCacheForTest();
   }
+});
+
+test('ensureAuthPersistenceConfigured explicitly sets indexedDBLocalPersistence and falls back when IndexedDB throws', async () => {
+  const mockAuth = { currentUser: null } as unknown as Auth;
+  const applied: Persistence[] = [];
+
+  await ensureAuthPersistenceConfigured(mockAuth, {
+    isIndexedDbSupportedFn: () => true,
+    setPersistenceFn: async (_auth, persistence) => {
+      applied.push(persistence);
+    },
+  });
+
+  assert.deepEqual(applied, [indexedDBLocalPersistence]);
+
+  const fallbackApplied: Persistence[] = [];
+  await ensureAuthPersistenceConfigured(mockAuth, {
+    isIndexedDbSupportedFn: () => true,
+    primaryPersistence: indexedDBLocalPersistence,
+    fallbackPersistences: [browserLocalPersistence],
+    setPersistenceFn: async (_auth, persistence) => {
+      fallbackApplied.push(persistence);
+      if (persistence === indexedDBLocalPersistence) {
+        throw new Error('IndexedDB disabled in private tab');
+      }
+    },
+  });
+
+  assert.deepEqual(fallbackApplied, [indexedDBLocalPersistence, browserLocalPersistence]);
+});
+
+test('attachAuthStateObserver waits for persistenceReady and authStateReady() before attaching onAuthStateChanged', async () => {
+  const events: string[] = [];
+  let releasePersistence!: () => void;
+  const persistenceReady = new Promise<void>((resolve) => {
+    releasePersistence = () => {
+      events.push('setPersistence:indexedDB');
+      resolve();
+    };
+  });
+
+  const mockUser = { uid: 'user-idb-1' } as unknown as User;
+  const mockAuthState: {
+    currentUser: User | null;
+    authStateReady: () => Promise<void>;
+  } = {
+    currentUser: null,
+    authStateReady: async () => {
+      events.push('authStateReady:start');
+      await Promise.resolve();
+      mockAuthState.currentUser = mockUser;
+      events.push('authStateReady:done');
+    },
+  };
+  const mockAuth = mockAuthState as unknown as Auth;
+
+  const observedUsers: Array<string | null> = [];
+  const unsubscribe = attachAuthStateObserver(
+    mockAuth,
+    (u) => {
+      observedUsers.push(u?.uid ?? null);
+    },
+    {
+      persistenceReady,
+      waitForReady: true,
+      onAuthStateChangedFn: (_auth, cb) => {
+        events.push('observer:attached');
+        if (typeof cb === 'function') {
+          cb(mockAuth.currentUser);
+        }
+        return () => {
+          events.push('observer:unsubscribed');
+        };
+      },
+    }
+  );
+
+  // Observer must NOT be attached while persistence configuration is still pending
+  assert.deepEqual(events, []);
+
+  releasePersistence();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  assert.deepEqual(events, [
+    'setPersistence:indexedDB',
+    'authStateReady:start',
+    'authStateReady:done',
+    'observer:attached',
+  ]);
+  assert.deepEqual(observedUsers, ['user-idb-1']);
+
+  unsubscribe();
+  assert.equal(events[events.length - 1], 'observer:unsubscribed');
+});
+
+test('attachAuthStateObserver never subscribes if unmounted before persistenceReady resolves', async () => {
+  let subscribeCalls = 0;
+  let releasePersistence!: () => void;
+  const persistenceReady = new Promise<void>((resolve) => {
+    releasePersistence = resolve;
+  });
+  const mockAuth = { currentUser: null } as unknown as Auth;
+
+  const unsubscribe = attachAuthStateObserver(mockAuth, () => {}, {
+    persistenceReady,
+    onAuthStateChangedFn: () => {
+      subscribeCalls += 1;
+      return () => {};
+    },
+  });
+
+  unsubscribe();
+  releasePersistence();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  assert.equal(subscribeCalls, 0);
 });

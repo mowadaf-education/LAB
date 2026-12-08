@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { auth, db } from '../firebase';
-import { onAuthStateChanged } from 'firebase/auth';
+import { auth, authPersistenceReady, db } from '../firebase';
+import { attachAuthStateObserver } from '../utils/authPersistence';
 import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { 
   findRegisteredSchool, 
@@ -371,37 +371,37 @@ export function SchoolProvider({ children }: { children: React.ReactNode }) {
   }, [syncStateFromData]);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        setActiveAuthUid(user.uid);
-        if (loadedUidRef.current !== user.uid) {
-          setLoading(true);
+    return attachAuthStateObserver(
+      auth,
+      async (user) => {
+        if (user) {
+          setActiveAuthUid(user.uid);
+          if (loadedUidRef.current !== user.uid) {
+            setLoading(true);
+          }
+          await waitForAuthTransaction();
+          if (auth.currentUser?.uid !== user.uid) {
+            return;
+          }
+          await loadSchoolData(user);
+        } else {
+          setActiveAuthUid(null);
+          loadedUidRef.current = null;
+          setLoadedUid(null);
+          schoolIdRef.current = DEFAULT_SCHOOL_ID;
+          setSchoolIdState(DEFAULT_SCHOOL_ID);
+          setSchoolName('المؤسسة التعليمية');
+          setDirectorate('مديرية التربية');
+          setCommune('');
+          setJobTitle('ملحق بالمخابر');
+          setEducationLevel('CEM');
+          setHasCompletedSchoolSetup(true);
+          setSchoolLogoState('');
+          setLoading(false);
         }
-        await waitForAuthTransaction();
-        if (auth.currentUser?.uid !== user.uid) {
-          return;
-        }
-        await loadSchoolData(user);
-      } else {
-        setActiveAuthUid(null);
-        loadedUidRef.current = null;
-        setLoadedUid(null);
-        schoolIdRef.current = DEFAULT_SCHOOL_ID;
-        setSchoolIdState(DEFAULT_SCHOOL_ID);
-        setSchoolName('المؤسسة التعليمية');
-        setDirectorate('مديرية التربية');
-        setCommune('');
-        setJobTitle('ملحق بالمخابر');
-        setEducationLevel('CEM');
-        setHasCompletedSchoolSetup(true);
-        setSchoolLogoState('');
-        setLoading(false);
-      }
-    });
-
-    return () => {
-      unsubscribe();
-    };
+      },
+      { persistenceReady: authPersistenceReady }
+    );
   }, [loadSchoolData]);
 
   useEffect(() => {

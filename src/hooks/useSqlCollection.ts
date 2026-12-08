@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { queryClient } from '../lib/queryClient';
-import { auth, getUserCollection } from '../firebase';
+import { auth, authPersistenceReady, getUserCollection } from '../firebase';
 import { getDocs } from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
+import { attachAuthStateObserver } from '../utils/authPersistence';
 import { useSchool } from '../context/SchoolContext';
 
 /**
@@ -27,14 +27,18 @@ export function clearOfflineCache(userId?: string) {
   }
 }
 
-// Auto-purge caches when signed out to prevent cross-account data leaks
+// Auto-purge caches when signed out, only after persistence & authStateReady() settle
 if (typeof window !== 'undefined') {
-  onAuthStateChanged(auth, (user) => {
-    if (!user) {
-      clearOfflineCache();
-      queryClient.clear();
-    }
-  });
+  attachAuthStateObserver(
+    auth,
+    (user) => {
+      if (!user) {
+        clearOfflineCache();
+        queryClient.clear();
+      }
+    },
+    { persistenceReady: authPersistenceReady, waitForReady: true }
+  );
 }
 
 function getCacheKey(key: string, uid?: string | null): string | null {
@@ -56,10 +60,13 @@ export function useSqlCollection<T>(key: string, _endpoint?: string) {
   );
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setAuthUid(u?.uid || null);
-    });
-    return () => unsub();
+    return attachAuthStateObserver(
+      auth,
+      (u) => {
+        setAuthUid(u?.uid || null);
+      },
+      { persistenceReady: authPersistenceReady }
+    );
   }, []);
 
   useEffect(() => {

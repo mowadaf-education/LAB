@@ -12,6 +12,7 @@ import {
   indexedDBLocalPersistence,
   initializeAuth,
   onAuthStateChanged,
+  setPersistence,
   signOut,
 } from 'firebase/auth';
 import {
@@ -421,15 +422,140 @@ export function initializePersistentAuth(
 export interface AuthStateReadyCapable {
   currentUser: User | null;
   authStateReady?: () => Promise<void>;
+  app?: unknown;
+  setPersistence?: (persistence: Persistence) => Promise<void>;
+}
+
+export interface ConfigureAuthPersistenceDeps {
+  setPersistenceFn?: typeof setPersistence;
+  isIndexedDbSupportedFn?: () => boolean;
+  primaryPersistence?: Persistence;
+  fallbackPersistences?: Persistence[];
+}
+
+const configuredAuthPersistenceMap = new WeakMap<object, Promise<void>>();
+
+function isIndexedDbSupported(): boolean {
+  if (typeof window !== 'undefined' && typeof window.indexedDB !== 'undefined') {
+    return true;
+  }
+  return typeof indexedDB !== 'undefined';
+}
+
+function canConfigurePersistence(authInstance: AuthStateReadyCapable | Auth): boolean {
+  const candidate = authInstance as { app?: unknown; setPersistence?: unknown } | null;
+  return Boolean(
+    candidate &&
+      (typeof candidate.setPersistence === 'function' || typeof candidate.app === 'object')
+  );
 }
 
 /**
- * Waits until Firebase Auth has finished hydrating persisted credentials before
- * allowing routes or storage cleanup logic to treat a null user as signed out.
+ * Explicitly configures Firebase Auth persistence with `indexedDBLocalPersistence`
+ * (gracefully falling back to local/session storage only if IndexedDB is blocked),
+ * returning a shared memoized promise per Auth instance so it completes before any
+ * `onAuthStateChanged` / `onIdTokenChanged` observers are attached.
+ */
+export function ensureAuthPersistenceConfigured(
+  authInstance: AuthStateReadyCapable | Auth,
+  deps: ConfigureAuthPersistenceDeps = {}
+): Promise<void> {
+  const hasCustomDeps = Boolean(
+    deps.setPersistenceFn ||
+      deps.isIndexedDbSupportedFn ||
+      deps.primaryPersistence ||
+      deps.fallbackPersistences
+  );
+
+  if (!hasCustomDeps) {
+    const existing = configuredAuthPersistenceMap.get(authInstance as object);
+    if (existing) return existing;
+  }
+
+  const run = async (): Promise<void> => {
+    if (!deps.setPersistenceFn && !canConfigurePersistence(authInstance)) {
+      return;
+    }
+
+    const applyPersistence = deps.setPersistenceFn || setPersistence;
+    const primary = deps.primaryPersistence || indexedDBLocalPersistence;
+    const fallbacks = deps.fallbackPersistences || [
+      browserLocalPersistence,
+      browserSessionPersistence,
+    ];
+    const checkIdb = deps.isIndexedDbSupportedFn || isIndexedDbSupported;
+
+    const candidates = checkIdb() ? [primary, ...fallbacks] : [...fallbacks, primary];
+
+    for (const candidate of candidates) {
+      try {
+        await applyPersistence(authInstance as Auth, candidate);
+        return;
+      } catch {
+        // Try next persistence candidate if this browser context blocks storage
+      }
+    }
+  };
+
+  const promise = run();
+  if (!hasCustomDeps) {
+    configuredAuthPersistenceMap.set(authInstance as object, promise);
+  }
+  return promise;
+}
+
+/**
+ * Attaches an `onAuthStateChanged` observer ONLY AFTER `setPersistence` has been
+ * configured (and optionally after `authStateReady()` resolves), guarding cleanly
+ * against React StrictMode unmount races.
+ */
+export function attachAuthStateObserver(
+  authInstance: Auth,
+  callback: (user: User | null) => void,
+  options?: {
+    persistenceReady?: Promise<void>;
+    waitForReady?: boolean;
+    onError?: (err: unknown) => void;
+    onAuthStateChangedFn?: typeof onAuthStateChanged;
+  }
+): () => void {
+  let disposed = false;
+  let unsubscribe: (() => void) | null = null;
+  const subscribe = options?.onAuthStateChangedFn || onAuthStateChanged;
+
+  void (async () => {
+    try {
+      if (options?.persistenceReady) {
+        await options.persistenceReady;
+      } else {
+        await ensureAuthPersistenceConfigured(authInstance);
+      }
+      if (options?.waitForReady && typeof authInstance.authStateReady === 'function') {
+        await authInstance.authStateReady();
+      }
+    } catch (err) {
+      options?.onError?.(err);
+    }
+    if (disposed) return;
+    unsubscribe = subscribe(authInstance, callback);
+  })();
+
+  return () => {
+    disposed = true;
+    unsubscribe?.();
+  };
+}
+
+/**
+ * Waits until persistence is configured and Firebase Auth has finished hydrating
+ * persisted credentials via `authStateReady()` before allowing routes or storage
+ * cleanup logic to treat a null user as signed out.
  */
 export async function waitForAuthStateReady(
   authInstance: AuthStateReadyCapable | Auth
 ): Promise<User | null> {
+  await ensureAuthPersistenceConfigured(authInstance);
+
   if (typeof authInstance.authStateReady === 'function') {
     await authInstance.authStateReady();
     return authInstance.currentUser ?? null;
