@@ -4,6 +4,7 @@ import { sanitizeCustomCss } from '../utils/printCssUtils';
 import logo from '/ministry-logo.png';
 import DOMPurify from 'dompurify';
 import { buildMinistryHeaderHtml } from './printCore';
+import { downloadHtmlAsDocx } from '../utils/docxExportUtils';
 
 export function sanitizeHtml(rawHtml: string): string {
   if (!rawHtml) return '';
@@ -1499,7 +1500,7 @@ export class PrintService {
   }
 
   /**
-   * Generates official Word Document (.doc) HTML for reports, inventories, or tables
+   * Generates official Word Document (.docx) HTML for reports, inventories, or tables
    * matching the Algerian Ministry standard with 100% fidelity to the PDF.
    */
   static generateReportWordHtml(data: PrintPreviewData, settings: PrintSettings = DEFAULT_PRINT_SETTINGS): string {
@@ -1869,21 +1870,25 @@ export class PrintService {
   }
 
   /**
-   * Directly downloads any report or inventory preview data as Word (.doc)
+   * Directly downloads any report or inventory preview data as genuine OOXML Word (.docx)
    */
-  static downloadReportWord(data: PrintPreviewData, settings: PrintSettings = DEFAULT_PRINT_SETTINGS): void {
+  static downloadReportWord(
+    data: PrintPreviewData,
+    settings: PrintSettings = DEFAULT_PRINT_SETTINGS,
+    fileName?: string
+  ): void {
     const html = this.generateReportWordHtml(data, settings);
-    const blob = new Blob(['\ufeff', html], {
-      type: 'application/msword;charset=utf-8'
+    const orientation: 'portrait' | 'landscape' =
+      data.suggestedOrientation === 'landscape'
+        ? 'landscape'
+        : data.suggestedOrientation === 'portrait'
+          ? 'portrait'
+          : settings.layout.orientation === 'landscape'
+            ? 'landscape'
+            : 'portrait';
+    downloadHtmlAsDocx(html, fileName || data.title || 'تقرير_المخبر', {
+      orientation,
+      title: data.title,
     });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    const safeTitle = data.title.replace(/[/\\?%*:|"<>]/g, '_');
-    link.download = `${safeTitle}.doc`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 }

@@ -263,7 +263,7 @@ export default function Chemicals({ isNested = false }: { isNested?: boolean }) 
     onExportPdf: handleExportPDF,
     exportPdfLabel: 'تصدير PDF رسمي',
     onExportWord: handleExportWord,
-    exportWordLabel: 'تصدير Word (.doc)',
+    exportWordLabel: 'تصدير Word (.docx)',
     onImportFile: () => fileInputRef.current?.click(),
     importLabel: 'استيراد ملف Excel للكواشف',
     isImporting,

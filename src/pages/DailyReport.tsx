@@ -49,6 +49,7 @@ import TimeSlotManager from '../components/TimeSlotManager';
 import ClassPicker from '../components/ClassPicker';
 import ResourcePicker from '../components/ResourcePicker';
 import ExperimentPresetModal from '../components/ExperimentPresetModal';
+import ApprovedRequestsDrawer from '../components/ApprovedRequestsDrawer';
 import { useDailyReport } from '../hooks/useDailyReport';
 import { useEducationalMap } from '../hooks/useEducationalMap';
 import { LAB_OBSERVATION_PRESETS } from '../data/labExperimentPresets';
@@ -82,6 +83,7 @@ const NO_ACTIVITY_PRESETS = [
 
 export default function DailyReport() {
   const {
+    schoolId,
     navigate,
     timeSlots,
     isTimeManagerOpen,
@@ -148,6 +150,7 @@ export default function DailyReport() {
     copyFromPreviousReport,
     applyExperimentPreset,
     addPresetAsNewRow,
+    addActivityRequestAsRow,
     appendLabNote,
     appendSupervisorNote,
     appendDirectorNote,
@@ -187,6 +190,7 @@ export default function DailyReport() {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [showCopyConfirm, setShowCopyConfirm] = useState(false);
   const [isCopying, setIsCopying] = useState(false);
+  const [isApprovedRequestsOpen, setIsApprovedRequestsOpen] = useState(false);
   const [showHeaderSettings, setShowHeaderSettings] = useState(false);
 
   // History search and filter state
@@ -267,7 +271,7 @@ export default function DailyReport() {
     onExportPdf: activeTab === 'new' ? handleExportPDF : undefined,
     exportPdfLabel: activeTab === 'new' ? 'تصدير الاستمارة PDF رسمي' : undefined,
     onExportWord: activeTab === 'new' ? handleExportWord : undefined,
-    exportWordLabel: activeTab === 'new' ? 'تصدير الاستمارة Word (.doc)' : undefined,
+    exportWordLabel: activeTab === 'new' ? 'تصدير الاستمارة Word (.docx)' : undefined,
     onExportExcel: activeTab === 'history' && history.length > 0 ? exportHistorySummaryExcel : undefined,
     exportExcelLabel: activeTab === 'history' ? 'تصدير سجل اليوميات إلى Excel' : undefined,
     extraPrintItems:
@@ -452,6 +456,15 @@ export default function DailyReport() {
             ? rows.findIndex((r) => r.id === presetTargetRowId) + 1
             : null
         }
+      />
+
+      <ApprovedRequestsDrawer
+        isOpen={isApprovedRequestsOpen}
+        onClose={() => setIsApprovedRequestsOpen(false)}
+        schoolId={schoolId}
+        reportDate={date}
+        onImportRow={addActivityRequestAsRow}
+        onAppendLabNote={appendLabNote}
       />
 
       {/* Delete Confirmation Modal (Current Report) */}
@@ -845,6 +858,15 @@ export default function DailyReport() {
 
               {/* Editor Utility Actions */}
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsApprovedRequestsOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 hover:bg-emerald-600 hover:text-white text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <CheckCircle2 size={14} />
+                  <span>الطلبات المعتمدة</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {

@@ -878,7 +878,7 @@ export function useChemicalsLogic(_isNested = false) {
       'تقرير جرد المواد الكيميائية المخبرية',
       headers,
       tableData,
-      `chemicals_inventory_${new Date().toISOString().split('T')[0]}.doc`,
+      `chemicals_inventory_${new Date().toISOString().split('T')[0]}.docx`,
       {
         subtitle: `سجل المواد والمحاليل المتوفرة في المخبر - إجمالي المواد: ${filteredChemicals.length}`,
         schoolInfo: {

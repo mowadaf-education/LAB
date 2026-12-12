@@ -191,11 +191,11 @@ export default function SmartDocumentGeneratorModal({
     setTimeout(() => setCopiedMarkdown(false), 3000);
   };
 
-  // Download Word (.doc)
+  // Download Word (.docx)
   const handleDownloadWord = () => {
     if (!doc) return;
     downloadSmartDocWord(doc, schoolContext);
-    showNotification(`تم تنزيل ملف Word (.doc) بنجاح مطابق تماماً للـ PDF!`, 'success');
+    showNotification(`تم تنزيل ملف Word (.docx) بنجاح مطابق تماماً للـ PDF!`, 'success');
   };
 
   // Download PDF
@@ -860,10 +860,10 @@ export default function SmartDocumentGeneratorModal({
               type="button"
               onClick={handleDownloadWord}
               className="px-4 py-2.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 rounded-2xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs"
-              title="تنزيل ملف Word (.doc) رسمي بنفس تفاصيل وهيئة الـ PDF"
+              title="تنزيل ملف Word (.docx) رسمي بنفس تفاصيل وهيئة الـ PDF"
             >
               <FileDown size={15} />
-              <span>تنزيل Word (.doc)</span>
+              <span>تنزيل Word (.docx)</span>
             </button>
 
             <button

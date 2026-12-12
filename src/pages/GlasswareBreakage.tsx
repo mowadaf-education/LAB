@@ -333,7 +333,7 @@ export default function GlasswareBreakage({ isNested = false }: { isNested?: boo
     const reportData = getGlasswareReportData();
     PDFService.exportLabReportWord({
       ...reportData,
-      fileName: `glassware_inventory_${new Date().toISOString().split('T')[0]}.doc`
+      fileName: `glassware_inventory_${new Date().toISOString().split('T')[0]}.docx`
     });
   };
 

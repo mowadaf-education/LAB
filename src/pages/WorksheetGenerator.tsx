@@ -58,7 +58,7 @@ export default function WorksheetGenerator() {
       },
       headers: ['رقم', 'المتفاعلات (Réactifs)', 'اتجاه التفاعل', 'النواتج (Produits)', 'المعادلة بعد الموازنة'],
       rows,
-      fileName: `chemical_worksheet_${difficulty}_${new Date().toISOString().split('T')[0]}.doc`,
+      fileName: `chemical_worksheet_${difficulty}_${new Date().toISOString().split('T')[0]}.docx`,
       summaryCards: [
         { label: 'عدد المعادلات', value: worksheet.length },
         { label: 'درجة الصعوبة', value: difficulty === 'easy' ? 'مبتدئ' : 'متوسط' }
@@ -176,10 +176,10 @@ export default function WorksheetGenerator() {
                 onClick={handleDownloadWord}
                 disabled={worksheet.length === 0}
                 className="w-full py-3.5 bg-blue-500/10 hover:bg-blue-500 hover:text-white text-blue-700 dark:text-blue-300 border border-blue-500/30 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-50"
-                title="تنزيل ورقة العمل كملف Word (.doc) رسمي بنفس تفاصيل وهيئة الـ PDF"
+                title="تنزيل ورقة العمل كملف Word (.docx) رسمي بنفس تفاصيل وهيئة الـ PDF"
               >
                 <FileDown size={20} />
-                تحميل ملف Word (.doc)
+                تحميل ملف Word (.docx)
               </button>
 
               <button 

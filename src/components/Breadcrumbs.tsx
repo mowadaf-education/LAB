@@ -22,6 +22,10 @@ export const routeMap: Record<string, string> = {
   'director-portal': 'فضاء مدير المؤسسة',
   'economist-portal': 'فضاء المقتصد',
   'admin': 'إدارة النظام المركزية',
+  'dashboard': 'لوحة القيادة',
+  'overview': 'نظرة عامة على المخابر',
+  'lab-health': 'صحة المخابر والسلامة',
+  'teacher-activity': 'نشاط الأساتذة',
 
   // Main Hubs
   'inventory': 'إدارة المخزون والجرد',
@@ -35,6 +39,8 @@ export const routeMap: Record<string, string> = {
   'glassware-store': 'مخزن الزجاجيات وبطاقات المخزون',
   'equipment': 'سجل الوسائل التعليمية',
   'inventory-cards': 'سجل بطاقات الجرد',
+  'audit-trail': 'سجل حركات وتدقيق المخزون',
+  'reorder': 'مقترحات إعادة الطلب والتموين',
   'tech-inventory': 'جرد التجهيزات التقنية',
   'consumables-sds': 'جرد المستهلكات وبطاقات SDS',
   'glassware-breakage': 'سجل الزجاجيات والكسور',
@@ -92,6 +98,9 @@ export const routeMap: Record<string, string> = {
   'reports': 'التقارير الإحصائية الرسمية',
   'budget-purchases': 'الميزانية والطلبيات',
   'professional-exams': 'الامتحانات والمسابقات المهنية',
+  'school-calendar': 'الرزنامة المدرسية والإدارية',
+  'official-bulletin': 'النشرة الرسمية',
+  'education-directorates': 'مديريات التربية',
   'important-links': 'موارد وروابط هامة',
   'diagnostic': 'تشخيص النظام والاتصال',
   'design-system': 'نظام التصميم والواجهة',
@@ -166,6 +175,9 @@ const parentMap: Record<string, string> = {
   'reports': 'settings-hub',
   'budget-purchases': 'settings-hub',
   'professional-exams': 'settings-hub',
+  'school-calendar': 'settings-hub',
+  'official-bulletin': 'settings-hub',
+  'education-directorates': 'settings-hub',
   'important-links': 'settings-hub',
   'diagnostic': 'settings-hub',
   'design-system': 'settings-hub',
@@ -188,6 +200,9 @@ const validParentsMap: Record<string, string[]> = {
   'school-legislation': ['pedagogical', 'safety-hub', 'settings-hub'],
   'archive': ['pedagogical', 'settings-hub'],
   'budget-purchases': ['settings-hub', 'inventory'],
+  'school-calendar': ['settings-hub', 'pedagogical'],
+  'official-bulletin': ['settings-hub', 'pedagogical'],
+  'education-directorates': ['settings-hub', 'pedagogical'],
 };
 
 function getLastVisitedHub(): string | null {
@@ -291,10 +306,11 @@ export default function Breadcrumbs() {
 
         {logicalPaths.map((slug, index) => {
           const isLast = index === logicalPaths.length - 1;
-          const routeTo =
+          const rawRouteTo =
             pathParts.length > 1 && index > (logicalPaths.length - pathParts.length)
               ? `/${pathParts.slice(0, index - (logicalPaths.length - pathParts.length) + 1).join('/')}`
               : `/${slug}`;
+          const routeTo = rawRouteTo === '/dashboard' ? homePath : rawRouteTo;
           const displayName = routeMap[slug] || slug;
 
           return (

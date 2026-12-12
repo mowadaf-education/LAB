@@ -247,7 +247,7 @@ export default function LoanRequest() {
     onExportPdf: handleExportPdf,
     exportPdfLabel: 'تصدير السند PDF رسمي',
     onExportWord: handleExportWord,
-    exportWordLabel: 'تصدير السند Word (.doc)',
+    exportWordLabel: 'تصدير السند Word (.docx)',
   });
 
   return (

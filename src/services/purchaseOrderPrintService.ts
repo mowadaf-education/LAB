@@ -4,6 +4,7 @@ import { PDFService } from './pdfService';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import logo from '/ministry-logo.png';
+import { downloadHtmlAsDocx } from '../utils/docxExportUtils';
 
 export interface PrintableOrderItem {
   name: string;
@@ -471,7 +472,7 @@ export class PurchaseOrderPrintService {
   }
 
   /**
-   * Generates a fully formatted Word Document (.doc) HTML matching the exact same form and details as the PDF
+   * Generates a fully formatted Word Document (.docx) HTML matching the exact same form and details as the PDF
    */
   static generateOrderWordHtml(order: PrintablePurchaseOrder, school: SchoolPrintInfo): string {
     const formattedSchool = formatSchoolWithCommune(school.schoolName, school.commune) || 'المؤسسة التعليمية';
@@ -822,22 +823,15 @@ export class PurchaseOrderPrintService {
   }
 
   /**
-   * Directly triggers download of purchase order as Microsoft Word (.doc)
+   * Directly triggers download of purchase order as Microsoft Word (.docx)
    */
   static downloadOrderWord(order: PrintablePurchaseOrder, school: SchoolPrintInfo): void {
     const html = this.generateOrderWordHtml(order, school);
-    const blob = new Blob(['\ufeff', html], {
-      type: 'application/msword;charset=utf-8'
+    const safeFilename = `سند_طلب_${order.orderNumber}`;
+    downloadHtmlAsDocx(html, safeFilename, {
+      orientation: 'portrait',
+      title: `سند طلب ${order.orderNumber}`,
     });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    const safeFilename = `سند_طلب_${order.orderNumber}`.replace(/[/\\?%*:|"<>]/g, '_');
-    link.download = `${safeFilename}.doc`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
   /**

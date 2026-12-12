@@ -343,7 +343,7 @@ export default function SchoolLegislation() {
       category: getCategoryLabel(docItem.category),
       date: docItem.date,
       description: docItem.description,
-      fileName: docItem.fileName || `${docItem.title}.doc`,
+      fileName: docItem.fileName || `${docItem.title}.docx`,
       isPublic: docItem.isPublic
     });
   };
@@ -567,7 +567,7 @@ export default function SchoolLegislation() {
                   <button 
                     onClick={() => handleDownloadWord(docItem)}
                     className="px-2.5 py-1.5 bg-blue-500/10 hover:bg-blue-500 hover:text-white text-blue-700 dark:text-blue-300 rounded-xl font-bold text-xs transition-all flex items-center gap-1.5 shadow-xs" 
-                    title="تحميل بطاقة توثيق رسمية بصيغة Word (.doc)"
+                    title="تحميل بطاقة توثيق رسمية بصيغة Word (.docx)"
                   >
                     <FileDown size={15} />
                     <span>Word</span>

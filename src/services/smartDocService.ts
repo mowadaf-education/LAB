@@ -1,6 +1,7 @@
 import { callGeminiAPI } from './geminiService';
 import { PDFService } from './pdfService';
 import { formatSchoolWithCommune, getCurrentAcademicYear, replaceLegacyLabRolePlaceholders, resolveActiveLabRank } from '../lib/utils';
+import { downloadHtmlAsDocx } from '../utils/docxExportUtils';
 
 export interface SmartDocItem {
   id: string;
@@ -596,22 +597,15 @@ export function generateGoogleDocHtml(doc: SmartAdminDocument, schoolContext: Sc
 }
 
 /**
- * Downloads Word file (.doc) matching the exact Algerian official format.
+ * Downloads Word file (.docx) matching the exact Algerian official format.
  */
 export function downloadSmartDocWord(doc: SmartAdminDocument, schoolContext: SchoolContext): void {
   const html = generateGoogleDocHtml(doc, schoolContext);
-  const blob = new Blob(['\ufeff', html], {
-    type: 'application/msword;charset=utf-8'
+  const safeName = (doc.title + '_' + doc.subject).slice(0, 50);
+  downloadHtmlAsDocx(html, safeName, {
+    orientation: 'portrait',
+    title: doc.title || 'وثيقة إدارية',
   });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  const safeName = (doc.title + '_' + doc.subject).slice(0, 50).replace(/[/\\?%*:|"<>]/g, '_');
-  link.download = `${safeName}.doc`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 /**

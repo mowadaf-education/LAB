@@ -34,10 +34,10 @@ function getTargetSchoolIds(): string[] {
 function getAllOfflineCacheKeys(): string[] {
   const keys = new Set<string>();
   const uid = auth.currentUser?.uid;
+  if (!uid) return [];
   const sid = getActiveSchoolId();
-  if (uid) keys.add(`offline_cache_${uid}_chemicals`);
-  if (sid) keys.add(`offline_cache_${sid}_chemicals`);
-  keys.add('offline_cache_chemicals');
+  keys.add(`offline_cache_${uid}_chemicals`);
+  if (sid && sid !== uid) keys.add(`offline_cache_${uid}_${sid}_chemicals`);
   return Array.from(keys);
 }
 
@@ -56,9 +56,12 @@ function getOfflineCache(): Chemical[] {
   }
 }
 
+const MAX_OFFLINE_CACHE_BYTES = 350 * 1024;
+
 function setOfflineCache(items: Chemical[]) {
   try {
     const serialized = JSON.stringify(items);
+    if (serialized.length > MAX_OFFLINE_CACHE_BYTES) return;
     for (const k of getAllOfflineCacheKeys()) {
       localStorage.setItem(k, serialized);
     }

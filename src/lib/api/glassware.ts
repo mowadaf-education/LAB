@@ -52,10 +52,10 @@ function getTargetSchoolIds(): string[] {
 function getAllOfflineCacheKeys(): string[] {
   const keys = new Set<string>();
   const uid = auth.currentUser?.uid;
+  if (!uid) return [];
   const sid = getActiveSchoolId();
-  if (uid) keys.add(`offline_cache_${uid}_glassware_inventory`);
-  if (sid) keys.add(`offline_cache_${sid}_glassware_inventory`);
-  keys.add('offline_cache_glassware_inventory');
+  keys.add(`offline_cache_${uid}_glassware_inventory`);
+  if (sid && sid !== uid) keys.add(`offline_cache_${uid}_${sid}_glassware_inventory`);
   return Array.from(keys);
 }
 
@@ -74,9 +74,12 @@ function getOfflineCache(): GlasswareItem[] {
   }
 }
 
+const MAX_OFFLINE_CACHE_BYTES = 350 * 1024;
+
 function setOfflineCache(items: GlasswareItem[]) {
   try {
     const serialized = JSON.stringify(items);
+    if (serialized.length > MAX_OFFLINE_CACHE_BYTES) return;
     for (const k of getAllOfflineCacheKeys()) {
       localStorage.setItem(k, serialized);
     }

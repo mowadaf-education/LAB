@@ -18,20 +18,23 @@ function workbookToArrayBuffer(wb: XLSX.WorkBook): ArrayBuffer {
 }
 
 describe('comprehensive backupWorkbook coverage & lossless roundtrip', () => {
-  it('covers all 28 school collections plus all 6 extra project sections with valid unique <=31 char sheet names', () => {
-    assert.equal(BACKUP_COLLECTIONS.length, 28);
+  it('covers all 31 school collections plus all 6 extra project sections with valid unique <=31 char sheet names', () => {
+    assert.equal(BACKUP_COLLECTIONS.length, 31);
     assert.equal(EXTRA_PROJECT_SECTIONS.length, 6);
-    assert.equal(ALL_PROJECT_SECTIONS.length, 34);
+    assert.equal(ALL_PROJECT_SECTIONS.length, 37);
 
     const ids = new Set(ALL_PROJECT_SECTIONS.map((c) => c.id));
-    assert.equal(ids.size, 34);
+    assert.equal(ids.size, 37);
 
     for (const requiredCol of [
       'equipment',
       'glassware_inventory',
       'glassware_models',
       'chemicals',
+      'chemical_waste',
+      'consumables',
       'teachers',
+      'pedagogical_tracking',
       'safety_equipment',
       'safety_incidents',
       'daily_reports',

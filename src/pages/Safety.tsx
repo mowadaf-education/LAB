@@ -569,7 +569,7 @@ export default function Safety() {
                         <button 
                           onClick={() => exportIncidentWord(incident)}
                           className="text-blue-700 dark:text-blue-300 hover:bg-blue-500/10 p-2 rounded-full transition-all active:scale-90"
-                          title="تصدير كملف Word (.doc) رسمي"
+                          title="تصدير كملف Word (.docx) رسمي"
                         >
                           <FileDown size={18} />
                         </button>
@@ -721,7 +721,7 @@ export default function Safety() {
                   <button 
                     onClick={() => exportIncidentWord(selectedIncident)} 
                     className="p-2.5 bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500 hover:text-white rounded-full transition-all" 
-                    title="تصدير كملف Word (.doc) بنفس تفاصيل وهيئة الـ PDF"
+                    title="تصدير كملف Word (.docx) بنفس تفاصيل وهيئة الـ PDF"
                   >
                     <FileDown size={20} />
                   </button>

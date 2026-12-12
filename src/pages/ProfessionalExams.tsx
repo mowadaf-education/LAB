@@ -36,7 +36,7 @@ export default function ProfessionalExams() {
   const handleDownloadWordReference = (refItem: typeof referencesList[0]) => {
     PDFService.exportLabReportWord({
       ...getReferenceData(refItem),
-      fileName: `${refItem.title}.doc`
+      fileName: `${refItem.title}.docx`
     });
   };
 
@@ -302,7 +302,7 @@ export default function ProfessionalExams() {
                         type="button"
                         onClick={() => handleDownloadWordReference(ref)}
                         className="px-3 py-1.5 bg-blue-500/10 hover:bg-blue-500 hover:text-white text-blue-700 dark:text-blue-300 rounded-xl text-xs font-bold flex items-center gap-1 transition-all shadow-xs"
-                        title="تحميل ملف Word مطابق تماماً للوثيقة الرسمية (.doc)"
+                        title="تحميل ملف Word مطابق تماماً للوثيقة الرسمية (.docx)"
                       >
                         <FileDown size={14} />
                         Word

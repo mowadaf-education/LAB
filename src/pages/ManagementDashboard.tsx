@@ -23,6 +23,9 @@ import {
   Archive,
   Sparkles,
   ShieldCheck,
+  CalendarDays,
+  Newspaper,
+  Landmark,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { cn } from '../lib/utils';
@@ -140,6 +143,27 @@ const MANAGEMENT_SECTIONS: ManagementSection[] = [
         icon: Award,
         color: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300',
         path: ROUTES.PROFESSIONAL_EXAMS,
+      },
+      {
+        title: 'الرزنامة المدرسية والإدارية',
+        desc: 'المواعيد الرسمية للاختبارات، الامتحانات الوطنية، العطل المدرسية، والحركات التنقلية.',
+        icon: CalendarDays,
+        color: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+        path: ROUTES.SCHOOL_CALENDAR,
+      },
+      {
+        title: 'النشرة الرسمية',
+        desc: 'الأرشيف الشهري للنشرة الرسمية لوزارة التربية الوطنية (2003 – 2026) للمراسيم والمناشير.',
+        icon: Newspaper,
+        color: 'bg-teal-500/10 text-teal-700 dark:text-teal-300',
+        path: ROUTES.OFFICIAL_BULLETIN,
+      },
+      {
+        title: 'مديريات التربية',
+        desc: 'خريطة مديريات التربية للولايات الـ 58، مهامها وفق المرسوم 90-174، وتنظيم مصالحها.',
+        icon: Landmark,
+        color: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+        path: ROUTES.EDUCATION_DIRECTORATES,
       },
       {
         title: 'فضاء الموظف (وزارة التربية)',

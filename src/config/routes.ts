@@ -1,6 +1,9 @@
 export const ROUTES = {
   HOME: '/',
   DASHBOARD: '/',
+  DASHBOARD_OVERVIEW: '/dashboard/overview',
+  DASHBOARD_LAB_HEALTH: '/dashboard/lab-health',
+  DASHBOARD_TEACHER_ACTIVITY: '/dashboard/teacher-activity',
   
   // Role Portals
   TEACHER_PORTAL: '/teacher-portal',
@@ -31,6 +34,8 @@ export const ROUTES = {
   SCRAPPING: '/scrapping',
   LOAN_REQUEST: '/loan-request',
   QR_PRINT_CENTER: '/qr-print-center',
+  INVENTORY_AUDIT_TRAIL: '/inventory/audit-trail',
+  INVENTORY_REORDER: '/inventory/reorder',
 
   // Pedagogical
   DAILY_REPORT: '/daily-report',
@@ -74,6 +79,9 @@ export const ROUTES = {
   BACKUP_CENTER: '/backup-center',
   BUDGET_PURCHASES: '/budget-purchases',
   PROFESSIONAL_EXAMS: '/professional-exams',
+  SCHOOL_CALENDAR: '/school-calendar',
+  OFFICIAL_BULLETIN: '/official-bulletin',
+  EDUCATION_DIRECTORATES: '/education-directorates',
   IMPORTANT_LINKS: '/important-links',
   SUPPORT: '/support',
   REPORTS: '/reports',

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, Mic, Square } from 'lucide-react';
+import { Loader2, Mic, Square, Zap } from 'lucide-react';
 import { transcribeAudioWithAI } from '../../services/geminiService';
 import { cn } from '../../lib/utils';
 
@@ -36,11 +36,29 @@ export default function VoiceDictationButton({
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [seconds, setSeconds] = useState(0);
+  const [webSpeechActive, setWebSpeechActive] = useState(false);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const speechRecognitionRef = useRef<any>(null);
+  const manualStopRef = useRef(false);
+  const handledResultRef = useRef(false);
+
+  const startTimer = () => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    setSeconds(0);
+    timerRef.current = setInterval(() => {
+      setSeconds((prev) => {
+        if (prev >= 59) {
+          stopRecording();
+          return 60;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+  };
 
   const cleanupMedia = () => {
     if (timerRef.current) {
@@ -51,11 +69,19 @@ export default function VoiceDictationButton({
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
+    if (speechRecognitionRef.current) {
+      try {
+        speechRecognitionRef.current.abort?.();
+      } catch { /* ignore */ }
+      speechRecognitionRef.current = null;
+    }
     recorderRef.current = null;
+    setWebSpeechActive(false);
   };
 
   useEffect(() => {
     return () => {
+      manualStopRef.current = true;
       try {
         if (recorderRef.current && recorderRef.current.state !== 'inactive') {
           recorderRef.current.stop();
@@ -67,6 +93,84 @@ export default function VoiceDictationButton({
 
   const startRecording = async () => {
     if (disabled || isTranscribing) return;
+    manualStopRef.current = false;
+    handledResultRef.current = false;
+
+    // Check if Web Speech API is natively available for fast local speech recognition
+    const SpeechRecognitionWindow =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+
+    if (SpeechRecognitionWindow) {
+      try {
+        const recognition = new SpeechRecognitionWindow();
+        recognition.lang = 'ar-DZ';
+        recognition.continuous = false;
+        recognition.interimResults = false;
+
+        recognition.onresult = (event: any) => {
+          handledResultRef.current = true;
+          const transcript = String(event.results?.[0]?.[0]?.transcript || '').trim();
+          cleanupMedia();
+          setIsRecording(false);
+          if (transcript) {
+            onTranscript(transcript);
+          } else {
+            onError?.('لم يتم التعرف على كلام واضح، يرجى المحاولة مرة أخرى.');
+          }
+        };
+
+        recognition.onerror = (event: any) => {
+          const code = event?.error;
+          speechRecognitionRef.current = null;
+          setWebSpeechActive(false);
+          if (timerRef.current) {
+            clearInterval(timerRef.current);
+            timerRef.current = null;
+          }
+          if (manualStopRef.current || code === 'aborted') {
+            setIsRecording(false);
+            return;
+          }
+          if (code === 'no-speech') {
+            setIsRecording(false);
+            onError?.('لم يتم التقاط صوت واضح، يرجى التحدث بوضوح بالقرب من الميكروفون.');
+            return;
+          }
+          if (code === 'not-allowed' || code === 'service-not-allowed') {
+            setIsRecording(false);
+            onError?.('يرجى السماح بصلاحية الميكروفون في المتصفح لتفعيل الإملاء الصوتي.');
+            return;
+          }
+          void fallbackToMediaRecorder();
+        };
+
+        recognition.onend = () => {
+          if (speechRecognitionRef.current === recognition) {
+            speechRecognitionRef.current = null;
+          }
+          if (timerRef.current) {
+            clearInterval(timerRef.current);
+            timerRef.current = null;
+          }
+          setIsRecording(false);
+          setWebSpeechActive(false);
+        };
+
+        speechRecognitionRef.current = recognition;
+        recognition.start();
+        setIsRecording(true);
+        setWebSpeechActive(true);
+        startTimer();
+        return;
+      } catch {
+        speechRecognitionRef.current = null;
+      }
+    }
+
+    await fallbackToMediaRecorder();
+  };
+
+  const fallbackToMediaRecorder = async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       onError?.('المتصفح الحالي لا يدعم التسجيل الصوتي عبر الميكروفون.');
       return;
@@ -125,21 +229,9 @@ export default function VoiceDictationButton({
       };
 
       recorderRef.current = recorder;
-      setSeconds(0);
       setIsRecording(true);
       recorder.start();
-
-      timerRef.current = setInterval(() => {
-        setSeconds((prev) => {
-          if (prev >= 59) {
-            try {
-              recorder.stop();
-            } catch { /* ignore recorder stop error */ }
-            return 60;
-          }
-          return prev + 1;
-        });
-      }, 1000);
+      startTimer();
     } catch (err: any) {
       cleanupMedia();
       setIsRecording(false);
@@ -152,8 +244,11 @@ export default function VoiceDictationButton({
   };
 
   const stopRecording = () => {
+    manualStopRef.current = true;
     try {
-      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      if (speechRecognitionRef.current) {
+        speechRecognitionRef.current.stop();
+      } else if (recorderRef.current && recorderRef.current.state !== 'inactive') {
         recorderRef.current.stop();
       } else {
         cleanupMedia();
@@ -173,12 +268,12 @@ export default function VoiceDictationButton({
       onClick={isRecording ? stopRecording : startRecording}
       disabled={disabled || isTranscribing}
       aria-label={isRecording ? 'إيقاف التسجيل الصوتي' : 'إملاء صوتي بالعربية'}
-      title={isRecording ? 'إيقاف التسجيل وإرسال للنسخ' : 'إملاء صوتي'}
+      title={webSpeechActive ? 'إملاء صوتي فوري (Web Speech)' : isRecording ? 'إيقاف التسجيل وإرسال للنسخ' : 'إملاء صوتي'}
       className={cn(
         'inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 border',
         isRecording
-          ? 'bg-error text-on-error border-error hover:bg-error/90'
-          : 'bg-surface-container-low text-primary border-outline-variant hover:bg-surface-container',
+          ? 'bg-rose-600 text-white border-rose-500 animate-pulse'
+          : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100',
         (disabled || isTranscribing) && 'opacity-60 cursor-not-allowed',
         className
       )}
@@ -190,16 +285,16 @@ export default function VoiceDictationButton({
         </>
       ) : isRecording ? (
         <>
-          <Square size={13} className="fill-current shrink-0" />
+          {webSpeechActive ? <Zap size={14} className="text-amber-300 animate-bounce" /> : <Square size={13} className="fill-current shrink-0" />}
           <span className="font-mono tabular-nums" dir="ltr">
             {formattedTime}
           </span>
-          <span>إيقاف</span>
+          <span>إيقاف الصوتي</span>
         </>
       ) : (
         <>
           <Mic size={15} className="shrink-0" />
-          {label ? <span>{label}</span> : null}
+          <span>{label || 'إملاء صوتي'}</span>
         </>
       )}
     </button>

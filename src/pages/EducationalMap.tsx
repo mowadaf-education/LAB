@@ -7,6 +7,8 @@ import { ROUTES } from '../config/routes';
 import { doc, getDoc } from 'firebase/firestore';
 import { cn } from '../lib/utils';
 import { useFeedback } from '../context/FeedbackContext';
+import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
+import { LabReservation } from '../lib/api/labSchedule';
 
 const MIDDLE_SCHOOL_GROUPS = [
   { level: 'السنة الأولى متوسط', branch: '', groups: [1, 2, 3] },
@@ -47,6 +49,7 @@ const HIGH_SCHOOL_GROUPS = [
 export default function EducationalMap() {
   const navigate = useNavigate();
   const { notify } = useFeedback();
+  const { data: reservations } = useFirestoreCollection<LabReservation>('lab_schedule');
   const [loading, setLoading] = useState(true);
   const [cycle, setCycle] = useState<'متوسط' | 'ثانوي'>('ثانوي');
   const [filterLevel, setFilterLevel] = useState('');
@@ -55,7 +58,11 @@ export default function EducationalMap() {
 
   useEffect(() => {
     const fetchSettings = async () => {
-      if (!auth.currentUser) return;
+      if (!auth.currentUser) {
+        setGroupsData(HIGH_SCHOOL_GROUPS);
+        setLoading(false);
+        return;
+      }
       try {
         const docRef = doc(db, 'settings', auth.currentUser.uid);
         const docSnap = await getDoc(docRef);
@@ -85,13 +92,22 @@ export default function EducationalMap() {
 
   const stats = useMemo(() => {
     const totalGroups = groupsData.reduce((acc, item) => acc + item.groups.length, 0);
+    const activeReservations = reservations.filter((r) => r.status !== 'cancelled');
+    const activeLabs = new Set(activeReservations.map((r) => r.labName).filter(Boolean));
+    const scheduledGroups = new Set(
+      activeReservations.map((r) => (r.group || '').trim()).filter(Boolean)
+    );
+    const coveragePct =
+      totalGroups > 0
+        ? Math.min(100, Math.round(((scheduledGroups.size || activeReservations.length) / totalGroups) * 100))
+        : 0;
     return [
-      { label: 'إجمالي الأفواج', value: totalGroups.toString(), icon: Users, color: 'bg-primary/10' },
-      { label: 'مخابر مستغلة', value: '03', icon: Map, color: 'bg-primary/5' },
-      { label: 'حصص أسبوعية', value: '142', icon: Calendar, color: 'bg-surface-container-low' },
-      { label: 'معدل التغطية', value: '100%', icon: Sparkles, color: 'bg-secondary-container' },
+      { label: 'إجمالي الأفواج', value: String(totalGroups).padStart(2, '0'), icon: Users, color: 'bg-primary/10' },
+      { label: 'مخابر مستغلة', value: String(activeLabs.size).padStart(2, '0'), icon: Map, color: 'bg-primary/5' },
+      { label: 'حصص أسبوعية', value: String(activeReservations.length).padStart(2, '0'), icon: Calendar, color: 'bg-surface-container-low' },
+      { label: 'معدل التغطية', value: `${coveragePct}%`, icon: Sparkles, color: 'bg-secondary-container' },
     ];
-  }, [groupsData]);
+  }, [groupsData, reservations]);
 
   const availableBranches = useMemo(() => {
     if (cycle === 'متوسط') return [];

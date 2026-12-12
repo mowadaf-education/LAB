@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -19,7 +19,9 @@ import {
 } from 'lucide-react';
 import { ROUTES } from '../config/routes';
 import { useUserRole } from '../context/UserRoleContext';
-import { isRouteAllowedForRole } from '../config/permissions';
+import { useSystemConfig } from '../context/SystemConfigContext';
+import { auth, authPersistenceReady, isProjectOwner } from '../firebase';
+import { attachAuthStateObserver } from '../utils/authPersistence';
 import { motion } from 'motion/react';
 import { cn } from '../lib/utils';
 
@@ -127,8 +129,8 @@ const SCIENTIFIC_SECTIONS: ScientificSection[] = [
       {
         id: 'exao',
         title: 'التجريب المدعم بالحاسوب (EXAO)',
-        subtitle: 'القياسات والمنحنيات البيانية',
-        desc: 'أداة متقدمة لالتقاط وتحليل البيانات التجريبية ورسم المنحنيات البيانية بدقة.',
+        subtitle: 'منحنيات · استيراد CSV · مستشعرات USB',
+        desc: 'أداة متقدمة لالتقاط وتحليل البيانات التجريبية، استيراد ملفات CSV، وربط المستشعرات الحية عبر المتصفح.',
         icon: Activity,
         accentClass: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
         actionText: 'بدء التجريب',
@@ -184,8 +186,8 @@ const SCIENTIFIC_SECTIONS: ScientificSection[] = [
       {
         id: 'scientific-calculator',
         title: 'الآلة الحاسبة العلمية',
-        subtitle: 'ثوابت فيزيائية وتحويل وحدات',
-        desc: 'حاسبة متطورة تتضمن الثوابت الفيزيائية والكيميائية وأدوات تحويل الوحدات القياسية.',
+        subtitle: 'حساب علمي · تحضير محاليل · ثوابت',
+        desc: 'حاسبة علمية متكاملة مع حسابات التخفيف والكتلة المولية والـ pH، الثوابت الفيزيائية، وتحويل الوحدات القياسية.',
         icon: Calculator,
         accentClass: 'bg-slate-500/10 text-slate-700 dark:text-slate-300',
         actionText: 'فتح الحاسبة',
@@ -218,13 +220,26 @@ const SCIENTIFIC_SECTIONS: ScientificSection[] = [
 export default function ScientificDashboard() {
   const navigate = useNavigate();
   const { currentRole, roleConfig } = useUserRole();
+  const { isRouteEffectivelyAllowed } = useSystemConfig();
+  const [isOwner, setIsOwner] = useState<boolean>(() => isProjectOwner(auth.currentUser));
+
+  useEffect(() => {
+    setIsOwner(isProjectOwner(auth.currentUser));
+    return attachAuthStateObserver(
+      auth,
+      (user) => {
+        setIsOwner(isProjectOwner(user));
+      },
+      { persistenceReady: authPersistenceReady }
+    );
+  }, []);
 
   const visibleSections = useMemo(() => {
     return SCIENTIFIC_SECTIONS.map((sec) => ({
       ...sec,
-      cards: sec.cards.filter((card) => isRouteAllowedForRole(currentRole, card.path)),
+      cards: sec.cards.filter((card) => isRouteEffectivelyAllowed(currentRole, card.path, isOwner)),
     })).filter((sec) => sec.cards.length > 0);
-  }, [currentRole]);
+  }, [currentRole, isOwner, isRouteEffectivelyAllowed]);
 
   return (
     <div className="space-y-10 max-w-7xl mx-auto pb-24 rtl font-sans" dir="rtl">

@@ -27,6 +27,7 @@ import { Link } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import DirectorOnboardingModal from '../components/DirectorOnboardingModal';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { readScopedOfflineCache } from '../lib/api/hybridCollection';
 
 export default function DirectorPortal() {
   const { schoolId, schoolName, directorate, commune, hasCompletedSchoolSetup, jobTitle } = useSchool();
@@ -58,10 +59,8 @@ export default function DirectorPortal() {
         const unsubReports = onSnapshot(getUserCollection(schoolId, 'daily_reports'), (snap) => {
           setDailyReports(snap.docs.map(d => ({ id: d.id, ...d.data() })));
         }, () => {
-          try {
-            const cached = JSON.parse(localStorage.getItem('offline_daily_reports') || '[]');
-            if (cached.length) setDailyReports(cached);
-          } catch { /* ignore invalid offline cache */ }
+          const cached = readScopedOfflineCache<any>('daily_reports');
+          if (cached.length) setDailyReports(cached);
         });
 
         const unsubEquip = onSnapshot(getUserCollection(schoolId, 'equipment'), (snap) => {
@@ -83,16 +82,10 @@ export default function DirectorPortal() {
           unsubIncidents();
         };
       } else {
-        try {
-          const storedReports = JSON.parse(localStorage.getItem('offline_daily_reports') || '[]');
-          setDailyReports(storedReports);
-          const storedEquip = JSON.parse(localStorage.getItem('offline_equipment') || '[]');
-          setEquipmentList(storedEquip);
-          const storedChems = JSON.parse(localStorage.getItem('offline_chemicals') || '[]');
-          setChemicalsList(storedChems);
-          const storedIncidents = JSON.parse(localStorage.getItem('offline_safety_incidents') || '[]');
-          setIncidents(storedIncidents);
-        } catch { /* ignore invalid offline cache */ }
+        setDailyReports(readScopedOfflineCache<any>('daily_reports'));
+        setEquipmentList(readScopedOfflineCache<any>('equipment'));
+        setChemicalsList(readScopedOfflineCache<any>('chemicals'));
+        setIncidents(readScopedOfflineCache<any>('safety_incidents'));
       }
     } catch (e) {
       console.warn('Realtime listener fallback for DirectorPortal', e);

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Activity,
   FlaskConical,
@@ -73,7 +73,6 @@ import AdminLabOversight from '../components/admin/AdminLabOversight';
 import AdminUsersAndPolicies from '../components/admin/AdminUsersAndPolicies';
 import AdminSystemAndAudit from '../components/admin/AdminSystemAndAudit';
 import { useRegisterPageAi } from '../context/PageAiContext';
-import InlinePageAiBar from '../components/ai/InlinePageAiBar';
 
 interface SidebarGroup {
   title: string;
@@ -132,10 +131,26 @@ export default function AdminDashboard() {
     type: 'success' | 'error' | 'info';
   } | null>(null);
 
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
   const showToast = useCallback(
     (message: string, type: 'success' | 'error' | 'info' = 'success', duration = 3500) => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
       setToast({ message, type });
-      setTimeout(() => setToast(null), duration);
+      toastTimerRef.current = setTimeout(() => {
+        setToast(null);
+        toastTimerRef.current = null;
+      }, duration);
     },
     []
   );
@@ -850,7 +865,13 @@ export default function AdminDashboard() {
               className="px-2.5 py-1.5 rounded-lg border border-outline/15 bg-surface-container-lowest text-[11px] font-bold text-on-surface/80 hover:border-primary/40 flex items-center gap-1.5 cursor-pointer"
             >
               <RefreshCw size={13} className={cn(isPingingDb && 'animate-spin')} />
-              <span>{dbHealthy === false ? 'فشل الاتصال' : 'Firestore متصل'}</span>
+              <span>
+                {dbHealthy === null
+                  ? 'جاري الفحص...'
+                  : dbHealthy === false
+                  ? 'فشل الاتصال'
+                  : 'Firestore متصل'}
+              </span>
             </button>
 
             <button
@@ -865,7 +886,6 @@ export default function AdminDashboard() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
-          <InlinePageAiBar />
           {activeWorkspace === 'overview' && (
             <AdminExecutiveOverview
               users={users}

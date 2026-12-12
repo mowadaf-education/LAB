@@ -1,111 +1,219 @@
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
-import { ArrowLeft, ExternalLink } from 'lucide-react';
-import { motion } from 'motion/react';
+import { ArrowRight, BookOpen, Building2, ExternalLink, Landmark, Search, X } from 'lucide-react';
 import { cn } from '../lib/utils';
+import {
+  IMPORTANT_LINK_CATEGORIES,
+  type ImportantLinkCategoryId,
+  filterImportantLinkCategories,
+} from '../data/importantLinksData';
+
+const CATEGORY_ICONS: Record<ImportantLinkCategoryId, typeof Landmark> = {
+  national_institutions: Landmark,
+  ministries: Building2,
+  national_education: BookOpen,
+};
 
 export default function ImportantLinks() {
   const navigate = useNavigate();
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeCategory, setActiveCategory] = useState<ImportantLinkCategoryId | 'all'>('all');
 
-  const webLinks = [
-    {
-      title: 'فضاء الموظف',
-      href: 'https://mowadaf.education.dz/',
-      domain: 'mowadaf.education.dz',
-      desc: 'الوصول السريع إلى البوابة الرقمية لوزارة التربية الوطنية.',
-    },
-    {
-      title: 'بوابة التوظيف',
-      href: 'https://tawdif.education.dz/',
-      domain: 'tawdif.education.dz',
-      desc: 'tawdif.education.dz',
-    },
-    {
-      title: 'الموقع الرسمي للوزارة',
-      href: 'https://education.gov.dz/',
-      domain: 'education.gov.dz',
-      desc: 'education.gov.dz',
-    },
-    {
-      title: 'الديوان الوطني للامتحانات',
-      href: 'https://onec.dz/',
-      domain: 'onec.dz',
-      desc: 'onec.dz',
-    },
-    {
-      title: 'التعليم عن بعد ONEFD',
-      href: 'https://onefd.edu.dz/',
-      domain: 'onefd.edu.dz',
-      desc: 'onefd.edu.dz',
-    },
-    {
-      title: 'المطبوعات المدرسية ONPS',
-      href: 'https://onps.dz/',
-      domain: 'onps.dz',
-      desc: 'onps.dz',
-    }
-  ];
+  const totalLinksCount = useMemo(
+    () => IMPORTANT_LINK_CATEGORIES.reduce((sum, cat) => sum + cat.links.length, 0),
+    []
+  );
+
+  const visibleCategories = useMemo(
+    () => filterImportantLinkCategories(IMPORTANT_LINK_CATEGORIES, activeCategory, searchQuery),
+    [activeCategory, searchQuery]
+  );
+
+  const visibleCount = useMemo(
+    () => visibleCategories.reduce((sum, cat) => sum + cat.links.length, 0),
+    [visibleCategories]
+  );
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setActiveCategory('all');
+  };
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto px-6 pb-24 rtl font-sans" dir="rtl">
+    <div className="space-y-8 max-w-6xl mx-auto px-4 sm:px-6 pb-24 rtl font-sans" dir="rtl">
       <Helmet>
-        <title>موارد وروابط هامة | الأرضية الرقمية للمخابر</title>
+        <title>مواقع مفيدة | الأرضية الرقمية للمخابر</title>
       </Helmet>
 
       {/* Header */}
-      <div className="flex items-center gap-4 border-b border-outline/10 pb-6 mb-8">
-        <button 
-          onClick={() => navigate(-1)}
-          className="p-2 hover:bg-surface-container-high rounded-full transition-colors"
-        >
-          <ArrowLeft size={20} className="text-on-surface-variant" />
-        </button>
-        <div>
-          <h1 className="text-3xl font-bold bg-gradient-to-l from-primary to-secondary bg-clip-text text-transparent flex items-center gap-3">
-            موارد وروابط هامة
-          </h1>
-          <p className="text-on-surface-variant mt-1 text-sm">
-            مجموعة من المنصات والمواقع الرسمية التابعة لوزارة التربية الوطنية.
-          </p>
+      <header className="flex flex-col gap-5 border-b border-outline-variant/40 dark:border-outline-variant/20 pb-6">
+        <div className="flex items-start gap-3 sm:gap-4">
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            aria-label="الرجوع إلى الصفحة السابقة"
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl border border-outline-variant/50 dark:border-outline-variant/25 bg-surface-container-lowest dark:bg-dark-surface-container text-on-surface dark:text-dark-on-surface hover:border-primary/50 hover:text-primary transition-colors duration-150 shrink-0"
+          >
+            <ArrowRight size={20} />
+          </button>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-2xl sm:text-3xl font-bold text-on-surface dark:text-dark-on-surface text-balance">
+              مواقع مفيدة
+            </h1>
+            <p className="text-on-surface-variant dark:text-dark-on-surface/75 mt-1 text-sm sm:text-base">
+              دليل رسمي للمؤسسات الوطنية، الوزارات، وهيئات قطاع التربية الوطنية في الجزائر.
+            </p>
+          </div>
         </div>
-      </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {webLinks.map((res, i) => {
-          return (
-            <motion.a
-              key={i}
-              href={res.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.05, duration: 0.3 }}
-              className="bg-surface-container-lowest p-8 rounded-[32px] hover:shadow-ambient-hover hover:-translate-y-1 transition-all duration-300 ease-out group cursor-pointer relative overflow-hidden shadow-ambient border border-outline/5 block"
+        {/* Search & Interactive Category Filters */}
+        <div className="flex flex-col gap-4 pt-1">
+          <div className="relative max-w-xl w-full">
+            <Search
+              size={18}
+              aria-hidden="true"
+              className="absolute right-4 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ابحث باسم الوزارة أو المؤسسة أو النطاق…"
+              aria-label="بحث في المواقع"
+              className="w-full min-h-[44px] pr-11 pl-11 py-2.5 rounded-xl border border-outline-variant/70 dark:border-outline-variant/30 bg-surface-container-lowest dark:bg-dark-surface-container text-on-surface dark:text-dark-on-surface placeholder:text-on-surface-variant/70 text-sm sm:text-base transition-colors duration-150 focus:border-primary focus:outline-none"
+            />
+            {searchQuery.trim() !== '' && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="مسح البحث"
+                className="absolute left-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high dark:hover:bg-white/10 transition-colors"
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+
+          <div
+            role="group"
+            aria-label="التصنيفات"
+            className="flex items-center gap-2 overflow-x-auto pb-1"
+          >
+            <button
+              type="button"
+              aria-pressed={activeCategory === 'all'}
+              onClick={() => setActiveCategory('all')}
+              className={cn(
+                'min-h-[40px] px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 inline-flex items-center gap-2 border',
+                activeCategory === 'all'
+                  ? 'bg-primary text-on-primary border-primary dark:bg-dark-primary dark:text-dark-surface dark:border-dark-primary'
+                  : 'bg-surface-container-lowest dark:bg-dark-surface-container text-on-surface dark:text-dark-on-surface border-outline-variant/60 dark:border-outline-variant/25 hover:border-primary/50 hover:text-primary'
+              )}
             >
-              <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-white/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none mix-blend-overlay" />
-              
-              <div className="w-16 h-16 rounded-2xl bg-surface flex items-center justify-center border border-outline/10 overflow-hidden mb-6 transition-transform duration-500 group-hover:scale-110 group-hover:rotate-3 shadow-sm">
-                <img 
-                 src={`https://www.google.com/s2/favicons?domain=${res.domain}&sz=64`} 
-                 alt={`${res.title} icon`}
-                 className="w-10 h-10 object-contain"
-                 loading="lazy"
-                />
-              </div>
-              
-              <h3 className="text-2xl font-bold text-on-surface mb-3 group-hover:text-primary transition-colors flex items-center justify-between">
-                {res.title}
-                <ExternalLink size={20} className="opacity-50 text-on-surface-variant group-hover:text-primary transition-colors" />
-              </h3>
-              
-              <p className={cn("text-on-surface-variant leading-relaxed opacity-90", res.domain === res.desc ? "dir-ltr text-left w-fit font-mono text-sm" : "")} dir={res.domain === res.desc ? "ltr" : "rtl"}>
-                {res.desc}
-              </p>
-            </motion.a>
-          );
-        })}
-      </div>
+              <span>الكل</span>
+              <span className="text-xs opacity-80 tabular-nums">({totalLinksCount})</span>
+            </button>
+
+            {IMPORTANT_LINK_CATEGORIES.map((category) => {
+              const isSelected = activeCategory === category.id;
+              return (
+                <button
+                  key={category.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setActiveCategory(category.id)}
+                  className={cn(
+                    'min-h-[40px] px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 inline-flex items-center gap-2 border',
+                    isSelected
+                      ? 'bg-primary text-on-primary border-primary dark:bg-dark-primary dark:text-dark-surface dark:border-dark-primary'
+                      : 'bg-surface-container-lowest dark:bg-dark-surface-container text-on-surface dark:text-dark-on-surface border-outline-variant/60 dark:border-outline-variant/25 hover:border-primary/50 hover:text-primary'
+                  )}
+                >
+                  <span>{category.title}</span>
+                  <span className="text-xs opacity-80 tabular-nums">({category.links.length})</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </header>
+
+      {/* Categories & Links Grid */}
+      {visibleCount > 0 ? (
+        <div className="space-y-10">
+          {visibleCategories.map((category) => {
+            const CategoryIcon = CATEGORY_ICONS[category.id];
+            return (
+              <section key={category.id} aria-labelledby={`cat-${category.id}`} className="space-y-4">
+                <div className="flex items-center gap-3">
+                  <h2
+                    id={`cat-${category.id}`}
+                    className="text-lg sm:text-xl font-bold text-on-surface dark:text-dark-on-surface whitespace-nowrap"
+                  >
+                    {category.title}
+                  </h2>
+                  <div className="flex-1 h-px bg-outline-variant/40 dark:bg-outline-variant/20" />
+                  <span className="text-xs sm:text-sm text-on-surface-variant dark:text-dark-on-surface/70 tabular-nums whitespace-nowrap">
+                    {category.links.length} موقع
+                  </span>
+                </div>
+
+                <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {category.links.map((item) => (
+                    <li key={item.id} className="h-full">
+                      <a
+                        href={item.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group h-full min-h-[72px] flex items-center gap-3.5 p-4 rounded-xl border border-outline-variant/60 dark:border-outline-variant/25 bg-surface-container-lowest dark:bg-dark-surface-container hover:border-primary/60 dark:hover:border-dark-primary/60 hover:shadow-ambient motion-safe:hover:-translate-y-0.5 transition-all duration-150"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="w-10 h-10 rounded-lg bg-primary/10 dark:bg-dark-primary/15 text-primary dark:text-dark-primary flex items-center justify-center shrink-0 transition-colors duration-150 group-hover:bg-primary group-hover:text-on-primary dark:group-hover:bg-dark-primary dark:group-hover:text-dark-surface"
+                        >
+                          <CategoryIcon size={20} />
+                        </span>
+
+                        <div className="flex-1 min-w-0">
+                          <span className="block font-semibold text-sm sm:text-[15px] leading-snug text-on-surface dark:text-dark-on-surface group-hover:text-primary dark:group-hover:text-dark-primary transition-colors">
+                            {item.title}
+                          </span>
+                          <span
+                            dir="ltr"
+                            className="block text-right font-mono text-xs text-on-surface-variant dark:text-dark-on-surface/70 truncate mt-0.5"
+                          >
+                            {item.domain}
+                          </span>
+                        </div>
+
+                        <ExternalLink
+                          size={16}
+                          aria-hidden="true"
+                          className="shrink-0 text-on-surface-variant/70 group-hover:text-primary dark:group-hover:text-dark-primary transition-colors"
+                        />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="py-14 px-6 text-center rounded-2xl border border-outline-variant/50 dark:border-outline-variant/25 bg-surface-container-low dark:bg-dark-surface-container space-y-4">
+          <p className="text-on-surface dark:text-dark-on-surface font-medium">
+            لا توجد نتائج مطابقة لبحثك. جرّب كلمة أخرى.
+          </p>
+          <button
+            type="button"
+            onClick={handleResetFilters}
+            className="min-h-[40px] px-4 py-2 rounded-lg bg-primary text-on-primary text-sm font-semibold hover:opacity-90 transition-opacity"
+          >
+            إعادة ضبط البحث
+          </button>
+        </div>
+      )}
     </div>
   );
 }

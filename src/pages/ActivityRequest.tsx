@@ -406,7 +406,7 @@ export default function ActivityRequest() {
     onExportPdf: handleDownloadPDF,
     exportPdfLabel: 'تصدير الطلب PDF رسمي',
     onExportWord: handleDownloadWord,
-    exportWordLabel: 'تصدير الطلب Word (.doc)',
+    exportWordLabel: 'تصدير الطلب Word (.docx)',
     extraPrintItems: [
       {
         id: 'activity-direct-tab',

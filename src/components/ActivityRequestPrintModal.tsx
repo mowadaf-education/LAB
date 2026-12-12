@@ -974,7 +974,7 @@ export default function ActivityRequestPrintModal({
                 type="button"
                 onClick={handleDownloadWord}
                 className="px-2.5 sm:px-3 py-2 bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all active:scale-95 border border-blue-500/20"
-                title="تنزيل كملف Word قابل للتعديل (.doc)"
+                title="تنزيل كملف Word قابل للتعديل (.docx)"
               >
                 <FileDown size={14} />
                 Word

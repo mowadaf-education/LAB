@@ -192,7 +192,7 @@ export default function TechInventory({ isNested = false }: { isNested?: boolean
       title,
       headers,
       rows,
-      `tech_inventory_${new Date().toISOString().split('T')[0]}.doc`,
+      `tech_inventory_${new Date().toISOString().split('T')[0]}.docx`,
       extraOptions
     );
   };

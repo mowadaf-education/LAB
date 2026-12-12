@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
-import { CheckCircle2, AlertCircle, ArrowLeft, Plus, Search, Edit2, TrendingUp, FileText, Calendar, ExternalLink, Sparkles } from 'lucide-react';
+import { CheckCircle2, AlertCircle, ArrowLeft, Plus, Search, Edit2, TrendingUp, FileText, Calendar, ExternalLink, Sparkles, Trash2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
@@ -11,6 +11,9 @@ import { getUserCollection, auth } from '../firebase';
 import TimeSlotManager from '../components/TimeSlotManager';
 import { Clock } from 'lucide-react';
 import { analyzePedagogicalTracking, PedagogicalInsight } from '../services/geminiService';
+import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
+import { createHybridCollectionClient, createHybridId } from '../lib/api/hybridCollection';
+import { useFeedback } from '../context/FeedbackContext';
 
 interface Teacher {
   id: string;
@@ -37,15 +40,19 @@ interface TrackingEntry {
   pedagogicalAdjustment?: string;
 }
 
-const INITIAL_DATA: TrackingEntry[] = [];
+const pedagogicalTrackingClient = createHybridCollectionClient<TrackingEntry>({
+  collectionKey: 'pedagogical_tracking',
+});
 
 export default function PedagogicalTracking() {
   const { schoolId } = useSchool();
+  const { notify, confirm } = useFeedback();
   const navigate = useNavigate();
   const [isTimeManagerOpen, setIsTimeManagerOpen] = useState(false);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
-  const [entries, setEntries] = useState<TrackingEntry[]>(INITIAL_DATA);
+  const { data: entries, refetch } = useFirestoreCollection<TrackingEntry>('pedagogical_tracking');
   const [searchTerm, setSearchTerm] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
   const [filterLevel, setFilterLevel] = useState('الكل');
 
@@ -92,19 +99,22 @@ export default function PedagogicalTracking() {
   };
 
   useEffect(() => {
-    if (!auth.currentUser || !schoolId || schoolId === 'school_001') {
+    const activeSchoolId = schoolId && schoolId !== 'school_001' ? schoolId : auth.currentUser?.uid;
+    if (!auth.currentUser || !activeSchoolId) {
       return;
     }
-    const q = query(getUserCollection(schoolId, 'equipment'));
+    const q = query(getUserCollection(activeSchoolId, 'teachers'));
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const items = snapshot.docs.map(doc => ({ 
-        id: doc.id, 
-        name: doc.data().name,
-        subject: doc.data().subject 
-      } as Teacher));
+      const items = snapshot.docs
+        .map((d) => ({
+          id: d.id,
+          name: d.data().name || d.data().fullName || '',
+          subject: d.data().subject || '',
+        }) as Teacher)
+        .filter((t) => Boolean(t.name));
       setTeachers(items);
     }, (error) => {
-      console.warn('PedagogicalTracking: equipment listener error', error);
+      console.warn('PedagogicalTracking: teachers listener error', error);
     });
     return () => unsubscribe();
   }, [schoolId]);
@@ -117,7 +127,7 @@ export default function PedagogicalTracking() {
 
   const handleAddNew = () => {
     const newEntry: TrackingEntry = {
-      id: Math.random().toString(36).substr(2, 9),
+      id: createHybridId(),
       subject: '',
       level: '',
       branch: '',
@@ -138,16 +148,57 @@ export default function PedagogicalTracking() {
     setIsEditModalOpen(true);
   };
 
-  const handleSaveEdit = () => {
-    if (editingEntry) {
+  const handleSaveEdit = async () => {
+    if (!editingEntry) return;
+    if (!editingEntry.subject || !editingEntry.level) {
+      notify('يرجى تحديد المستوى والمادة قبل الحفظ.', 'error');
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const completed = Number(editingEntry.completedWeeks) || 0;
+      const delay = Number(editingEntry.delayWeeks) || 0;
+      const computedProgress = Math.max(0, Math.min(100, Math.round((completed / 32) * 100)));
+      const computedStatus: TrackingEntry['status'] =
+        delay > 0 ? 'delayed' : computedProgress >= 80 ? 'ahead' : 'on-track';
+      const payload: TrackingEntry = {
+        ...editingEntry,
+        progress: editingEntry.progress > 0 ? editingEntry.progress : computedProgress,
+        status: computedStatus,
+      };
       if (isAdding) {
-        setEntries(prev => [editingEntry, ...prev]);
+        await pedagogicalTrackingClient.create(payload);
+        notify('تم تسجيل التقدم البيداغوجي وحفظه بنجاح.', 'success');
       } else {
-        setEntries(prev => prev.map(e => e.id === editingEntry.id ? editingEntry : e));
+        await pedagogicalTrackingClient.update(payload.id, payload);
+        notify('تم تحديث التقدم البيداغوجي بنجاح.', 'success');
       }
+      await refetch();
       setIsEditModalOpen(false);
       setEditingEntry(null);
       setIsAdding(false);
+    } catch (error) {
+      console.error('Failed to save pedagogical tracking entry:', error);
+      notify('تعذر حفظ سجل المتابعة البيداغوجية.', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDeleteEntry = async (entry: TrackingEntry) => {
+    const ok = await confirm({
+      title: 'حذف سجل المتابعة',
+      message: `هل تريد حذف سجل مادة «${entry.subject}» للأستاذ ${entry.teacher || 'غير محدد'}؟`,
+      confirmLabel: 'حذف',
+      cancelLabel: 'إلغاء',
+    });
+    if (!ok) return;
+    try {
+      await pedagogicalTrackingClient.remove(entry.id);
+      await refetch();
+      notify('تم حذف السجل بنجاح.', 'success');
+    } catch {
+      notify('تعذر حذف السجل.', 'error');
     }
   };
 
@@ -377,9 +428,10 @@ export default function PedagogicalTracking() {
               </button>
               <button 
                 onClick={handleSaveEdit}
-                className="bg-primary text-on-primary px-10 py-4 rounded-2xl font-black shadow-xl shadow-primary/20 hover:bg-primary-container transition-all active:scale-95"
+                disabled={isSaving}
+                className="bg-primary text-on-primary px-10 py-4 rounded-2xl font-black shadow-xl shadow-primary/20 hover:bg-primary-container transition-all active:scale-95 disabled:opacity-50"
               >
-                حفظ التغييرات
+                {isSaving ? 'جاري الحفظ...' : 'حفظ التغييرات'}
               </button>
             </div>
           </motion.div>
@@ -620,13 +672,22 @@ export default function PedagogicalTracking() {
                       <span className="font-bold text-on-surface/80">{entry.teacher}</span>
                     </div>
                   </div>
-                  <button 
-                    onClick={() => handleEdit(entry)}
-                    className="p-3 bg-surface text-primary rounded-xl shadow-sm border border-outline/5 hover:bg-primary hover:text-on-primary transition-all active:scale-90"
-                    title="تعديل"
-                  >
-                    <Edit2 size={18} />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button 
+                      onClick={() => handleEdit(entry)}
+                      className="p-3 bg-surface text-primary rounded-xl shadow-sm border border-outline/5 hover:bg-primary hover:text-on-primary transition-all active:scale-90"
+                      title="تعديل"
+                    >
+                      <Edit2 size={18} />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteEntry(entry)}
+                      className="p-3 bg-surface text-error rounded-xl shadow-sm border border-outline/5 hover:bg-error hover:text-on-error transition-all active:scale-90"
+                      title="حذف"
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2">

@@ -274,7 +274,7 @@ export default function UnifiedPageActions({ className }: { className?: string }
         previewPayload.title,
         previewPayload.headers || [],
         previewPayload.rows || [],
-        sanitizeExportFilename(previewPayload.title, 'doc'),
+        sanitizeExportFilename(previewPayload.title, 'docx'),
         {
           summaryCards: previewPayload.summaryCards,
           notes: previewPayload.notes,
@@ -282,7 +282,7 @@ export default function UnifiedPageActions({ className }: { className?: string }
           schoolInfo: getSchoolInfoPayload(),
         }
       );
-      notify(`تم تنزيل مستند Word (.doc) لـ «${previewPayload.title}».`, 'success');
+      notify(`تم تنزيل مستند Word (.docx) لـ «${previewPayload.title}».`, 'success');
     } catch (err) {
       console.error('[UnifiedPageActions] Word export fallback failed:', err);
       notify('تعذر تصدير مستند Word لهذه الصفحة.', 'error');
@@ -519,7 +519,7 @@ export default function UnifiedPageActions({ className }: { className?: string }
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-on-surface hover:bg-sky-500/10 hover:text-sky-700 dark:hover:text-sky-300 transition-colors text-start cursor-pointer"
             >
               <FileDown size={15} className="text-sky-600 dark:text-sky-400 shrink-0" />
-              <span>{snapshot?.exportWordLabel || 'تصدير Word (.doc)'}</span>
+              <span>{snapshot?.exportWordLabel || 'تصدير Word (.docx)'}</span>
             </button>
 
             <button

@@ -8,6 +8,18 @@ export default function Atom3D() {
   const navigate = useNavigate();
   const [selectedElement, setSelectedElement] = useState(elements[0]); // Hydrogen by default
   const [isRotating, setIsRotating] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const filteredElements = elements.filter((el) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      el.name.toLowerCase().includes(q) ||
+      el.symbol.toLowerCase().includes(q) ||
+      el.category.toLowerCase().includes(q) ||
+      String(el.number).includes(q)
+    );
+  });
 
   // Calculate rings and electrons based on electron configuration
   const electronsPerRing = selectedElement.electron_configuration.split(' ').map(shell => {
@@ -116,15 +128,17 @@ export default function Atom3D() {
            </h3>
            
            <div className="flex gap-2 bg-black/40 p-1 rounded-xl">
-              <input 
-                 type="text" 
-                 placeholder="ابحث عن عنصر..." 
+              <input
+                 type="text"
+                 value={searchQuery}
+                 onChange={(e) => setSearchQuery(e.target.value)}
+                 placeholder="ابحث عن عنصر (الاسم، الرمز، العدد الذري)..."
                  className="flex-1 bg-transparent border-none text-white text-sm px-4 py-2 focus:outline-none"
               />
            </div>
 
            <div className="grid grid-cols-4 gap-2 flex-1 overflow-y-auto custom-scrollbar pr-2 pb-10">
-              {elements.map(el => (
+              {filteredElements.map(el => (
                 <button
                   key={el.number}
                   onClick={() => setSelectedElement(el)}
@@ -138,6 +152,11 @@ export default function Atom3D() {
                   <span className="text-lg font-black">{el.symbol}</span>
                 </button>
               ))}
+              {filteredElements.length === 0 && (
+                <div className="col-span-4 py-8 text-center text-xs text-white/50">
+                  لا توجد عناصر مطابقة للبحث
+                </div>
+              )}
            </div>
            
            {/* Detailed view */}

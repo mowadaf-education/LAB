@@ -35,9 +35,15 @@ const GlobalAiCopilotDrawer = React.lazy(() => import('./components/ai/GlobalAiC
 const CameraInspectionModal = React.lazy(() => import('./components/ai/CameraInspectionModal'));
 const StemTutorPanel = React.lazy(() => import('./components/ai/StemTutorPanel'));
 const AiProposalPreviewModal = React.lazy(() => import('./components/ai/AiProposalPreviewModal'));
+const ArLabScannerModal = React.lazy(() => import('./components/ai/ArLabScannerModal'));
 
 // Lazy-loaded pages
 const Dashboard = React.lazy(() => import('./pages/Dashboard'));
+const DashboardOverview = React.lazy(() => import('./pages/DashboardOverview'));
+const DashboardLabHealth = React.lazy(() => import('./pages/DashboardLabHealth'));
+const DashboardTeacherActivity = React.lazy(() => import('./pages/DashboardTeacherActivity'));
+const InventoryAuditTrail = React.lazy(() => import('./pages/InventoryAuditTrail'));
+const InventoryReorder = React.lazy(() => import('./pages/InventoryReorder'));
 const DocumentLibrary = React.lazy(() => import('./pages/DocumentLibrary'));
 const Chemicals = React.lazy(() => import('./pages/Chemicals'));
 const Equipment = React.lazy(() => import('./pages/Equipment'));
@@ -54,6 +60,9 @@ const SafetyDashboard = React.lazy(() => import('./pages/SafetyDashboard'));
 const ScientificDashboard = React.lazy(() => import('./pages/ScientificDashboard'));
 const ManagementDashboard = React.lazy(() => import('./pages/ManagementDashboard'));
 const ImportantLinks = React.lazy(() => import('./pages/ImportantLinks'));
+const SchoolCalendar = React.lazy(() => import('./pages/SchoolCalendar'));
+const OfficialBulletin = React.lazy(() => import('./pages/OfficialBulletin'));
+const EducationDirectorates = React.lazy(() => import('./pages/EducationDirectorates'));
 const ProfessionalExams = React.lazy(() => import('./pages/ProfessionalExams'));
 const PrivacyPolicy = React.lazy(() => import('./pages/PrivacyPolicy'));
 const DataDeletion = React.lazy(() => import('./pages/DataDeletion'));
@@ -184,6 +193,7 @@ function AppRoutes({
             {user && <CameraInspectionModal />}
             {user && <StemTutorPanel />}
             {user && <AiProposalPreviewModal />}
+            {user && <ArLabScannerModal />}
           </Suspense>
       {user && connectionError && (
         <div className="fixed bottom-4 end-4 z-[100] bg-error text-on-error px-6 py-4 rounded-2xl shadow-2xl flex flex-col gap-3 animate-in fade-in slide-in-from-bottom-4 duration-300 max-w-sm w-[calc(100vw-2rem)]">
@@ -251,6 +261,11 @@ function AppRoutes({
               }
             >
                 <Route index element={<Dashboard />} />
+                <Route path={ROUTES.DASHBOARD_OVERVIEW.substring(1)} element={<DashboardOverview />} />
+                <Route path={ROUTES.DASHBOARD_LAB_HEALTH.substring(1)} element={<DashboardLabHealth />} />
+                <Route path={ROUTES.DASHBOARD_TEACHER_ACTIVITY.substring(1)} element={<DashboardTeacherActivity />} />
+                <Route path={ROUTES.INVENTORY_AUDIT_TRAIL.substring(1)} element={<InventoryAuditTrail />} />
+                <Route path={ROUTES.INVENTORY_REORDER.substring(1)} element={<InventoryReorder />} />
                   {/* Role Portals */}
                   <Route path={ROUTES.TEACHER_PORTAL.substring(1)} element={<TeacherPortal />} />
                   <Route path={ROUTES.CENSOR_PORTAL.substring(1)} element={<CensorPortal />} />
@@ -266,6 +281,9 @@ function AppRoutes({
                 <Route path={ROUTES.SCIENTIFIC_HUB.substring(1)} element={<ScientificDashboard />} />
                 <Route path={ROUTES.SETTINGS_HUB.substring(1)} element={<ManagementDashboard />} />
                 <Route path={ROUTES.IMPORTANT_LINKS.substring(1)} element={<ImportantLinks />} />
+                <Route path={ROUTES.SCHOOL_CALENDAR.substring(1)} element={<SchoolCalendar />} />
+                <Route path={ROUTES.OFFICIAL_BULLETIN.substring(1)} element={<OfficialBulletin />} />
+                <Route path={ROUTES.EDUCATION_DIRECTORATES.substring(1)} element={<EducationDirectorates />} />
                 <Route path={ROUTES.MAINTENANCE.substring(1)} element={<Maintenance />} />
                 <Route path={ROUTES.CHEMICALS.substring(1)} element={<Chemicals />} />
                 <Route path={ROUTES.EQUIPMENT.substring(1)} element={<Equipment />} />

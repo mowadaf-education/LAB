@@ -448,7 +448,7 @@ export default function BudgetPurchases() {
     };
   };
 
-  // Download Purchase Order as Word document (.doc) with exact same form and details as PDF
+  // Download Purchase Order as Word document (.docx) with exact same form and details as PDF
   const handleDownloadOrderWord = (order: Partial<PurchaseOrder>) => {
     try {
       const printable = buildPrintableOrder(order);
@@ -485,7 +485,7 @@ export default function BudgetPurchases() {
     }
   };
 
-  // Download Template as Word document (.doc) with exact same form and details as PDF
+  // Download Template as Word document (.docx) with exact same form and details as PDF
   const handleDownloadTemplateWord = (template: PurchaseOrderTemplate) => {
     try {
       const printable = buildPrintableFromTemplate(template);
@@ -918,7 +918,7 @@ export default function BudgetPurchases() {
                       <button
                         onClick={() => handleDownloadTemplateWord(tpl)}
                         className="flex-1 min-w-[75px] py-2 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 rounded-xl font-bold text-xs flex items-center justify-center gap-1 transition-colors"
-                        title="تحميل كملف Word بنفس تفاصيل وهيئة الـ PDF (.doc)"
+                        title="تحميل كملف Word بنفس تفاصيل وهيئة الـ PDF (.docx)"
                       >
                         <FileDown size={14} />
                         <span>Word</span>
@@ -1101,7 +1101,7 @@ export default function BudgetPurchases() {
                         <div className="flex items-center justify-center gap-1.5 flex-wrap">
                           <button 
                             onClick={() => handleDownloadOrderWord(order)}
-                            title="تحميل سند الطلبية كملف Word بنفس تفاصيل وهيئة الـ PDF (.doc)"
+                            title="تحميل سند الطلبية كملف Word بنفس تفاصيل وهيئة الـ PDF (.docx)"
                             className="p-2 text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 rounded-xl transition-colors flex items-center gap-1 font-bold text-xs"
                           >
                             <FileDown size={16} />
@@ -1318,7 +1318,7 @@ export default function BudgetPurchases() {
                 <button
                   onClick={() => handleDownloadTemplateWord(viewingTemplate)}
                   className="px-3.5 py-2.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-colors"
-                  title="تحميل كملف Word بنفس تفاصيل وهيئة الـ PDF (.doc)"
+                  title="تحميل كملف Word بنفس تفاصيل وهيئة الـ PDF (.docx)"
                 >
                   <FileDown size={15} />
                   <span>تحميل Word</span>
@@ -1404,7 +1404,7 @@ export default function BudgetPurchases() {
                     type="button"
                     onClick={() => handleDownloadOrderWord(currentOrder)}
                     className="px-3 py-1.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-colors"
-                    title="تحميل كملف Word بنفس تفاصيل وهيئة الـ PDF (.doc)"
+                    title="تحميل كملف Word بنفس تفاصيل وهيئة الـ PDF (.docx)"
                   >
                     <FileDown size={14} />
                     <span>Word</span>
@@ -1660,7 +1660,7 @@ export default function BudgetPurchases() {
                   type="button"
                   onClick={() => handleDownloadOrderWord(currentOrder)}
                   className="px-4 py-3 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 rounded-xl font-bold text-xs flex items-center gap-2 border border-blue-500/20 transition-colors"
-                  title="تحميل كملف Word بنفس تفاصيل وهيئة الـ PDF (.doc)"
+                  title="تحميل كملف Word بنفس تفاصيل وهيئة الـ PDF (.docx)"
                 >
                   <FileDown size={16} />
                   <span>تحميل Word</span>

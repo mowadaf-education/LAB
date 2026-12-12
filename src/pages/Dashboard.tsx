@@ -36,6 +36,9 @@ import {
   FileCheck,
   Wallet,
   FileSpreadsheet,
+  LayoutDashboard,
+  Activity,
+  UserCheck,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Helmet } from 'react-helmet-async';
@@ -133,6 +136,7 @@ export default function Dashboard() {
   const [isSmartUpdating, setIsSmartUpdating] = useState(false);
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [isOwner, setIsOwner] = useState<boolean>(() => isProjectOwner(auth.currentUser));
+  const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
 
   const [alertsTab, setAlertsTab] = useState<'all' | 'stock' | 'expiry' | 'maintenance' | 'incidents'>('all');
   const [chartView, setChartView] = useState<'weekly' | 'equipment'>('weekly');
@@ -184,10 +188,12 @@ export default function Dashboard() {
 
   useEffect(() => {
     setIsOwner(isProjectOwner(auth.currentUser));
+    setAuthUid(auth.currentUser?.uid || null);
     return attachAuthStateObserver(
       auth,
       (u) => {
         setIsOwner(isProjectOwner(u));
+        setAuthUid(u?.uid || null);
       },
       { persistenceReady: authPersistenceReady }
     );
@@ -195,7 +201,7 @@ export default function Dashboard() {
 
   // Firestore Subscriptions
   useEffect(() => {
-    if (!auth.currentUser) {
+    if (!authUid) {
       return;
     }
 
@@ -298,7 +304,7 @@ export default function Dashboard() {
       unsubTeachers();
       unsubIncidents();
     };
-  }, [schoolId, auth.currentUser]);
+  }, [schoolId, authUid]);
 
   const labReadinessPercent = useMemo(() => {
     if (counts.equipment === 0) return 100;
@@ -521,6 +527,27 @@ export default function Dashboard() {
 
   const coreModules = useMemo(() => {
     const list = [
+      {
+        title: 'نظرة عامة على المخابر',
+        desc: 'مؤشرات الأداء الرئيسية (KPIs)، إحصائيات التجهيزات، واتجاهات النمو المخبري.',
+        count: 'نظرة تنفيذية',
+        icon: LayoutDashboard,
+        path: ROUTES.DASHBOARD_OVERVIEW,
+      },
+      {
+        title: 'صحة المخابر',
+        desc: 'حالة التوافق المخبري، تقارير صيانة التجهيزات، ومؤشرات الأمان الفني.',
+        count: 'مراقبة تقنية',
+        icon: Activity,
+        path: ROUTES.DASHBOARD_LAB_HEALTH,
+      },
+      {
+        title: 'نشاط الأساتذة',
+        desc: 'متابعة وتيرة التجارب، استخدام الموارد، ومشاركة الأساتذة في الأنشطة التطبيقية.',
+        count: 'متابعة بيداغوجية',
+        icon: UserCheck,
+        path: ROUTES.DASHBOARD_TEACHER_ACTIVITY,
+      },
       {
         title: 'الجرد والمخزون',
         desc: 'إدارة الكواشف الكيميائية، مخزن الزجاجيات، الأجهزة، بطاقات الجرد، ومصفوفات التوافق المخبري.',

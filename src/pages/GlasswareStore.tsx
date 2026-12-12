@@ -1550,7 +1550,7 @@ export default function GlasswareStore() {
     const cfg = getReportConfig();
     PDFService.exportLabReportWord({
       ...cfg,
-      fileName: `glassware_stock_${new Date().toISOString().split('T')[0]}.doc`,
+      fileName: `glassware_stock_${new Date().toISOString().split('T')[0]}.docx`,
     });
   };
 

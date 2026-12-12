@@ -845,7 +845,7 @@ export function useEquipmentLogic(_isNested = false) {
       'تقرير سجل الوسائل التعليمية — الجرد العام',
       headers,
       tableData,
-      `educational_resources_registry_${new Date().toISOString().split('T')[0]}.doc`,
+      `educational_resources_registry_${new Date().toISOString().split('T')[0]}.docx`,
       {
         subtitle: `سجل الوسائل التعليمية للمؤسسة - العدد الإجمالي: ${filteredEquipment.length}`,
         schoolInfo: {

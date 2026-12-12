@@ -8,6 +8,7 @@ import { ROUTES } from '../config/routes';
 export type FeatureFlagKey =
   | 'aiAssistant'
   | 'scientificSimulators'
+  | 'betaSimulators'
   | 'allowSignups'
   | 'supportPortal'
   | 'backupExports';
@@ -39,6 +40,7 @@ export const DEFAULT_SYSTEM_CONFIG: GlobalSystemConfig = {
   features: {
     aiAssistant: true,
     scientificSimulators: true,
+    betaSimulators: false,
     allowSignups: true,
     supportPortal: true,
     backupExports: true,
@@ -61,6 +63,14 @@ const SIMULATOR_ROUTES = new Set<string>([
   ROUTES.ANATOMY,
 ]);
 
+// Placeholder STEM modules marked "قيد التطوير" stay hidden for non-owners until explicitly enabled.
+export const BETA_SIMULATOR_ROUTES = new Set<string>([
+  ROUTES.ANATOMY,
+  ROUTES.ASTRONOMY,
+  ROUTES.EARTH_SCIENCES,
+  ROUTES.MOLECULAR_VIEWER,
+]);
+
 interface SystemConfigContextValue {
   config: GlobalSystemConfig;
   loading: boolean;
@@ -80,6 +90,9 @@ const SystemConfigContext = createContext<SystemConfigContextValue>({
     const clean = path.split('?')[0].split('#')[0];
     if (clean === ROUTES.ADMIN || clean.startsWith(`${ROUTES.ADMIN}/`)) {
       return Boolean(isOwner);
+    }
+    if (!isOwner && BETA_SIMULATOR_ROUTES.has(clean)) {
+      return false;
     }
     return isRouteAllowedForRole(role, path);
   },
@@ -142,6 +155,7 @@ export function SystemConfigProvider({ children }: { children: React.ReactNode }
       if (!isOwner) {
         if (cleanPath === ROUTES.LAB_ASSISTANT && !config.features.aiAssistant) return false;
         if (SIMULATOR_ROUTES.has(cleanPath) && !config.features.scientificSimulators) return false;
+        if (BETA_SIMULATOR_ROUTES.has(cleanPath) && !config.features.betaSimulators) return false;
         if (cleanPath === ROUTES.SUPPORT && !config.features.supportPortal) return false;
         if (cleanPath === ROUTES.BACKUP_CENTER && !config.features.backupExports) return false;
       }

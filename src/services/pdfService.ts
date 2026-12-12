@@ -6,6 +6,7 @@ import { formatSchoolWithCommune, getCurrentAcademicYear, normalizeLabSignersLis
 import { buildActivityRequestPrintHtml, getActivityPaperDimensions } from '../utils/activityRequestPrintUtils';
 import { buildMinistryHeaderHtml } from './printCore';
 import { buildRtlAutoTableData, getRtlItemCenterX, getRtlItemLeftX } from '../utils/pdfRtlUtils';
+import { downloadHtmlAsDocx } from '../utils/docxExportUtils';
 
 export interface SchoolInfo {
   country?: string;
@@ -370,7 +371,7 @@ export class PDFService {
   }
 
   /**
-   * Exports lab report as Word (.doc)
+   * Exports lab report as genuine Word (.docx)
    */
   static exportLabReportWord(options: any): void {
     const previewData: PrintPreviewData = {
@@ -393,7 +394,7 @@ export class PDFService {
         academicYear: options.schoolInfo?.academicYear || DEFAULT_PRINT_SETTINGS.institution.academicYear,
       }
     };
-    PrintService.downloadReportWord(previewData, settings);
+    PrintService.downloadReportWord(previewData, settings, options.fileName);
   }
 
   /**
@@ -821,22 +822,15 @@ export class PDFService {
   }
 
   /**
-   * Downloads Microsoft Word document (.doc) for the Daily Report matching the official PDF layout
+   * Downloads Microsoft Word document (.docx) for the Daily Report matching the official PDF layout
    */
   static generateDailyReportWord(options: DailyReportPDFOptions): void {
     const html = this.generateDailyReportWordHtml(options);
-    const blob = new Blob(['\ufeff', html], {
-      type: 'application/msword;charset=utf-8'
+    const safeTitle = `التقرير_اليومي_للمخبر_${options.date || 'اليوم'}`;
+    downloadHtmlAsDocx(html, safeTitle, {
+      orientation: 'portrait',
+      title: options.title || 'التقرير اليومي للمخبر',
     });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    const safeTitle = `التقرير_اليومي_للمخبر_${options.date || 'اليوم'}`.replace(/[/\\?%*:|"<>]/g, '_');
-    link.download = `${safeTitle}.doc`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
   /**
@@ -1072,18 +1066,11 @@ export class PDFService {
       </html>
     `;
 
-    const blob = new Blob(['\ufeff', wordHtml], {
-      type: 'application/msword;charset=utf-8'
+    const safeTitle = `طلب_نشاط_مخبري_${options.teacherName || 'استمارة'}`;
+    downloadHtmlAsDocx(wordHtml, safeTitle, {
+      orientation: options.orientation === 'landscape' ? 'landscape' : 'portrait',
+      title: options.title || 'طلب تحضير نشاط مخبري',
     });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    const safeTitle = `طلب_نشاط_مخبري_${options.teacherName || 'استمارة'}`.replace(/[/\\?%*:|"<>]/g, '_');
-    link.download = `${safeTitle}.doc`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
   /**
@@ -1662,22 +1649,15 @@ export class PDFService {
   }
 
   /**
-   * Downloads Microsoft Word document (.doc) for Administrative Documents matching the official PDF layout identically
+   * Downloads Microsoft Word document (.docx) for Administrative Documents matching the official PDF layout identically
    */
   static generateAdministrativeDocumentWord(options: AdminDocumentPDFOptions): void {
     const html = this.generateAdministrativeDocumentWordHtml(options);
-    const blob = new Blob(['\ufeff', html], {
-      type: 'application/msword;charset=utf-8'
+    const fileBase = options.fileName || options.title || 'وثيقة_إدارية';
+    downloadHtmlAsDocx(html, fileBase, {
+      orientation: options.orientation === 'landscape' ? 'landscape' : 'portrait',
+      title: options.title || 'وثيقة إدارية',
     });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    const safeTitle = (options.title || 'وثيقة_إدارية').replace(/[/\\?%*:|"<>]/g, '_');
-    link.download = `${safeTitle}.doc`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
   /**
@@ -1784,7 +1764,7 @@ export class PDFService {
       notes: options.description || 'وثيقة تنظيمية موثقة وفق المنظومة التربوية الجزائرية',
       suggestedOrientation: 'portrait'
     };
-    PrintService.downloadReportWord(previewData);
+    PrintService.downloadReportWord(previewData, DEFAULT_PRINT_SETTINGS, options.fileName);
   }
 
   /**
@@ -1858,24 +1838,36 @@ export class PDFService {
   }
 
   /**
-   * Downloads a generic table as Word (.doc)
+   * Downloads a generic table as genuine Word (.docx)
    */
   static downloadTableWord(
     title: string,
     headers: string[],
     rows: any[][],
-    _fileName = 'report.doc',
+    fileName = 'report.docx',
     extraOptions?: any
   ): void {
     const previewData: PrintPreviewData = {
       title,
+      subtitle: extraOptions?.subtitle,
       headers,
       rows,
       summaryCards: extraOptions?.summaryCards,
       notes: extraOptions?.notes,
       suggestedOrientation: extraOptions?.orientation === 'landscape' ? 'landscape' : 'portrait'
     };
-    PrintService.downloadReportWord(previewData);
+    const settings = {
+      ...DEFAULT_PRINT_SETTINGS,
+      institution: {
+        ...DEFAULT_PRINT_SETTINGS.institution,
+        school: extraOptions?.schoolInfo?.school || DEFAULT_PRINT_SETTINGS.institution.school,
+        commune: extraOptions?.schoolInfo?.commune || DEFAULT_PRINT_SETTINGS.institution.commune,
+        directorate: extraOptions?.schoolInfo?.directorate || DEFAULT_PRINT_SETTINGS.institution.directorate,
+        laboratory: extraOptions?.schoolInfo?.laboratory || DEFAULT_PRINT_SETTINGS.institution.laboratory,
+        academicYear: extraOptions?.schoolInfo?.academicYear || DEFAULT_PRINT_SETTINGS.institution.academicYear,
+      }
+    };
+    PrintService.downloadReportWord(previewData, settings, fileName);
   }
 
   /**

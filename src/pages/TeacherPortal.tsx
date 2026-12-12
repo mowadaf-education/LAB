@@ -811,9 +811,10 @@ export default function TeacherPortal() {
           ) : (
             <div className="grid grid-cols-1 gap-4">
               {myRequests.map((req) => {
+                const isCompleted = req.status === 'completed';
                 const isApproved = req.status === 'approved';
                 const isRejected = req.status === 'rejected';
-                const isPending = !isApproved && !isRejected;
+                const isPending = !isCompleted && !isApproved && !isRejected;
 
                 return (
                   <div
@@ -827,12 +828,13 @@ export default function TeacherPortal() {
                           <span
                             className={cn(
                               "text-[10px] font-black px-2.5 py-0.5 rounded-full border",
+                              isCompleted && "bg-sky-50 text-sky-800 border-sky-300 dark:bg-sky-950/60 dark:text-sky-200 dark:border-sky-800",
                               isApproved && "bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-800",
                               isRejected && "bg-error/10 text-error border-error/30",
                               isPending && "bg-amber-50 text-amber-900 border-amber-300 dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-800"
                             )}
                           >
-                            {isApproved ? 'معتمد من الناظر' : isRejected ? 'مرفوض / يتطلب تعديل' : 'قيد المراجعة والتحضير'}
+                            {isCompleted ? 'تم تنفيذ الحصة وتوثيقها' : isApproved ? 'معتمد من الناظر' : isRejected ? 'مرفوض / يتطلب تعديل' : 'قيد المراجعة والتحضير'}
                           </span>
                         </div>
                         <p className="text-xs text-secondary mt-1">

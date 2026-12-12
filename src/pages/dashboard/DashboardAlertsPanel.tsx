@@ -14,6 +14,11 @@ import {
   Users,
   Wrench,
 } from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  ResponsiveContainer,
+} from 'recharts';
 import { cn } from '../../lib/utils';
 import { ROUTES } from '../../config/routes';
 
@@ -52,10 +57,11 @@ interface KPICardProps {
   icon: React.ElementType;
   badge?: string;
   badgeType?: 'default' | 'success' | 'warning' | 'error';
+  sparklineData?: number[];
   onClick?: () => void;
 }
 
-export const KPICard = memo(({ title, value, subtitle, icon: Icon, badge, badgeType = 'default', onClick }: KPICardProps) => {
+export const KPICard = memo(({ title, value, subtitle, icon: Icon, badge, badgeType = 'default', sparklineData, onClick }: KPICardProps) => {
   return (
     <div
       onClick={onClick}
@@ -68,17 +74,28 @@ export const KPICard = memo(({ title, value, subtitle, icon: Icon, badge, badgeT
         <div className="w-12 h-12 rounded-xl bg-primary/5 text-primary flex items-center justify-center group-hover:bg-primary group-hover:text-on-primary transition-colors duration-200">
           <Icon size={24} />
         </div>
-        {badge && (
-          <span className={cn(
-            "text-xs font-bold px-2.5 py-1 rounded-md tracking-tight",
-            badgeType === 'error' && "bg-error/10 text-error",
-            badgeType === 'warning' && "bg-amber-500/10 text-amber-700",
-            badgeType === 'success' && "bg-emerald-600/10 text-emerald-700",
-            badgeType === 'default' && "bg-primary/10 text-primary"
-          )}>
-            {badge}
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {sparklineData && (
+            <div className="h-8 w-16">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={sparklineData.map((v, i) => ({ v, i }))}>
+                  <Area type="monotone" dataKey="v" stroke="#16a34a" fill="#16a34a" fillOpacity={0.14} strokeWidth={2} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+          {badge && (
+            <span className={cn(
+              "text-xs font-bold px-2.5 py-1 rounded-md tracking-tight",
+              badgeType === 'error' && "bg-error/10 text-error",
+              badgeType === 'warning' && "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+              badgeType === 'success' && "bg-emerald-600/10 text-emerald-700 dark:text-emerald-300",
+              badgeType === 'default' && "bg-primary/10 text-primary"
+            )}>
+              {badge}
+            </span>
+          )}
+        </div>
       </div>
 
       <div>
@@ -124,7 +141,7 @@ export const DashboardAlertsPanel: React.FC<DashboardAlertsPanelProps> = ({
       <section aria-label="مركز التنبيهات التشغيلية" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-700 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-300 flex items-center justify-center">
               <Bell size={18} />
             </div>
             <div>
@@ -172,6 +189,15 @@ export const DashboardAlertsPanel: React.FC<DashboardAlertsPanelProps> = ({
             >
               أعطال وصيانة ({counts.brokenEquip})
             </button>
+            <button
+              onClick={() => onAlertsTabChange('incidents')}
+              className={cn(
+                "px-3 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap",
+                alertsTab === 'incidents' ? "bg-surface-container-lowest text-primary shadow-sm" : "text-on-surface/70 hover:text-primary"
+              )}
+            >
+              بلاغات السلامة ({counts.incidents})
+            </button>
           </div>
         </div>
 
@@ -187,7 +213,7 @@ export const DashboardAlertsPanel: React.FC<DashboardAlertsPanelProps> = ({
                     <div className="flex items-center gap-1.5">
                       <span className={cn(
                         "text-[10px] font-bold px-2 py-0.5 rounded",
-                        alert.severity === 'error' ? "bg-error/10 text-error" : "bg-amber-500/10 text-amber-700"
+                        alert.severity === 'error' ? "bg-error/10 text-error" : "bg-amber-500/10 text-amber-700 dark:text-amber-300"
                       )}>
                         {alert.typeLabel}
                       </span>

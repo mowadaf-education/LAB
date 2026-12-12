@@ -782,6 +782,20 @@ export function useDailyReport() {
     setIsPresetModalOpen(false);
   };
 
+  const addActivityRequestAsRow = (rowInput: Omit<ReportRow, 'id'>) => {
+    setNoActivities(false);
+    setRows(prev => {
+      const emptyIdx = prev.findIndex(
+        r => !r.teacher.trim() && !r.activityTitle.trim() && !r.equipment.trim()
+      );
+      if (emptyIdx !== -1) {
+        return prev.map((r, idx) => (idx === emptyIdx ? { ...rowInput, id: r.id } : r));
+      }
+      const newId = prev.length > 0 ? Math.max(...prev.map(r => r.id)) + 1 : 1;
+      return [...prev, { ...rowInput, id: newId }];
+    });
+  };
+
   // Notes appending helpers
   const appendLabNote = (text: string) => {
     setLabNotes(prev => prev ? `${prev}\n• ${text}` : `• ${text}`);
@@ -1439,6 +1453,7 @@ export function useDailyReport() {
     copyFromPreviousReport,
     applyExperimentPreset,
     addPresetAsNewRow,
+    addActivityRequestAsRow,
     appendLabNote,
     appendSupervisorNote,
     appendDirectorNote,

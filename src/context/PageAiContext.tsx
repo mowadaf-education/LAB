@@ -66,6 +66,9 @@ interface PageAiContextValue {
   isCameraModalOpen: boolean;
   openCameraModal: () => void;
   closeCameraModal: () => void;
+  isArScannerOpen: boolean;
+  openArScanner: () => void;
+  closeArScanner: () => void;
   isStemTutorOpen: boolean;
   openStemTutor: (initialQuestion?: string) => void;
   closeStemTutor: () => void;
@@ -125,6 +128,7 @@ export function PageAiProvider({ children }: { children: React.ReactNode }) {
   const [registration, setRegistration] = useState<PageAiRegistration | null>(null);
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
+  const [isArScannerOpen, setIsArScannerOpen] = useState(false);
   const [isStemTutorOpen, setIsStemTutorOpen] = useState(false);
 
   const [messagesByRoute, setMessagesByRoute] = useState<Record<string, CopilotMessage[]>>({});
@@ -141,6 +145,8 @@ export function PageAiProvider({ children }: { children: React.ReactNode }) {
 
   const currentRouteRef = useRef(normalizedRoute);
   currentRouteRef.current = normalizedRoute;
+  const messagesByRouteRef = useRef(messagesByRoute);
+  messagesByRouteRef.current = messagesByRoute;
 
   // Clear ephemeral AI history & modals on sign-out / account switch
   useEffect(() => {
@@ -153,6 +159,7 @@ export function PageAiProvider({ children }: { children: React.ReactNode }) {
           setActiveProposalState(null);
           setIsCopilotOpen(false);
           setIsCameraModalOpen(false);
+          setIsArScannerOpen(false);
           setIsStemTutorOpen(false);
           setLastErrorCode(undefined);
         }
@@ -239,7 +246,7 @@ export function PageAiProvider({ children }: { children: React.ReactNode }) {
           ...(registration?.stemState ? { activeSimulationState: registration.stemState } : {}),
         };
 
-        const existingHistory = (messagesByRoute[targetRoute] || []).map((m) => ({
+        const existingHistory = (messagesByRouteRef.current[targetRoute] || []).map((m) => ({
           role: m.role,
           text: m.text,
         }));
@@ -300,7 +307,7 @@ export function PageAiProvider({ children }: { children: React.ReactNode }) {
         setIsGenerating(false);
       }
     },
-    [normalizedRoute, registration, activeSpec, roleConfig, currentRole, messagesByRoute]
+    [normalizedRoute, registration, activeSpec, roleConfig, currentRole]
   );
 
   const openCopilot = useCallback(
@@ -318,6 +325,9 @@ export function PageAiProvider({ children }: { children: React.ReactNode }) {
 
   const openCameraModal = useCallback(() => setIsCameraModalOpen(true), []);
   const closeCameraModal = useCallback(() => setIsCameraModalOpen(false), []);
+
+  const openArScanner = useCallback(() => setIsArScannerOpen(true), []);
+  const closeArScanner = useCallback(() => setIsArScannerOpen(false), []);
 
   const openStemTutor = useCallback(
     (initialQuestion?: string) => {
@@ -463,6 +473,9 @@ export function PageAiProvider({ children }: { children: React.ReactNode }) {
     isCameraModalOpen,
     openCameraModal,
     closeCameraModal,
+    isArScannerOpen,
+    openArScanner,
+    closeArScanner,
     isStemTutorOpen,
     openStemTutor,
     closeStemTutor,

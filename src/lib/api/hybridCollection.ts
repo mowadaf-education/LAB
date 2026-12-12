@@ -43,6 +43,24 @@ export interface HybridCollectionConfig<T extends { id: string }> {
   buildDefaultPayload?: (data: Partial<T>) => Partial<T>;
 }
 
+export function readScopedOfflineCache<T>(collectionKey: string, uid?: string | null): T[] {
+  if (typeof window === 'undefined') return [];
+  const activeUid = uid ?? auth.currentUser?.uid;
+  if (!activeUid) return [];
+  try {
+    const raw = localStorage.getItem(`offline_cache_${activeUid}_${collectionKey}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed as T[];
+    }
+  } catch {
+    // Ignore invalid offline cache JSON
+  }
+  return [];
+}
+
+const MAX_OFFLINE_CACHE_BYTES = 350 * 1024;
+
 export function createHybridCollectionClient<T extends { id: string }>({
   collectionKey,
   buildDefaultPayload,
@@ -50,10 +68,10 @@ export function createHybridCollectionClient<T extends { id: string }>({
   function getAllCacheKeys(): string[] {
     const keys = new Set<string>();
     const uid = auth.currentUser?.uid;
+    if (!uid) return [];
     const sid = getActiveSchoolId();
-    if (uid) keys.add(`offline_cache_${uid}_${collectionKey}`);
-    if (sid) keys.add(`offline_cache_${sid}_${collectionKey}`);
-    keys.add(`offline_cache_${collectionKey}`);
+    keys.add(`offline_cache_${uid}_${collectionKey}`);
+    if (sid && sid !== uid) keys.add(`offline_cache_${uid}_${sid}_${collectionKey}`);
     return Array.from(keys);
   }
 
@@ -77,6 +95,7 @@ export function createHybridCollectionClient<T extends { id: string }>({
     if (typeof window === 'undefined') return;
     try {
       const serialized = JSON.stringify(items);
+      if (serialized.length > MAX_OFFLINE_CACHE_BYTES) return;
       for (const k of getAllCacheKeys()) {
         localStorage.setItem(k, serialized);
       }

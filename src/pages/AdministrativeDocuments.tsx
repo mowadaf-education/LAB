@@ -711,9 +711,9 @@ export default function AdministrativeDocuments() {
     try {
       PDFService.generateAdministrativeDocumentWord({
         ...built.payload,
-        fileName: `${built.tpl.title}.doc`
+        fileName: `${built.tpl.title}.docx`
       });
-      showNotification(`تم تنزيل وثيقة "${built.tpl.title}" بصيغة Word (.doc) بنجاح بنفس تفاصيل وهيئة الـ PDF!`, 'success');
+      showNotification(`تم تنزيل وثيقة "${built.tpl.title}" بصيغة Word (.docx) بنجاح بنفس تفاصيل وهيئة الـ PDF!`, 'success');
     } catch (err) {
       console.error('Word export error:', err);
       showNotification('حدث خطأ أثناء تنزيل ملف Word', 'error');
@@ -1381,7 +1381,7 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
                         handleDownloadWord(template);
                       }}
                       className="p-2 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 rounded-xl transition-colors flex items-center gap-1 text-xs font-bold"
-                      title="تحميل كملف Word بنفس تفاصيل وهيئة الـ PDF (.doc)"
+                      title="تحميل كملف Word بنفس تفاصيل وهيئة الـ PDF (.docx)"
                     >
                       <FileDown size={14} />
                       <span>Word</span>

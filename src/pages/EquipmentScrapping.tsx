@@ -431,7 +431,7 @@ export default function EquipmentScrapping() {
     onExportPdf: () => handleDownloadPDF(scrapDocTab),
     exportPdfLabel: `تصدير ${scrapTabLabel} PDF رسمي`,
     onExportWord: () => handleDownloadWord(scrapDocTab),
-    exportWordLabel: `تصدير ${scrapTabLabel} Word (.doc)`,
+    exportWordLabel: `تصدير ${scrapTabLabel} Word (.docx)`,
   });
 
   return (

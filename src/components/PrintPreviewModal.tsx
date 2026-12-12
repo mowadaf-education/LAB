@@ -745,7 +745,7 @@ export default function PrintPreviewModal() {
               <button
                 onClick={handleExportWord}
                 className="px-3.5 py-2.5 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 border border-blue-500/30 rounded-xl font-bold transition-all flex items-center gap-1.5 text-xs sm:text-sm shadow-sm"
-                title="تنزيل كملف Word مخصص للتعديل (.doc)"
+                title="تنزيل كملف Word مخصص للتعديل (.docx)"
               >
                 <FileDown size={17} />
                 <span className="hidden md:inline">Word</span>

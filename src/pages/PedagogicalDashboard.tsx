@@ -22,6 +22,9 @@ import {
   Folder,
   Scale,
   Archive,
+  CalendarDays,
+  Newspaper,
+  Landmark,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { cn } from '../lib/utils';
@@ -111,6 +114,13 @@ const PEDAGOGICAL_SECTIONS: PedagogicalSection[] = [
         path: ROUTES.TIMETABLE,
       },
       {
+        title: 'الرزنامة المدرسية والإدارية',
+        desc: 'المواعيد الرسمية للاختبارات، الامتحانات الوطنية، العطل المدرسية والحركات التنقلية.',
+        icon: CalendarDays,
+        accentClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+        path: ROUTES.SCHOOL_CALENDAR,
+      },
+      {
         title: 'مزامنة الحصص',
         desc: 'ربط التحضير المخبري بجدول الحصص الفعلي لضمان جاهزية الوسائل.',
         icon: RefreshCw,
@@ -179,6 +189,20 @@ const PEDAGOGICAL_SECTIONS: PedagogicalSection[] = [
         icon: Scale,
         accentClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
         path: ROUTES.SCHOOL_LEGISLATION,
+      },
+      {
+        title: 'النشرة الرسمية',
+        desc: 'الأرشيف الشهري للنشرة الرسمية للتربية الوطنية (2003 – 2026) للمراسيم والمناشير.',
+        icon: Newspaper,
+        accentClass: 'bg-teal-500/10 text-teal-700 dark:text-teal-300',
+        path: ROUTES.OFFICIAL_BULLETIN,
+      },
+      {
+        title: 'مديريات التربية',
+        desc: 'الخريطة التفاعلية لمديريات التربية (58 ولاية)، المهام التنظيمية وهيكلة المصالح والمكاتب.',
+        icon: Landmark,
+        accentClass: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+        path: ROUTES.EDUCATION_DIRECTORATES,
       },
       {
         title: 'الأرشيف الرقمي',
