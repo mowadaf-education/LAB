@@ -13,6 +13,9 @@ export default defineConfig(({mode}) => {
       VitePWA({ 
         registerType: 'autoUpdate', 
         workbox: { 
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
           globIgnores: ['**/pdfjs/**'],
           navigateFallbackDenylist: [/^\/api\//, /^\/__\//],

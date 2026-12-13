@@ -55,3 +55,11 @@ gcloud run deploy lab-education-dz \
   --set-secrets "GEMINI_API_KEY=GEMINI_API_KEY:latest,AI_KEY_ENCRYPTION_SECRET=AI_KEY_ENCRYPTION_SECRET:latest"
 ```
 
+## Deploy (GitHub Pages)
+
+The repository includes `.github/workflows/pages.yml`, which automatically builds the static client bundle (`npm run build:pages`) and deploys `dist/` to GitHub Pages whenever changes are pushed to `main` (or triggered manually via **Actions → Deploy to GitHub Pages → Run workflow**).
+
+1. Open your GitHub repository **Settings → Pages**.
+2. Under **Build and deployment → Source**, select **GitHub Actions**.
+3. Push your latest code to the `main` branch so the workflow builds and publishes the updated site.
+
