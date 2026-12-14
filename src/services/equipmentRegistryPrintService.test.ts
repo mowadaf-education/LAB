@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildEquipmentRegistryCustomHtml,
   buildEquipmentRegistryKpiCards,
+  formatEquipmentQuantitySplitText,
   resolveEquipmentArabicDesignation,
   resolveEquipmentFrenchDesignation,
   type EquipmentWithOptionalFr,
@@ -406,11 +407,12 @@ test('buildEquipmentRegistryCustomHtml keeps DÉSIGNATION (AR) cells free of Lat
   assert.match(arCells[1], /راسم الاهتزاز المهبطي ثنائي المسار/);
 });
 
-test('resolveEquipmentArabicDesignation and print table prioritize item.name (تعيين الشيء) over smartNameAr', () => {
+test('resolveEquipmentArabicDesignation and resolveEquipmentFrenchDesignation prioritize smartNameAr and designationFr from السجل الشامل', () => {
   const item: EquipmentWithOptionalFr = {
-    id: 'eq-primary-name',
-    name: 'مجهر ضوئي عادي',
-    smartNameAr: 'مجهر ضوئي ثنائي العينية مطور بالذكاء الاصطناعي',
+    id: 'eq-db-names',
+    name: 'مجهر قديم غير منقح',
+    smartNameAr: 'مجهر ضوئي ثنائي العينية عالي الدقة',
+    designationFr: 'microscope optique binoculaire haute précision',
     type: 'optics',
     serialNumber: '701',
     status: 'functional',
@@ -419,17 +421,167 @@ test('resolveEquipmentArabicDesignation and print table prioritize item.name (ت
     brokenQuantity: 0,
   };
 
-  assert.equal(resolveEquipmentArabicDesignation(item), 'مجهر ضوئي عادي');
+  assert.equal(resolveEquipmentArabicDesignation(item), 'مجهر ضوئي ثنائي العينية عالي الدقة');
+  assert.equal(resolveEquipmentFrenchDesignation(item), 'MICROSCOPE OPTIQUE BINOCULAIRE HAUTE PRÉCISION');
 
   const html = buildEquipmentRegistryCustomHtml({
     items: [item],
     settings: DEFAULT_PRINT_SETTINGS,
   });
-  assert.match(html, /مجهر ضوئي عادي/);
-  assert.doesNotMatch(html, /مطور بالذكاء الاصطناعي/);
+  assert.match(html, /مجهر ضوئي ثنائي العينية عالي الدقة/);
+  assert.match(html, /MICROSCOPE OPTIQUE BINOCULAIRE HAUTE PRÉCISION/);
+  assert.doesNotMatch(html, /مجهر قديم غير منقح/);
+
+  // Falls back to item.name when smartNameAr is empty or placeholder, and resolves FR from smartNameAr before name
+  const fallbackArItem: EquipmentWithOptionalFr = {
+    id: 'eq-fallback-name',
+    name: 'حوجلة مخروطية 500 ml',
+    smartNameAr: '---',
+    designationFr: '',
+    type: 'glassware',
+  };
+  assert.equal(resolveEquipmentArabicDesignation(fallbackArItem), 'حوجلة مخروطية 500 مل');
+
+  const frFromSmartAr = resolveEquipmentFrenchDesignation({
+    name: 'قنينة زجاجية عامة',
+    smartNameAr: 'حوجلة مخروطية 500 ml',
+    type: 'glassware',
+  });
+  assert.equal(frFromSmartAr, 'FIOLE D’ERLENMEYER GRADUÉE COL ÉTROIT (500 ML)');
 });
 
+test('resolveEquipmentFrenchDesignation prevents smartDescriptionAr/imageKeyword contamination and prioritizes lab dictionary for non-glassware', () => {
+  const centrifuge = resolveEquipmentFrenchDesignation({
+    name: 'جهاز الطرد المركزي',
+    type: 'tech',
+    smartDescriptionAr: 'يستخدم لفصل الرواسب في أنابيب الاختبار والبيشر 250 مل',
+    imageKeyword: 'beaker glass tube',
+  });
+  assert.equal(centrifuge, 'CENTRIFUGEUSE ÉLECTRIQUE DE LABORATOIRE');
+  assert.doesNotMatch(centrifuge, /TUBE|BÉCHER/);
 
+  const rack = resolveEquipmentFrenchDesignation({
+    name: 'حامل أنابيب اختبار',
+    type: 'tools',
+    smartDescriptionAr: 'حامل خشبي أو معدني لأنبوب الاختبار والماصة',
+  });
+  assert.equal(rack, 'PORTE-TUBES À ESSAIS DE LABORATOIRE');
 
+  const unknownTool = resolveEquipmentFrenchDesignation({
+    name: 'أداة مخبرية مخصصة',
+    type: 'tools',
+    typeManuallySet: true,
+    smartDescriptionAr: 'تستعمل مع بيشر 250 ml ومخبار مدرج',
+    imageKeyword: 'erlenmeyer flask',
+  });
+  assert.equal(unknownTool, 'OUTILLAGE ET ACCESSOIRES DE LABORATOIRE');
+});
 
+test('buildEquipmentRegistryCustomHtml prints clean item.notes without leaking smartDescriptionAr into eq-reg-notes', () => {
+  const html = buildEquipmentRegistryCustomHtml({
+    items: [
+      {
+        id: 'eq-clean-notes',
+        name: 'محرار كحولي',
+        type: 'measurement',
+        serialNumber: 'INV-801',
+        status: 'functional',
+        totalQuantity: 5,
+        availableQuantity: 5,
+        brokenQuantity: 0,
+        notes: 'مخزن في العلبة رقم 3',
+        smartDescriptionAr: 'وصف ذكي طويل يذكر البيشر والمخبار المدرج لا يجب أن يظهر في الملاحظات',
+      },
+    ],
+    settings: DEFAULT_PRINT_SETTINGS,
+  });
+
+  const notesMatch = html.match(/<td class="eq-reg-notes">([\s\S]*?)<\/td>/);
+  assert.ok(notesMatch);
+  assert.equal(notesMatch[1].trim(), 'مخزن في العلبة رقم 3');
+  assert.doesNotMatch(notesMatch[1], /وصف ذكي طويل/);
+});
+
+test('formatEquipmentQuantitySplitText and QTÉ / DISP. print مفقودة or مسقط per item status instead of صالح | تالف', () => {
+  assert.equal(
+    formatEquipmentQuantitySplitText({
+      status: 'missing',
+      totalQuantity: 5,
+      availableQuantity: 0,
+      brokenQuantity: 0,
+    }),
+    'مفقودة: 5'
+  );
+  assert.equal(
+    formatEquipmentQuantitySplitText({
+      status: 'missing',
+      totalQuantity: 5,
+      availableQuantity: 2,
+      brokenQuantity: 0,
+    }),
+    'صالح: 2 | مفقودة: 3'
+  );
+  assert.equal(
+    formatEquipmentQuantitySplitText({
+      status: 'written_off',
+      totalQuantity: 10,
+      availableQuantity: 0,
+      brokenQuantity: 10,
+    }),
+    'مسقط: 10'
+  );
+  assert.equal(
+    formatEquipmentQuantitySplitText({
+      status: 'written_off',
+      totalQuantity: 4,
+      availableQuantity: 1,
+      brokenQuantity: 3,
+    }),
+    'صالح: 1 | مسقط: 3'
+  );
+  assert.equal(
+    formatEquipmentQuantitySplitText({
+      status: 'broken',
+      totalQuantity: 3,
+      availableQuantity: 0,
+      brokenQuantity: 3,
+    }),
+    'تالف: 3'
+  );
+
+  const missingHtml = buildEquipmentRegistryCustomHtml({
+    items: [
+      {
+        id: 'eq-miss-1',
+        name: 'ميزان إلكتروني',
+        smartNameAr: 'ميزان إلكتروني حساس 0.01 غ',
+        designationFr: 'BALANCE ÉLECTRONIQUE DE PRÉCISION',
+        type: 'measurement',
+        serialNumber: 'INV-M01',
+        status: 'missing',
+        totalQuantity: 4,
+        availableQuantity: 0,
+        brokenQuantity: 0,
+      },
+      {
+        id: 'eq-wo-1',
+        name: 'مولد قديم',
+        type: 'tech',
+        serialNumber: 'INV-W01',
+        status: 'written_off',
+        totalQuantity: 2,
+        availableQuantity: 0,
+        brokenQuantity: 2,
+      },
+    ],
+    settings: DEFAULT_PRINT_SETTINGS,
+    targetStatus: 'missing',
+  });
+
+  const qtySplits = [...missingHtml.matchAll(/<div class="eq-reg-qty-split">([\s\S]*?)<\/div>/g)].map((m) =>
+    m[1].trim()
+  );
+  assert.deepEqual(qtySplits, ['مفقودة: 4', 'مسقط: 2']);
+  assert.doesNotMatch(missingHtml, /صالح:\s*0\s*\|\s*تالف:/);
+});
 

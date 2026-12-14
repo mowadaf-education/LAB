@@ -119,9 +119,107 @@ export function buildRecordsForJson(
   };
 }
 
-function getCleanText(el: Element | null | undefined): string {
+const IGNORED_INPUT_TYPES = new Set([
+  'checkbox',
+  'radio',
+  'hidden',
+  'file',
+  'button',
+  'submit',
+  'reset',
+  'image',
+]);
+
+const INLINE_TEXT_TAGS = new Set([
+  'SPAN',
+  'STRONG',
+  'B',
+  'EM',
+  'I',
+  'SMALL',
+  'SUB',
+  'SUP',
+  'CODE',
+  'MARK',
+  'A',
+  'LABEL',
+  'ABBR',
+  'TIME',
+]);
+
+function extractNodeText(node: { nodeType?: number; nodeValue?: string | null } | null | undefined): string {
+  if (!node) return '';
+  if (node.nodeType === 3) {
+    return node.nodeValue || '';
+  }
+  if (node.nodeType !== 1) return '';
+
+  const el = node as Element;
+  const tag = (el.tagName || '').toUpperCase();
+  if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG' || tag === 'NOSCRIPT') {
+    return '';
+  }
+  if (el.getAttribute('aria-hidden') === 'true' || el.getAttribute('data-no-export') === 'true') {
+    return '';
+  }
+  if (el.classList && el.classList.contains('no-print')) {
+    return '';
+  }
+
+  if (tag === 'INPUT') {
+    const input = el as HTMLInputElement;
+    const type = (input.getAttribute('type') || input.type || 'text').toLowerCase();
+    if (IGNORED_INPUT_TYPES.has(type)) {
+      return '';
+    }
+    const val = input.value !== undefined && input.value !== ''
+      ? input.value
+      : input.getAttribute('value') || '';
+    return val ? ` ${val} ` : '';
+  }
+
+  if (tag === 'TEXTAREA') {
+    const textarea = el as HTMLTextAreaElement;
+    const val = textarea.value !== undefined && textarea.value !== ''
+      ? textarea.value
+      : textarea.textContent || '';
+    return val ? ` ${val} ` : '';
+  }
+
+  if (tag === 'SELECT') {
+    const select = el as HTMLSelectElement;
+    const options = Array.from(select.options || []);
+    const selectedOptions =
+      select.selectedOptions && select.selectedOptions.length > 0
+        ? Array.from(select.selectedOptions)
+        : typeof select.selectedIndex === 'number' && select.selectedIndex >= 0 && options[select.selectedIndex]
+        ? [options[select.selectedIndex]]
+        : options.filter((opt) => opt.selected || opt.hasAttribute('selected'));
+
+    const label = selectedOptions
+      .map((opt) => (opt.text || opt.textContent || opt.value || '').trim())
+      .filter(Boolean)
+      .join(' ');
+    const resolved = label || (select.value || '').trim();
+    return resolved ? ` ${resolved} ` : '';
+  }
+
+  if (tag === 'BR' || tag === 'HR') {
+    return ' ';
+  }
+
+  const children = Array.from(el.childNodes || []);
+  const combined = children
+    .map((child) => extractNodeText(child as { nodeType?: number; nodeValue?: string | null }))
+    .join('');
+
+  if (!combined) return '';
+  return INLINE_TEXT_TAGS.has(tag) ? combined : ` ${combined} `;
+}
+
+export function getCleanText(el: Element | null | undefined): string {
   if (!el) return '';
-  return (el.textContent || '').replace(/\s+/g, ' ').trim();
+  return extractNodeText(el).replace(/\s+/g, ' ').trim();
 }
 
 function isElementVisiblyRendered(el: Element): boolean {

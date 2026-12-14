@@ -165,6 +165,9 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     handleDuplicateEquipment,
     fetchHistory,
     handlePrintList,
+    handleDirectPrintList,
+    handlePdfPreview,
+    handleExportJson,
     handlePrintInventoryCards,
     isStickerModalOpen,
     setIsStickerModalOpen,
@@ -353,7 +356,8 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     priority: isNested ? 2 : 1,
     onPrintPreview: () => handlePrintList(),
     printPreviewLabel: t('equipment.btn_print_list', 'معاينة وطباعة القائمة'),
-    onDirectPrint: () => handlePrintList(),
+    onPdfPreview: handlePdfPreview,
+    onDirectPrint: () => handleDirectPrintList(),
     extraPrintItems: [
       {
         id: 'official-registry-8col',
@@ -379,6 +383,7 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     exportExcelLabel: 'تصدير السجل الشامل (Excel)',
     onExportPdf: handleExportPDF,
     onExportWord: handleExportWord,
+    onExportJson: handleExportJson,
     onImportFile: () => fileInputRef.current?.click(),
     importLabel: t('common.import_xls', 'استيراد سجل الجرد (Excel)'),
     isImporting,

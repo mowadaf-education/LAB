@@ -1380,11 +1380,11 @@ export default function EquipmentFormModal({
 
                     <div className="space-y-1.5">
                       <label className="block text-xs font-bold text-on-surface/75">
-                        التسمية العلمية الموحّدة (عربي)
+                        التسمية المعتمدة (عربي)
                       </label>
                       <input
                         className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                        placeholder="التسمية العلمية الموحّدة بالعربية"
+                        placeholder="التسمية المعتمدة بالعربية في السجل الشامل"
                         value={newEquipment.smartNameAr || ''}
                         onChange={(e) =>
                           setNewEquipment((prev) => ({
@@ -1397,12 +1397,30 @@ export default function EquipmentFormModal({
 
                     <div className="space-y-1.5">
                       <label className="block text-xs font-bold text-on-surface/75">
-                        التسمية الأجنبية / الكلمة المفتاحية (FR / EN)
+                        التسمية بالفرنسية (DÉSIGNATION FR)
+                      </label>
+                      <input
+                        dir="ltr"
+                        className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-mono font-bold uppercase focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-start"
+                        placeholder="ex: MICROSCOPE OPTIQUE BINOCULAIRE"
+                        value={newEquipment.designationFr || ''}
+                        onChange={(e) =>
+                          setNewEquipment((prev) => ({
+                            ...prev,
+                            designationFr: e.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-on-surface/75">
+                        الكلمة المفتاحية للبحث عن الصور (FR / EN)
                       </label>
                       <input
                         dir="ltr"
                         className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-start"
-                        placeholder="ex: MICROSCOPE OPTIQUE BINOCULAIRE"
+                        placeholder="ex: microscope binoculaire"
                         value={newEquipment.imageKeyword || ''}
                         onChange={(e) =>
                           setNewEquipment((prev) => ({

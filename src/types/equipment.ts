@@ -125,6 +125,7 @@ export function createEmptyEquipmentDraft(): Partial<Equipment> {
   return {
     name: '',
     smartNameAr: '',
+    designationFr: '',
     imageKeyword: '',
     type: 'glassware',
     typeManuallySet: false,
@@ -160,6 +161,7 @@ export function buildEquipmentFormDraft(item: Equipment): Partial<Equipment> {
   return {
     name: item.name || '',
     smartNameAr: item.smartNameAr || '',
+    designationFr: item.designationFr || '',
     imageKeyword: item.imageKeyword || '',
     type: item.type || 'other',
     typeManuallySet: Boolean(item.typeManuallySet),

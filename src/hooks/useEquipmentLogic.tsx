@@ -10,10 +10,10 @@ import { getEquipmentIntelligence, ensureApiKey } from '../services/geminiServic
 import { AiServiceError } from '../utils/aiEndpointUtils';
 import { PDFService } from '../services/pdfService';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { usePdfPreview } from '../context/PdfPreviewContext';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import {
   Equipment,
-  EQUIPMENT_STATUS_LABELS,
   EquipmentStatus,
   MaintenanceLog,
   buildEquipmentFormDraft,
@@ -25,20 +25,23 @@ import { deleteStoredFile } from '../lib/fileStorage';
 import { isDirectPrintableImageUrl, isSafeEquipmentImageUrl } from '../utils/equipmentImageUtils';
 import {
   buildEquipmentRegistryCustomHtml,
-  buildEquipmentRegistryKpiCards,
-  resolveEquipmentArabicDesignation,
-  resolveEquipmentFrenchDesignation,
 } from '../services/equipmentRegistryPrintService';
 import {
   countEquipmentByStatus,
-  filterEquipmentByStatus,
-  getEquipmentStatusPrintMeta,
 } from '../utils/equipmentStatusPrint';
 import {
   classifyEquipmentType,
   countEquipmentByType,
   resolveEffectiveEquipmentType,
 } from '../utils/equipmentCategory';
+import {
+  buildEquipmentListPrintContext,
+  buildEquipmentPrintPreviewPayload,
+} from '../utils/equipmentPrintData';
+import {
+  buildRecordsForJson,
+  sanitizeExportFilename,
+} from '../utils/universalPageActionsUtils';
 import { notifyGlobal, confirmGlobal } from '../context/FeedbackContext';
 import {
   escapeEquipmentHtml,
@@ -72,7 +75,8 @@ export { getPriceNumeric, getDateNumeric, getSerialNumeric, normalizeArabicForSo
 
 export function useEquipmentLogic(_isNested = false) {
   const { schoolId, schoolName, directorate, commune, academicYear, jobTitle } = useSchool();
-  const { openPrintPreview, settings: printSettings } = usePrintSettings();
+  const { openPrintPreview, directPrint, settings: printSettings } = usePrintSettings();
+  const { openPdfPreview } = usePdfPreview();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [equipment, setEquipment] = useState<Equipment[]>([]);
@@ -311,6 +315,7 @@ export function useEquipmentLogic(_isNested = false) {
         ...newEquipment,
         name: (newEquipment.name || '').trim(),
         smartNameAr: (newEquipment.smartNameAr || '').trim(),
+        designationFr: (newEquipment.designationFr || '').trim(),
         smartDescriptionAr: (newEquipment.smartDescriptionAr || '').trim(),
         imageKeyword: (newEquipment.imageKeyword || '').trim(),
         serialNumber: (newEquipment.serialNumber || '').trim(),
@@ -600,6 +605,7 @@ export function useEquipmentLogic(_isNested = false) {
       const duplicated: Partial<Equipment> = {
         name: `${item.name} (نسخة)`,
         smartNameAr: item.smartNameAr || '',
+        designationFr: item.designationFr || '',
         smartDescriptionAr: item.smartDescriptionAr || '',
         imageKeyword: item.imageKeyword || '',
         imageUrl: item.imageUrl || '',
@@ -670,45 +676,25 @@ export function useEquipmentLogic(_isNested = false) {
     XLSX.writeFile(workbook, `جرد_العتاد_الشامل_${new Date().toISOString().split('T')[0]}.xlsx`);
   };
 
-  const handlePrintList = (targetStatus?: EquipmentStatus) => {
+  const createEquipmentPrintBundle = (targetStatus?: EquipmentStatus) => {
     const today = new Date();
-    const formattedDate = `${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}`;
-    const validFilteredStatus =
-      filterStatus !== 'all' && filterStatus in EQUIPMENT_STATUS_LABELS
-        ? (filterStatus as EquipmentStatus)
-        : undefined;
-    const effectiveStatusScope: EquipmentStatus | undefined =
-      targetStatus || validFilteredStatus;
-    const statusMeta = targetStatus ? getEquipmentStatusPrintMeta(targetStatus) : null;
-
-    const targetItems = targetStatus
-      ? sortEquipmentItems(filterEquipmentByStatus(equipment, targetStatus), sortField, sortDirection)
-      : filteredEquipment;
-
-    const filterParts: string[] = [];
-    if (!targetStatus) {
-      if (filterType !== 'all') {
-        filterParts.push(
-          filterType === 'smart'
-            ? 'محدّث ذكياً'
-            : `الصنف: ${getEquipmentTypeLabel(filterType)}`
-        );
-      }
-      if (filterStatus !== 'all') {
-        filterParts.push(`الحالة: ${getEquipmentStatusLabel(filterStatus)}`);
-      }
-      if (filterExitStatus === 'active') filterParts.push('العتاد النشط فقط');
-      if (filterExitStatus === 'exited') filterParts.push('العتاد المخرج / المسقط');
-    }
-    const filterSummary = statusMeta
-      ? statusMeta.filterSummary
-      : filterParts.length > 0
-      ? `نطاق العرض: ${filterParts.join(' · ')}`
-      : undefined;
+    const ctx = buildEquipmentListPrintContext({
+      allEquipment: equipment,
+      filteredEquipment,
+      searchTerm,
+      filterType,
+      filterStatus,
+      filterExitStatus,
+      sortField,
+      sortDirection,
+      schoolName,
+      targetStatus,
+      generatedDate: today,
+    });
 
     const renderRegistryHtml = (activeSettings = printSettings) =>
       buildEquipmentRegistryCustomHtml({
-        items: targetItems,
+        items: ctx.targetItems,
         settings: activeSettings,
         schoolInfo: {
           directorate,
@@ -720,81 +706,85 @@ export function useEquipmentLogic(_isNested = false) {
           logoUrl: activeSettings.institution?.customLogoUrl,
         },
         generatedDate: today,
-        filterSummary,
-        documentTitleAr: statusMeta?.titleAr,
-        documentTitleFr: statusMeta?.titleFr,
-        documentHeaderLabel: statusMeta?.headerDocLabel,
-        targetStatus: effectiveStatusScope,
+        filterSummary: ctx.filterSummary,
+        documentTitleAr: ctx.documentTitleAr,
+        documentTitleFr: ctx.documentTitleFr,
+        documentHeaderLabel: ctx.documentHeaderLabel,
+        targetStatus: ctx.effectiveStatusScope,
       });
 
-    const headers = [
-      '#',
-      'رقم التسجيل',
-      'تاريخ التسجيل',
-      'تعيين الشيء (عربي)',
-      'تعيين الشيء (FR · LETTRES CAPITALES)',
-      'الكمية (صالح / تالف)',
-      'المصدر / المورد',
-      'سعر الوحدة',
-      'التعيين (الموقع)',
-      'الحالة',
-      'خروجه',
-      'المراجعة العشرية',
-      'ملاحظات',
-    ];
-    const rows = targetItems.map((e, index) => {
-      const qtyTotal = Math.max(0, Number(e.totalQuantity) || 0);
-      const qtyBroken = Math.max(0, Number(e.brokenQuantity) || 0);
-      const qtyAvail =
-        e.availableQuantity !== undefined && e.availableQuantity !== null
-          ? Math.max(0, Number(e.availableQuantity) || 0)
-          : Math.max(0, qtyTotal - qtyBroken);
-      return [
-        (index + 1).toString().padStart(2, '0'),
-        e.serialNumber || '-',
-        e.registrationDate || e.foundationalInventory || '-',
-        resolveEquipmentArabicDesignation(e),
-        resolveEquipmentFrenchDesignation(e),
-        `${qtyTotal} (${qtyAvail} / ${qtyBroken})`,
-        e.source || e.supplier || '-',
-        formatEquipmentPriceDzd(e.price),
-        e.location || '-',
-        getEquipmentStatusLabel(e.status),
-        e.exitDate || '-',
-        e.decennialReview || '-',
-        e.notes || '-',
-      ];
-    });
+    const previewData = buildEquipmentPrintPreviewPayload(
+      ctx,
+      renderRegistryHtml(printSettings),
+      renderRegistryHtml
+    );
 
-    const totalQuantity = targetItems.reduce((acc, curr) => acc + (Number(curr.totalQuantity) || 0), 0);
-    const functionalCount = targetItems.filter(e => e.status === 'functional').length;
-    const statusSummaryCards = effectiveStatusScope
-      ? buildEquipmentRegistryKpiCards(targetItems, effectiveStatusScope)
-          .slice(0, 4)
-          .map((card) => ({
-            label: card.label,
-            value: card.valueHtml.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(),
-          }))
-      : [
-          { label: 'إجمالي البنود المسجلة', value: targetItems.length },
-          { label: 'إجمالي القطع والتجهيزات', value: totalQuantity },
-          { label: 'الأجهزة السليمة والجاهزة', value: functionalCount },
-          { label: 'تحت الصيانة أو الإسقاط', value: targetItems.length - functionalCount }
-        ];
+    return { ctx, previewData };
+  };
 
-    openPrintPreview({
-      title: statusMeta ? statusMeta.titleAr : 'سجل الوسائل التعليمية للمؤسسة',
-      subtitle: statusMeta
-        ? `المؤسسة: ${schoolName} · الحالة: ${statusMeta.statusLabel} · عدد البنود: ${targetItems.length} · التاريخ: ${formattedDate}`
-        : `المؤسسة: ${schoolName} · عدد البنود: ${targetItems.length} · التاريخ: ${formattedDate}`,
-      type: 'table',
-      suggestedOrientation: 'landscape',
-      headers,
-      rows,
-      summaryCards: statusSummaryCards,
-      customHtml: renderRegistryHtml(printSettings),
-      renderCustomHtml: (activeSettings) => renderRegistryHtml(activeSettings),
+  const handlePrintList = (targetStatus?: EquipmentStatus) => {
+    const { previewData } = createEquipmentPrintBundle(targetStatus);
+    openPrintPreview(previewData);
+  };
+
+  const handleDirectPrintList = async (targetStatus?: EquipmentStatus) => {
+    const { previewData } = createEquipmentPrintBundle(targetStatus);
+    await directPrint(previewData);
+  };
+
+  const handlePdfPreview = async (targetStatus?: EquipmentStatus) => {
+    const { ctx } = createEquipmentPrintBundle(targetStatus);
+    const doc = await PDFService.exportLabReportPDF({
+      title: ctx.title,
+      subtitle: ctx.subtitle,
+      headers: ctx.pdfHeaders,
+      rows: ctx.pdfRows,
+      summaryCards: ctx.summaryCards,
+      notes: ctx.pdfNotes,
+      orientation: 'landscape',
+      schoolInfo: {
+        school: schoolName,
+        commune,
+        directorate,
+        academicYear,
+        laboratory: printSettings.institution?.laboratory || 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
+      },
+      showSignatures: printSettings.signatures?.showSignatures !== false,
+      showNazir: printSettings.signatures?.showNazir !== false,
+      showEconomist: printSettings.signatures?.showEconomist === true,
+      economistTitle: printSettings.signatures?.economistTitle,
+      labManagerTitle: jobTitle || printSettings.signatures?.labManagerTitle,
+      save: false,
     });
+    const blob = doc.output('blob');
+    openPdfPreview({
+      file: blob,
+      title: ctx.title,
+      fileName: sanitizeExportFilename(ctx.title, 'pdf'),
+      category: 'سجل الوسائل التعليمية',
+    });
+  };
+
+  const handleExportJson = () => {
+    const { ctx } = createEquipmentPrintBundle();
+    const payload = buildRecordsForJson(
+      ctx.title,
+      '/equipment',
+      ctx.headers,
+      ctx.rows,
+      ctx.summaryCards
+    );
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = sanitizeExportFilename(ctx.title, 'json');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   const handlePrintInventoryCards = (targetItem?: Equipment) => {
@@ -807,77 +797,45 @@ export function useEquipmentLogic(_isNested = false) {
   };
 
   const handleExportPDF = async () => {
-    const headers = ['#', 'رقم التسجيل', 'تاريخ التكفل بالتسجيل', 'تعيين الشيء', 'الكمية', 'مصدره', 'قیمته', 'التعيين', 'الحالة', 'خروجه', 'ملاحظات'];
-    const tableData = filteredEquipment.map((e, index) => [
-      index + 1,
-      e.serialNumber || '---',
-      e.registrationDate || e.foundationalInventory || '---',
-      e.name || e.smartNameAr || '---',
-      e.totalQuantity,
-      e.source || e.supplier || '---',
-      e.price || '---',
-      e.location || '---',
-      getEquipmentStatusLabel(e.status),
-      e.exitDate || '---',
-      e.notes || '---'
-    ]);
-
+    const { ctx } = createEquipmentPrintBundle();
     await PDFService.generateTablePDF(
-      'تقرير سجل الوسائل التعليمية — الجرد العام',
-      headers,
-      tableData,
-      `educational_resources_registry_${new Date().toISOString().split('T')[0]}`,
+      ctx.title,
+      ctx.pdfHeaders,
+      ctx.pdfRows,
+      sanitizeExportFilename(ctx.title, 'pdf'),
       {
-        subtitle: `سجل الوسائل التعليمية للمؤسسة - العدد الإجمالي: ${filteredEquipment.length}`,
+        subtitle: ctx.subtitle,
+        orientation: 'landscape',
         schoolInfo: {
           school: schoolName,
-          directorate: directorate,
-          laboratory: 'مخبر العلوم الفيزيائية و العلوم الطبيعية'
+          commune,
+          directorate,
+          academicYear,
+          laboratory: printSettings.institution?.laboratory || 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
         },
-        summaryCards: [
-          { label: 'إجمالي أصناف الجرد', value: filteredEquipment.length },
-          { label: 'أصناف سليمة ونشطة', value: filteredEquipment.filter(e => e.status === 'functional').length },
-          { label: 'أصناف خارج الخدمة / شطب', value: filteredEquipment.filter(e => e.status === 'broken' || e.status === 'written_off' || e.status === 'missing' || (e.exitDate && e.exitDate !== '---')).length },
-          { label: 'تاريخ التقرير', value: new Date().toLocaleDateString('ar-DZ') }
-        ]
+        summaryCards: ctx.summaryCards,
       }
     );
   };
 
   const handleExportWord = () => {
-    const headers = ['#', 'رقم التسجيل', 'تاريخ التكفل بالتسجيل', 'تعيين الشيء', 'الكمية', 'مصدره', 'قیمته', 'التعيين', 'الحالة', 'خروجه', 'ملاحظات'];
-    const tableData = filteredEquipment.map((e, index) => [
-      index + 1,
-      e.serialNumber || '---',
-      e.registrationDate || e.foundationalInventory || '---',
-      e.name || e.smartNameAr || '---',
-      e.totalQuantity,
-      e.source || e.supplier || '---',
-      e.price || '---',
-      e.location || '---',
-      getEquipmentStatusLabel(e.status),
-      e.exitDate || '---',
-      e.notes || '---'
-    ]);
-
+    const { ctx } = createEquipmentPrintBundle();
     PDFService.downloadTableWord(
-      'تقرير سجل الوسائل التعليمية — الجرد العام',
-      headers,
-      tableData,
-      `educational_resources_registry_${new Date().toISOString().split('T')[0]}.docx`,
+      ctx.title,
+      ctx.pdfHeaders,
+      ctx.pdfRows,
+      sanitizeExportFilename(ctx.title, 'docx'),
       {
-        subtitle: `سجل الوسائل التعليمية للمؤسسة - العدد الإجمالي: ${filteredEquipment.length}`,
+        subtitle: ctx.subtitle,
+        orientation: 'landscape',
         schoolInfo: {
           school: schoolName,
-          directorate: directorate,
-          laboratory: 'مخبر العلوم الفيزيائية و العلوم الطبيعية'
+          commune,
+          directorate,
+          academicYear,
+          laboratory: printSettings.institution?.laboratory || 'مخبر العلوم الفيزيائية و العلوم الطبيعية',
         },
-        summaryCards: [
-          { label: 'إجمالي أصناف الجرد', value: filteredEquipment.length },
-          { label: 'أصناف سليمة ونشطة', value: filteredEquipment.filter(e => e.status === 'functional').length },
-          { label: 'أصناف خارج الخدمة / شطب', value: filteredEquipment.filter(e => e.status === 'broken' || e.status === 'written_off' || e.status === 'missing' || (e.exitDate && e.exitDate !== '---')).length },
-          { label: 'تاريخ التقرير', value: new Date().toLocaleDateString('ar-DZ') }
-        ]
+        summaryCards: ctx.summaryCards,
       }
     );
   };
@@ -1382,6 +1340,7 @@ export function useEquipmentLogic(_isNested = false) {
       const matchesSearch = !s ||
         e.name?.toLowerCase().includes(s) ||
         e.smartNameAr?.toLowerCase().includes(s) ||
+        e.designationFr?.toLowerCase().includes(s) ||
         e.serialNumber?.toLowerCase().includes(s) ||
         e.source?.toLowerCase().includes(s) ||
         e.supplier?.toLowerCase().includes(s) ||
@@ -1480,6 +1439,9 @@ export function useEquipmentLogic(_isNested = false) {
     fetchHistory,
     handleExportXLS,
     handlePrintList,
+    handleDirectPrintList,
+    handlePdfPreview,
+    handleExportJson,
     handlePrintInventoryCards,
     isStickerModalOpen,
     setIsStickerModalOpen,

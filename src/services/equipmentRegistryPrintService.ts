@@ -9,6 +9,7 @@ import {
 } from '../types/equipment';
 import { DEFAULT_PRINT_SETTINGS, PrintSettings } from '../types/printSettings';
 import {
+  classifyEquipmentType,
   getEquipmentCategoryFrenchFallback,
   resolveEffectiveEquipmentType,
 } from '../utils/equipmentCategory';
@@ -456,7 +457,7 @@ const LAB_FRENCH_DICTIONARY: LabFrenchEntry[] = [
     ar: 'فرن التجفيف والتعقيم المخبري',
   },
   {
-    patterns: [/طرد\s*مركزي/i, /نابذة/i, /\bcentrifugeuse\b/i],
+    patterns: [/(?:ال)?طرد\s*(?:ال)?مركزي/i, /نابذة/i, /\bcentrifugeuse\b/i],
     fr: 'CENTRIFUGEUSE ÉLECTRIQUE DE LABORATOIRE',
     ar: 'جهاز الطرد المركزي الكهربائي',
   },
@@ -672,60 +673,122 @@ function extractExplicitLatinName(rawText: string): string | null {
   return null;
 }
 
-/**
- * Resolves the French designation of an equipment record and strictly formats it
- * in uppercase ("Lettres Capitales d'Imprimerie").
- */
-export function resolveEquipmentFrenchDesignation(item: Partial<EquipmentWithOptionalFr>): string {
-  const explicitFr = String(item.designationFr || '').trim();
-  if (explicitFr) {
-    return explicitFr.toLocaleUpperCase('fr-FR');
-  }
+function cleanDesignationValue(raw: unknown): string {
+  const s = String(raw ?? '').trim();
+  if (!s || s === '-' || s === '--' || s === '---' || s === '—') return '';
+  return s;
+}
 
-  const namePrimary = String(item.name || item.smartNameAr || '').trim();
-  const secondaryText = `${item.name || ''} ${item.smartNameAr || ''} ${item.smartDescriptionAr || ''} ${item.imageKeyword || ''}`.trim();
-  const normalizedHaystack = `${namePrimary} ${secondaryText}`.toLowerCase();
-  const capacitySuffix = extractCapacitySuffix(`${namePrimary} ${item.name || ''}`);
+function resolveSpecificFrenchFromCandidate(
+  candidate: string,
+  rawType: Equipment['type'] | undefined,
+  resolvedType: Equipment['type'],
+  typeManuallySet?: boolean
+): string | null {
+  const trimmed = cleanDesignationValue(candidate);
+  if (!trimmed) return null;
 
-  // 1. Check bilingual glassware/laboratory catalog with positive score threshold (no blind fallback to Bécher)
-  let bestCatalogFr = '';
-  let bestCatalogScore = 0;
-  for (const tpl of GLASSWARE_CATALOG_DATA) {
-    const score = scoreGlasswareCatalogMatch(tpl, normalizedHaystack);
-    if (score > bestCatalogScore) {
-      bestCatalogScore = score;
-      bestCatalogFr = tpl.designationFr;
+  const normalizedHaystack = trimmed.toLowerCase();
+  const capacitySuffix = extractCapacitySuffix(trimmed);
+  const primaryNameType = classifyEquipmentType({ name: trimmed, rawType });
+
+  const tryMatchGlasswareCatalog = (): string | null => {
+    let bestCatalogFr = '';
+    let bestCatalogScore = 0;
+    for (const tpl of GLASSWARE_CATALOG_DATA) {
+      const score = scoreGlasswareCatalogMatch(tpl, normalizedHaystack);
+      if (score > bestCatalogScore) {
+        bestCatalogScore = score;
+        bestCatalogFr = tpl.designationFr;
+      }
     }
-  }
-  if (bestCatalogScore >= 16 && bestCatalogFr) {
-    const upper = bestCatalogFr.toLocaleUpperCase('fr-FR');
-    if (capacitySuffix && !upper.includes(capacitySuffix)) {
-      return `${upper} (${capacitySuffix})`;
-    }
-    return upper;
-  }
-
-  // 2. Check structured scientific / physics / biology / IT lab equipment dictionary
-  for (const entry of LAB_FRENCH_DICTIONARY) {
-    if (entry.patterns.some((rx) => rx.test(normalizedHaystack))) {
-      const upper = entry.fr.toLocaleUpperCase('fr-FR');
+    if (bestCatalogScore >= 16 && bestCatalogFr) {
+      const upper = bestCatalogFr.toLocaleUpperCase('fr-FR');
       if (capacitySuffix && !upper.includes(capacitySuffix)) {
         return `${upper} (${capacitySuffix})`;
       }
       return upper;
     }
+    return null;
+  };
+
+  const tryMatchLabDictionary = (): string | null => {
+    for (const entry of LAB_FRENCH_DICTIONARY) {
+      if (entry.patterns.some((rx) => rx.test(normalizedHaystack))) {
+        const upper = entry.fr.toLocaleUpperCase('fr-FR');
+        if (capacitySuffix && !upper.includes(capacitySuffix)) {
+          return `${upper} (${capacitySuffix})`;
+        }
+        return upper;
+      }
+    }
+    return null;
+  };
+
+  const preferGlasswareCatalog =
+    resolvedType === 'glassware' || (!typeManuallySet && primaryNameType === 'glassware');
+
+  if (preferGlasswareCatalog) {
+    const catalogMatch = tryMatchGlasswareCatalog();
+    if (catalogMatch) return catalogMatch;
+    const dictMatch = tryMatchLabDictionary();
+    if (dictMatch) return dictMatch;
+  } else {
+    const dictMatch = tryMatchLabDictionary();
+    if (dictMatch) return dictMatch;
+    if (primaryNameType === 'glassware') {
+      const catalogMatch = tryMatchGlasswareCatalog();
+      if (catalogMatch) return catalogMatch;
+    }
   }
 
-  // 3. Extract meaningful French/Latin words directly present inside the item's title
-  const latinFromTitle = extractExplicitLatinName(namePrimary);
+  const latinFromTitle = extractExplicitLatinName(trimmed);
   if (latinFromTitle) {
     return capacitySuffix && !latinFromTitle.includes(capacitySuffix)
       ? `${latinFromTitle} (${capacitySuffix})`
       : latinFromTitle;
   }
 
-  // 4. Clean deterministic typed fallback (always uppercase Lettres Capitales d'Imprimerie)
+  return null;
+}
+
+/**
+ * Resolves the French designation of an equipment record and strictly formats it
+ * in uppercase ("Lettres Capitales d'Imprimerie").
+ * Prioritizes database designationFr (التسمية بالفرنسية), then smartNameAr (التسمية المعتمدة),
+ * then primary name (تعيين الشيء), then category fallback.
+ */
+export function resolveEquipmentFrenchDesignation(item: Partial<EquipmentWithOptionalFr>): string {
+  const explicitFr = cleanDesignationValue(item.designationFr);
+  if (explicitFr) {
+    return explicitFr.toLocaleUpperCase('fr-FR');
+  }
+
   const resolvedType = resolveEffectiveEquipmentType(item);
+  const smartNameAr = cleanDesignationValue(item.smartNameAr);
+  const primaryName = cleanDesignationValue(item.name);
+
+  if (smartNameAr) {
+    const matchedFromSmart = resolveSpecificFrenchFromCandidate(
+      smartNameAr,
+      item.type,
+      resolvedType,
+      item.typeManuallySet
+    );
+    if (matchedFromSmart) return matchedFromSmart;
+  }
+
+  if (primaryName && primaryName !== smartNameAr) {
+    const matchedFromName = resolveSpecificFrenchFromCandidate(
+      primaryName,
+      item.type,
+      resolvedType,
+      item.typeManuallySet
+    );
+    if (matchedFromName) return matchedFromName;
+  }
+
+  const capacitySuffix = extractCapacitySuffix(smartNameAr || primaryName);
   return getEquipmentCategoryFrenchFallback(resolvedType, capacitySuffix);
 }
 
@@ -827,32 +890,54 @@ function translateTechnicalTermsAndUnitsToArabic(segment: string): string {
  * embedded Latin units/abbreviations into Arabic while preserving angle-bracket tokens for escaping.
  */
 export function resolveEquipmentArabicDesignation(item: Partial<EquipmentWithOptionalFr>): string {
-  const raw = String(item.name || item.smartNameAr || '').trim();
+  const raw = cleanDesignationValue(item.smartNameAr) || cleanDesignationValue(item.name);
   if (!raw) return 'وسيلة تعليمية';
 
-  const capacityRaw = extractCapacitySuffix(`${raw} ${item.name || ''}`);
+  const capacityRaw = extractCapacitySuffix(raw);
   const capacityAr = capacityRaw ? translateTechnicalTermsAndUnitsToArabic(capacityRaw) : '';
 
   if (!/[\u0600-\u06FF]/.test(raw)) {
     const normalized = raw.toLowerCase();
+    const resolvedType = resolveEffectiveEquipmentType(item);
+    const primaryNameType = classifyEquipmentType({ name: raw, rawType: item.type });
 
-    let bestCatalogAr = '';
-    let bestCatalogScore = 0;
-    for (const tpl of GLASSWARE_CATALOG_DATA) {
-      const score = scoreGlasswareCatalogMatch(tpl, normalized);
-      if (score > bestCatalogScore) {
-        bestCatalogScore = score;
-        bestCatalogAr = tpl.nameAr;
+    const tryMatchGlasswareAr = (): string | null => {
+      let bestCatalogAr = '';
+      let bestCatalogScore = 0;
+      for (const tpl of GLASSWARE_CATALOG_DATA) {
+        const score = scoreGlasswareCatalogMatch(tpl, normalized);
+        if (score > bestCatalogScore) {
+          bestCatalogScore = score;
+          bestCatalogAr = tpl.nameAr;
+        }
       }
-    }
-    if (bestCatalogScore >= 16 && bestCatalogAr) {
-      const cleanAr = translateTechnicalTermsAndUnitsToArabic(bestCatalogAr);
-      return capacityAr && !cleanAr.includes(capacityAr) ? `${cleanAr} (${capacityAr})` : cleanAr;
-    }
+      if (bestCatalogScore >= 16 && bestCatalogAr) {
+        const cleanAr = translateTechnicalTermsAndUnitsToArabic(bestCatalogAr);
+        return capacityAr && !cleanAr.includes(capacityAr) ? `${cleanAr} (${capacityAr})` : cleanAr;
+      }
+      return null;
+    };
 
-    for (const entry of LAB_FRENCH_DICTIONARY) {
-      if (entry.patterns.some((rx) => rx.test(normalized))) {
-        return capacityAr ? `${entry.ar} (${capacityAr})` : entry.ar;
+    const tryMatchDictionaryAr = (): string | null => {
+      for (const entry of LAB_FRENCH_DICTIONARY) {
+        if (entry.patterns.some((rx) => rx.test(normalized))) {
+          return capacityAr ? `${entry.ar} (${capacityAr})` : entry.ar;
+        }
+      }
+      return null;
+    };
+
+    if (resolvedType === 'glassware' || (!item.typeManuallySet && primaryNameType === 'glassware')) {
+      const catalogAr = tryMatchGlasswareAr();
+      if (catalogAr) return catalogAr;
+      const dictAr = tryMatchDictionaryAr();
+      if (dictAr) return dictAr;
+    } else {
+      const dictAr = tryMatchDictionaryAr();
+      if (dictAr) return dictAr;
+      if (primaryNameType === 'glassware') {
+        const catalogAr = tryMatchGlasswareAr();
+        if (catalogAr) return catalogAr;
       }
     }
 
@@ -879,6 +964,45 @@ export function resolveEquipmentArabicDesignation(item: Partial<EquipmentWithOpt
 
 function formatNumberTabular(val: number): string {
   return Number.isFinite(val) ? val.toLocaleString('en-US') : '0';
+}
+
+/**
+ * Formats the QTÉ / DISP. secondary breakdown label according to each item's status:
+ * uses "مفقودة" for missing items and "مسقط" for written-off items instead of "صالح | تالف".
+ */
+export function formatEquipmentQuantitySplitText(item: Partial<EquipmentWithOptionalFr>): string {
+  const qtyTotal = Math.max(0, Number(item.totalQuantity) || 0);
+  const qtyBroken = Math.max(0, Number(item.brokenQuantity) || 0);
+  const qtyAvail =
+    item.availableQuantity !== undefined && item.availableQuantity !== null
+      ? Math.max(0, Number(item.availableQuantity) || 0)
+      : Math.max(0, qtyTotal - qtyBroken);
+
+  if (item.status === 'missing') {
+    const missingQty = qtyAvail > 0 && qtyTotal > qtyAvail ? qtyTotal - qtyAvail : qtyTotal;
+    return qtyAvail > 0
+      ? `صالح: ${formatNumberTabular(qtyAvail)} | مفقودة: ${formatNumberTabular(missingQty)}`
+      : `مفقودة: ${formatNumberTabular(missingQty)}`;
+  }
+
+  if (item.status === 'written_off') {
+    const writtenOffQty =
+      qtyBroken > 0
+        ? qtyBroken
+        : qtyAvail > 0 && qtyTotal > qtyAvail
+        ? qtyTotal - qtyAvail
+        : qtyTotal;
+    return qtyAvail > 0
+      ? `صالح: ${formatNumberTabular(qtyAvail)} | مسقط: ${formatNumberTabular(writtenOffQty)}`
+      : `مسقط: ${formatNumberTabular(writtenOffQty)}`;
+  }
+
+  if (item.status === 'broken' && qtyAvail === 0) {
+    const brokenCount = qtyBroken > 0 ? qtyBroken : qtyTotal;
+    return `تالف: ${formatNumberTabular(brokenCount)}`;
+  }
+
+  return `صالح: ${formatNumberTabular(qtyAvail)} | تالف: ${formatNumberTabular(qtyBroken)}`;
 }
 
 function formatCurrencyDzd(val: number): string {
@@ -1058,11 +1182,7 @@ export function buildEquipmentRegistryCustomHtml({
       const decennial = String(item.decennialReview || '').trim();
       const sourceStr = String(item.source || item.supplier || '').trim();
       const qtyTotal = Math.max(0, Number(item.totalQuantity) || 0);
-      const qtyBroken = Math.max(0, Number(item.brokenQuantity) || 0);
-      const qtyAvail =
-        item.availableQuantity !== undefined && item.availableQuantity !== null
-          ? Math.max(0, Number(item.availableQuantity) || 0)
-          : Math.max(0, qtyTotal - qtyBroken);
+      const qtySplitText = formatEquipmentQuantitySplitText(item);
 
       const unitPriceNumeric = getPriceNumeric(item.price);
       const unitPriceHtml = formatPriceHtmlDzd(item.price);
@@ -1085,21 +1205,21 @@ export function buildEquipmentRegistryCustomHtml({
         : 'eq-reg-badge eq-reg-badge-ok';
 
       const exitText = String(item.exitDate || '').trim();
+      const cleanCal = (val: unknown): string => {
+        const s = String(val ?? '').trim();
+        return s && s !== '-' && s !== '---' ? s : '';
+      };
+      const lastCal = cleanCal(item.lastCalibration);
+      const nextCal = cleanCal(item.nextCalibration);
       const calibrationParts: string[] = [];
-      if (item.lastCalibration) calibrationParts.push(`آخر معايرة: ${item.lastCalibration}`);
-      if (item.nextCalibration) calibrationParts.push(`قادمة: ${item.nextCalibration}`);
+      if (lastCal) calibrationParts.push(`آخر معايرة: ${lastCal}`);
+      if (nextCal) calibrationParts.push(`قادمة: ${nextCal}`);
 
-      const notesPieces: string[] = [];
-      if (item.notes && item.notes.trim() && item.notes.trim() !== '-' && item.notes.trim() !== '---') {
-        notesPieces.push(item.notes.trim());
-      }
-      if (
-        item.smartDescriptionAr &&
-        item.smartDescriptionAr.trim() &&
-        item.smartDescriptionAr.trim() !== item.notes?.trim()
-      ) {
-        notesPieces.push(item.smartDescriptionAr.trim());
-      }
+      const notesText =
+        item.notes && item.notes.trim() && item.notes.trim() !== '-' && item.notes.trim() !== '---'
+          ? item.notes.trim()
+          : '';
+      const notesPieces: string[] = notesText ? [notesText] : [];
 
       return `
         <tr>
@@ -1118,7 +1238,7 @@ export function buildEquipmentRegistryCustomHtml({
           </td>
           <td class="eq-reg-qty">
             <div class="eq-reg-qty-total">${formatNumberTabular(qtyTotal)}</div>
-            <div class="eq-reg-qty-split">صالح: ${formatNumberTabular(qtyAvail)} | تالف: ${formatNumberTabular(qtyBroken)}</div>
+            <div class="eq-reg-qty-split">${escapeEquipmentHtml(qtySplitText)}</div>
           </td>
           <td class="eq-reg-source">${escapeEquipmentHtml(sourceStr || '—')}</td>
           <td class="eq-reg-price">
@@ -1619,7 +1739,7 @@ export function buildEquipmentRegistryCustomHtml({
         <tr>
           <th>#</th>
           <th>رقم التسجيل<span class="eq-reg-th-sub">N° INV.</span></th>
-          <th>التكفل والعشرية<span class="eq-reg-th-sub">PRISE EN CHARGE</span></th>
+          <th>تاريخ التكفل بالتسجيل<span class="eq-reg-th-sub">PRISE EN CHARGE</span></th>
           <th>تعيين الشيء<span class="eq-reg-th-sub">DÉSIGNATION (AR)</span></th>
           <th>تعيين الشيء<span class="eq-reg-th-sub eq-reg-th-sub-upper">DÉSIGNATION (FR)</span></th>
           <th>الكميات<span class="eq-reg-th-sub">QTÉ / DISP.</span></th>

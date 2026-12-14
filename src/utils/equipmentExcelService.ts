@@ -24,6 +24,7 @@ export type ExcelFieldKey =
   | 'decennialReview'
   | 'name'
   | 'smartNameAr'
+  | 'designationFr'
   | 'type'
   | 'status'
   | 'totalQuantity'
@@ -95,10 +96,10 @@ export const COMPREHENSIVE_EQUIPMENT_EXCEL_COLUMNS: ComprehensiveExcelColumnDef[
     example: 'مجهر ضوئي ثنائي العينية تعليمي',
   },
   {
-    key: 'ignore',
+    key: 'designationFr',
     header: 'التسمية بالفرنسية',
     width: 38,
-    description: 'التسمية الرسمية بالفرنسية بحروف كبيرة (مرجعية)',
+    description: 'التسمية الرسمية بالفرنسية بحروف كبيرة (تُحفظ وتُطبع مباشرة في السجل والبطاقات)',
     example: 'MICROSCOPE OPTIQUE BINOCULAIRE',
   },
   {
@@ -290,13 +291,14 @@ export function matchEquipmentExcelHeader(headerText: string): ExcelFieldKey | n
   const norm = normalizeExcelHeaderKey(headerText);
   if (!norm) return null;
 
-  // Derived or informational reference columns (safe to ignore on import)
+  // Official French designation (must precede generic designation / name check)
   if (
     norm.includes('فرنس') ||
     norm.includes('(fr)') ||
-    norm.includes('designation fr')
+    norm.includes('designation fr') ||
+    norm.includes('designationfr')
   ) {
-    return 'ignore';
+    return 'designationFr';
   }
   if (
     (norm.includes('قيم') || norm.includes('valeur') || norm.includes('total')) &&
@@ -1049,6 +1051,7 @@ export function parseEquipmentExcelBuffer(buffer: ArrayBuffer): Partial<Equipmen
 
     const itemName = cleanPlaceholder(formatExcelTextCell(rowData.name));
     const smartNameAr = cleanPlaceholder(formatExcelTextCell(rowData.smartNameAr));
+    const designationFr = cleanPlaceholder(formatExcelTextCell(rowData.designationFr));
     const regNum =
       cleanPlaceholder(formatExcelTextCell(rowData.serialNumber)) ||
       (idx + 1).toString().padStart(2, '0');
@@ -1146,6 +1149,7 @@ export function parseEquipmentExcelBuffer(buffer: ArrayBuffer): Partial<Equipmen
       ...(itemId && !itemId.startsWith('sample-') ? { id: itemId } : {}),
       name: resolvedName,
       ...(smartNameAr && smartNameAr !== resolvedName ? { smartNameAr } : {}),
+      ...(designationFr ? { designationFr: designationFr.toLocaleUpperCase('fr-FR') } : {}),
       ...(smartDescAr ? { smartDescriptionAr: smartDescAr } : {}),
       serialNumber: regNum,
       registrationDate: regDate || foundationalInv,

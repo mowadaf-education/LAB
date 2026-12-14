@@ -1,14 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import {
   sanitizeExportFilename,
   shouldExcludeColumnLabel,
   normalizeTableMatrix,
   buildRecordsForJson,
   buildUniversalPrintPreviewData,
+  extractUniversalPageData,
   resolveUnifiedActionButtonClasses,
   resolveDropdownHorizontalAnchor,
 } from './universalPageActionsUtils.ts';
+
+const require = createRequire(import.meta.url);
+const { JSDOM } = require('jsdom') as {
+  JSDOM: new (html: string) => {
+    window: {
+      document: Document;
+    };
+  };
+};
 
 test('shouldExcludeColumnLabel excludes empty, selection, and action columns cleanly', () => {
   assert.equal(shouldExcludeColumnLabel(''), true);
@@ -125,4 +136,65 @@ test('resolveDropdownHorizontalAnchor keeps 288px menus inside viewport across R
     'right-0'
   );
 });
+
+test('extractUniversalPageData extracts active input values and selected option labels without dumping select options', () => {
+  const dom = new JSDOM(`
+    <main>
+      <h1>سجل الوسائل التعليمية</h1>
+      <p>قائمة التجهيزات المخبرية</p>
+      <table>
+        <thead>
+          <tr>
+            <th>تحديد</th>
+            <th>رقم التسجيل</th>
+            <th>تعيين الشيء</th>
+            <th>الصيغة</th>
+            <th>الحالة</th>
+            <th>إجراءات</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><input type="checkbox" checked /></td>
+            <td><input type="text" value="INV-007" /></td>
+            <td>
+              <input type="text" value="جهاز الطرد المركزي" />
+              <select>
+                <option value="glassware">زجاجيات مخبرية</option>
+                <option value="tech" selected>أجهزة تقنية وكهربائية</option>
+                <option value="other">وسائل أخرى</option>
+              </select>
+            </td>
+            <td><span>H<sub>2</sub>O</span><span class="no-print">مخفي</span></td>
+            <td>
+              <select>
+                <option value="functional">سليم</option>
+                <option value="broken" selected>تالف / مقترح للإسقاط</option>
+                <option value="written_off">إسقاط</option>
+              </select>
+            </td>
+            <td><button>حذف</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </main>
+  `);
+
+  const mainEl = dom.window.document.querySelector('main') as HTMLElement;
+  const extracted = extractUniversalPageData(mainEl, 'افتراضي');
+
+  assert.equal(extracted.title, 'سجل الوسائل التعليمية');
+  assert.deepEqual(extracted.headers, ['رقم التسجيل', 'تعيين الشيء', 'الصيغة', 'الحالة']);
+  assert.deepEqual(extracted.rows, [
+    ['INV-007', 'جهاز الطرد المركزي أجهزة تقنية وكهربائية', 'H2O', 'تالف / مقترح للإسقاط'],
+  ]);
+
+  const flat = extracted.rows.flat().join(' ');
+  assert.doesNotMatch(flat, /زجاجيات مخبرية/);
+  assert.doesNotMatch(flat, /وسائل أخرى/);
+  assert.doesNotMatch(flat, /سليم/);
+  assert.doesNotMatch(flat, /(?:^|\s)إسقاط(?:\s|$)/);
+  assert.doesNotMatch(flat, /مخفي/);
+});
+
 

@@ -28,6 +28,7 @@ describe('equipmentExcelService', () => {
       'decennialReview',
       'name',
       'smartNameAr',
+      'designationFr',
       'type',
       'status',
       'totalQuantity',
@@ -55,7 +56,7 @@ describe('equipmentExcelService', () => {
     assert.equal(matchEquipmentExcelHeader('الصنف'), 'type');
     assert.equal(matchEquipmentExcelHeader('تعيين الشيء'), 'name');
     assert.equal(matchEquipmentExcelHeader('التسمية المعتمدة (عربي)'), 'smartNameAr');
-    assert.equal(matchEquipmentExcelHeader('التسمية بالفرنسية'), 'ignore');
+    assert.equal(matchEquipmentExcelHeader('التسمية بالفرنسية'), 'designationFr');
     assert.equal(matchEquipmentExcelHeader('القيمة الإجمالية (دج)'), 'ignore');
     assert.equal(matchEquipmentExcelHeader('سعر الوحدة (دج)'), 'price');
     assert.equal(matchEquipmentExcelHeader('قیمته'), 'price');
@@ -140,6 +141,7 @@ describe('equipmentExcelService', () => {
         decennialReview: '2026',
         name: 'مطياف ضوئي رقمي',
         smartNameAr: 'مطياف ضوئي رقمي للأطياف المرئية',
+        designationFr: 'spectromètre numérique visible',
         type: 'optics',
         typeManuallySet: true,
         status: 'needs_inspection',
@@ -208,6 +210,7 @@ describe('equipmentExcelService', () => {
     assert.equal(p0.decennialReview, '2026');
     assert.equal(p0.name, 'مطياف ضوئي رقمي');
     assert.equal(p0.smartNameAr, 'مطياف ضوئي رقمي للأطياف المرئية');
+    assert.equal(p0.designationFr, 'SPECTROMÈTRE NUMÉRIQUE VISIBLE');
     assert.equal(p0.type, 'optics');
     assert.equal(p0.status, 'needs_inspection');
     assert.equal(p0.totalQuantity, 5);
