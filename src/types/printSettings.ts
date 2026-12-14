@@ -212,6 +212,39 @@ export const DEFAULT_STOCK_CARD_PRINT_OPTIONS: StockCardPrintOptions = {
   directorTitleOverride: ''
 };
 
+export type OfficialRegisterPrintMode = 'filled' | 'blank';
+export type OfficialRegisterPrintScope = 'filtered' | 'selected' | 'blank_form';
+
+export interface OfficialRegisterPrintOptions {
+  mode: OfficialRegisterPrintMode;
+  scope: OfficialRegisterPrintScope;
+  blankRowsCount: number;
+  startPageNumber: number;
+  registerFolioNumber: string;
+  includeHeader: boolean;
+  includeSummary: boolean;
+  includeSignatures: boolean;
+  includeOpeningClause: boolean;
+  includeClosingClause?: boolean;
+  showLogo?: boolean;
+  customSigners?: string[];
+  filterLabel?: string;
+}
+
+export const DEFAULT_OFFICIAL_REGISTER_PRINT_OPTIONS: OfficialRegisterPrintOptions = {
+  mode: 'filled',
+  scope: 'filtered',
+  blankRowsCount: 6,
+  startPageNumber: 1,
+  registerFolioNumber: '',
+  includeHeader: true,
+  includeSummary: true,
+  includeSignatures: true,
+  includeOpeningClause: true,
+  includeClosingClause: true,
+  showLogo: true
+};
+
 export interface PrintPreviewData {
   title: string;
   subtitle?: string;
@@ -240,6 +273,14 @@ export interface PrintPreviewData {
   suggestedPaperSize?: PrintPaperSize;
   stockCardKind?: 'chemical' | 'glassware';
   defaultStockCardOptions?: Partial<StockCardPrintOptions>;
-  renderCustomHtml?: (settings: PrintSettings, stockCardOptions: StockCardPrintOptions) => string;
+  officialRegisterKind?: '24-2' | '25-2' | '34-3' | '36-3';
+  officialRegisterTitle?: string;
+  officialRegisterEntriesCount?: number;
+  defaultOfficialRegisterOptions?: Partial<OfficialRegisterPrintOptions>;
+  renderCustomHtml?: (
+    settings: PrintSettings,
+    stockCardOptions: StockCardPrintOptions,
+    officialRegisterOptions?: OfficialRegisterPrintOptions
+  ) => string;
 }
 

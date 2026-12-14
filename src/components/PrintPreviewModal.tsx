@@ -43,7 +43,10 @@ import {
   StockCardSides,
   StockCardSignersMode,
   StockCardAccentTheme,
-  DEFAULT_STOCK_CARD_PRINT_OPTIONS
+  DEFAULT_STOCK_CARD_PRINT_OPTIONS,
+  OfficialRegisterPrintOptions,
+  OfficialRegisterPrintMode,
+  DEFAULT_OFFICIAL_REGISTER_PRINT_OPTIONS
 } from '../types/printSettings';
 import { formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils';
 import logo from '/ministry-logo.png';
@@ -92,6 +95,7 @@ export default function PrintPreviewModal() {
   const [localShowInspector, setLocalShowInspector] = useState<boolean | null>(null);
   const [localFontFamily, setLocalFontFamily] = useState<'Cairo' | 'Amiri' | 'ManaraDocs' | 'system' | null>(null);
   const [stockCardOptions, setStockCardOptions] = useState<StockCardPrintOptions>(DEFAULT_STOCK_CARD_PRINT_OPTIONS);
+  const [officialRegisterOptions, setOfficialRegisterOptions] = useState<OfficialRegisterPrintOptions>(DEFAULT_OFFICIAL_REGISTER_PRINT_OPTIONS);
 
   // Operation States
   const [isPrinting, setIsPrinting] = useState(false);
@@ -151,9 +155,11 @@ export default function PrintPreviewModal() {
       setLocalShowPageNumbers(null);
       setLocalShowPrintDateTime(null);
       setLocalCopies(1);
-      setLocalSignersCount(null);
-      setLocalShowNazir(null);
-      setLocalShowEconomist(null);
+      const isReg36 = previewData.officialRegisterKind === '36-3';
+      const isOfficialReg = Boolean(previewData.officialRegisterKind);
+      setLocalSignersCount(isOfficialReg ? 3 : null);
+      setLocalShowNazir(isOfficialReg ? isReg36 : null);
+      setLocalShowEconomist(isOfficialReg ? !isReg36 : null);
       setLocalEconomistTitle(null);
       setLocalShowTeacher(null);
       setLocalShowInspector(null);
@@ -161,6 +167,10 @@ export default function PrintPreviewModal() {
       setStockCardOptions({
         ...DEFAULT_STOCK_CARD_PRINT_OPTIONS,
         ...(previewData.defaultStockCardOptions || {})
+      });
+      setOfficialRegisterOptions({
+        ...DEFAULT_OFFICIAL_REGISTER_PRINT_OPTIONS,
+        ...(previewData.defaultOfficialRegisterOptions || {})
       });
       setActiveSettingsTab('layout');
       setViewMode('custom');
@@ -299,18 +309,32 @@ export default function PrintPreviewModal() {
   const effectiveCustomHtml = useMemo(() => {
     if (!previewData) return undefined;
     if (previewData.renderCustomHtml) {
-      return previewData.renderCustomHtml(activeEffectiveSettings, stockCardOptions);
+      return previewData.renderCustomHtml(
+        activeEffectiveSettings,
+        stockCardOptions,
+        officialRegisterOptions
+      );
     }
     return previewData.customHtml;
-  }, [previewData, activeEffectiveSettings, stockCardOptions]);
+  }, [previewData, activeEffectiveSettings, stockCardOptions, officialRegisterOptions]);
 
   const currentPrintData = useMemo(() => {
     if (!previewData) return null;
-    if (viewMode === 'structured' && !previewData.stockCardKind) {
+    if (
+      viewMode === 'structured' &&
+      !previewData.stockCardKind &&
+      !previewData.officialRegisterKind
+    ) {
       return { ...previewData, customHtml: undefined };
     }
-    return { ...previewData, customHtml: effectiveCustomHtml };
-  }, [previewData, viewMode, effectiveCustomHtml]);
+    return {
+      ...previewData,
+      customHtml: effectiveCustomHtml,
+      defaultOfficialRegisterOptions: previewData.officialRegisterKind
+        ? officialRegisterOptions
+        : previewData.defaultOfficialRegisterOptions
+    };
+  }, [previewData, viewMode, effectiveCustomHtml, officialRegisterOptions]);
 
   const handlePrint = async () => {
     if (!currentPrintData) return;
@@ -323,6 +347,19 @@ export default function PrintPreviewModal() {
     } finally {
       setIsPrinting(false);
     }
+  };
+
+  const getEffectiveRowsForPdf = () => {
+    if (!previewData) return [];
+    if (
+      previewData.officialRegisterKind &&
+      (officialRegisterOptions.mode === 'blank' || officialRegisterOptions.scope === 'blank_form')
+    ) {
+      const colCount = previewData.headers?.length || 0;
+      const blankCount = Math.max(8, Math.min(30, officialRegisterOptions.blankRowsCount || 16));
+      return Array.from({ length: blankCount }).map(() => Array(colCount).fill(''));
+    }
+    return previewData.rows || [];
   };
 
   const handleExportPdf = async () => {
@@ -343,10 +380,13 @@ export default function PrintPreviewModal() {
           academicYear: inst.academicYear
         },
         headers: previewData.headers || [],
-        rows: previewData.rows || [],
+        rows: getEffectiveRowsForPdf(),
         fileName: `${previewData.title.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`,
         orientation: orientation === 'landscape' ? 'l' : 'p',
-        summaryCards: previewData.summaryCards || [],
+        summaryCards:
+          previewData.officialRegisterKind && officialRegisterOptions.mode === 'blank'
+            ? []
+            : previewData.summaryCards || [],
         showSignatures,
         showNazir,
         showEconomist,
@@ -389,10 +429,13 @@ export default function PrintPreviewModal() {
           academicYear: inst.academicYear
         },
         headers: previewData.headers || [],
-        rows: previewData.rows || [],
+        rows: getEffectiveRowsForPdf(),
         fileName: `${previewData.title.replace(/\s+/g, '_')}.pdf`,
         orientation: orientation === 'landscape' ? 'l' : 'p',
-        summaryCards: previewData.summaryCards || [],
+        summaryCards:
+          previewData.officialRegisterKind && officialRegisterOptions.mode === 'blank'
+            ? []
+            : previewData.summaryCards || [],
         showSignatures,
         showNazir,
         showEconomist,
@@ -475,9 +518,11 @@ export default function PrintPreviewModal() {
     setLocalShowPageNumbers(null);
     setLocalShowPrintDateTime(null);
     setLocalCopies(1);
-    setLocalSignersCount(null);
-    setLocalShowNazir(null);
-    setLocalShowEconomist(null);
+    const isReg36 = previewData?.officialRegisterKind === '36-3';
+    const isOfficialReg = Boolean(previewData?.officialRegisterKind);
+    setLocalSignersCount(isOfficialReg ? 3 : null);
+    setLocalShowNazir(isOfficialReg ? isReg36 : null);
+    setLocalShowEconomist(isOfficialReg ? !isReg36 : null);
     setLocalEconomistTitle(null);
     setLocalShowTeacher(null);
     setLocalShowInspector(null);
@@ -485,6 +530,10 @@ export default function PrintPreviewModal() {
     setStockCardOptions({
       ...DEFAULT_STOCK_CARD_PRINT_OPTIONS,
       ...(previewData?.defaultStockCardOptions || {})
+    });
+    setOfficialRegisterOptions({
+      ...DEFAULT_OFFICIAL_REGISTER_PRINT_OPTIONS,
+      ...(previewData?.defaultOfficialRegisterOptions || {})
     });
     setPreviewPageSide('front');
     setZoom(
@@ -579,8 +628,20 @@ export default function PrintPreviewModal() {
     ? (orientation === 'landscape' ? '215.9mm' : '279.4mm')
     : (orientation === 'landscape' ? '210mm' : '297mm');
 
-  const hasBothViews = Boolean(!previewData.stockCardKind && effectiveCustomHtml && (previewData.headers?.length || previewData.cards?.length || previewData.stickers?.length));
-  const shouldRenderCustom = Boolean(effectiveCustomHtml && (viewMode === 'custom' || previewData.stockCardKind || (!previewData.headers?.length && !previewData.cards?.length && !previewData.stickers?.length)));
+  const isOfficialRegisterMode = Boolean(previewData.officialRegisterKind);
+  const hasBothViews = Boolean(
+    !previewData.stockCardKind &&
+    !isOfficialRegisterMode &&
+    effectiveCustomHtml &&
+    (previewData.headers?.length || previewData.cards?.length || previewData.stickers?.length)
+  );
+  const shouldRenderCustom = Boolean(
+    effectiveCustomHtml &&
+    (viewMode === 'custom' ||
+      previewData.stockCardKind ||
+      isOfficialRegisterMode ||
+      (!previewData.headers?.length && !previewData.cards?.length && !previewData.stickers?.length))
+  );
   const isStandaloneCardsPreview = Boolean(
     shouldRenderCustom &&
     sanitizedCustomHtml &&
@@ -588,7 +649,8 @@ export default function PrintPreviewModal() {
   );
   const isStockCardMode = Boolean(previewData.stockCardKind || isStandaloneCardsPreview);
   const isGlasswareCard = previewData.stockCardKind === 'glassware';
-  const hasDynamicCardRenderer = Boolean(previewData.renderCustomHtml);
+  const hasDynamicCardRenderer = Boolean(isStockCardMode && previewData.renderCustomHtml);
+  const hasNativeColorRenderer = Boolean(previewData.renderCustomHtml);
 
   // Scale multiplier for font size
   const fontMultiplier = scale === 'small' ? 0.88 : scale === 'large' ? 1.15 : 1;
@@ -1212,7 +1274,7 @@ export default function PrintPreviewModal() {
                           background: transparent !important;
                           padding: 0 !important;
                           margin: 0 !important;
-                          ${isBw && !hasDynamicCardRenderer ? 'filter: grayscale(100%) contrast(150%);' : isBw && hasDynamicCardRenderer ? '' : isGrayscale ? 'filter: grayscale(100%);' : ''}
+                          ${isBw && !hasNativeColorRenderer ? 'filter: grayscale(100%) contrast(150%);' : isBw && hasNativeColorRenderer ? '' : isGrayscale && !hasNativeColorRenderer ? 'filter: grayscale(100%);' : ''}
                         }
                         ${isBw && hasDynamicCardRenderer ? `
                           .custom-rendered-sheet .ic-ghs-panel img,
@@ -1536,8 +1598,18 @@ export default function PrintPreviewModal() {
                         <span className="font-mono text-[9px] uppercase">{paperSize}</span>
                       </div>
                     )}
+                    {isOfficialRegisterMode && (
+                      <div className="mb-2.5 text-[10px] font-bold text-primary bg-primary/10 border border-primary/20 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
+                        <span className="truncate">
+                          نموذج السجل الرسمي: {previewData.officialRegisterTitle || previewData.title}
+                        </span>
+                        <span className="font-mono text-[10px] shrink-0 bg-surface px-1.5 py-0.5 rounded border border-primary/20">
+                          {previewData.officialRegisterKind}
+                        </span>
+                      </div>
+                    )}
 
-                    {/* Category Tabs: Adapted cleanly when viewing Stock Cards */}
+                    {/* Category Tabs: Adapted cleanly to active document type */}
                     <div className="grid grid-cols-5 gap-1 p-1 bg-surface-container rounded-xl border border-outline-variant/20 text-[10px] font-bold text-center">
                       <button
                         onClick={() => setActiveSettingsTab('layout')}
@@ -1557,7 +1629,7 @@ export default function PrintPreviewModal() {
                             : 'text-secondary hover:text-primary'
                         }`}
                       >
-                        {isStockCardMode ? 'المحتوى' : 'الترويسة'}
+                        {isStockCardMode || isOfficialRegisterMode ? 'المحتوى' : 'الترويسة'}
                       </button>
                       <button
                         onClick={() => setActiveSettingsTab('style')}
@@ -1625,6 +1697,55 @@ export default function PrintPreviewModal() {
                                   {sideOpt.label}
                                 </button>
                               ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Official Register Form Mode Switch (Filled vs Blank Ledger) */}
+                        {isOfficialRegisterMode && (
+                          <div className="space-y-2 pb-3 border-b border-outline-variant/20">
+                            <label className="text-xs font-bold text-secondary flex items-center gap-1.5">
+                              <Layers size={14} />
+                              <span>وضع نموذج السجل الرسمي</span>
+                            </label>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {([
+                                {
+                                  id: 'filled',
+                                  label: `معبأ (${previewData.officialRegisterEntriesCount ?? 0} قيد)`
+                                },
+                                { id: 'blank', label: 'نموذج فارغ مسطّر' }
+                              ] as Array<{ id: OfficialRegisterPrintMode; label: string }>).map((modeOpt) => {
+                                const disabled =
+                                  modeOpt.id === 'filled' &&
+                                  (previewData.officialRegisterEntriesCount ?? 0) === 0;
+                                const isActive = officialRegisterOptions.mode === modeOpt.id;
+                                return (
+                                  <button
+                                    key={modeOpt.id}
+                                    type="button"
+                                    disabled={disabled}
+                                    onClick={() =>
+                                      setOfficialRegisterOptions((prev) => ({
+                                        ...prev,
+                                        mode: modeOpt.id,
+                                        scope: modeOpt.id === 'blank' ? 'blank_form' : 'filtered',
+                                        blankRowsCount:
+                                          modeOpt.id === 'blank'
+                                            ? Math.max(12, prev.blankRowsCount || 16)
+                                            : Math.min(8, prev.blankRowsCount)
+                                      }))
+                                    }
+                                    className={`p-2 rounded-xl border text-[11px] font-bold transition-all text-center disabled:opacity-45 ${
+                                      isActive
+                                        ? 'bg-primary text-white border-primary shadow-sm'
+                                        : 'bg-surface-container text-secondary hover:bg-secondary-container/40 border-outline-variant/20'
+                                    }`}
+                                  >
+                                    {modeOpt.label}
+                                  </button>
+                                );
+                              })}
                             </div>
                           </div>
                         )}
@@ -1943,7 +2064,11 @@ export default function PrintPreviewModal() {
                                   : 'bg-surface text-secondary hover:bg-secondary-container/20 border-outline-variant/20'
                               }`}
                             >
-                              <span>ملون رسمي (Full Color)</span>
+                              <span>
+                                {isOfficialRegisterMode
+                                  ? 'ملون رسمي — الأخضر الوزاري (#2b3d22)'
+                                  : 'ملون رسمي (Full Color)'}
+                              </span>
                               {colorMode === 'color' && <Check size={14} />}
                             </button>
                             <button
@@ -2335,6 +2460,254 @@ export default function PrintPreviewModal() {
                               </div>
                             )}
                           </>
+                        ) : isOfficialRegisterMode ? (
+                          <>
+                            <div className="text-[11px] font-bold text-primary flex items-center gap-1.5 pb-1">
+                              <Heading size={14} />
+                              <span>محتوى وعناصر {previewData.officialRegisterTitle} ({previewData.officialRegisterKind})</span>
+                            </div>
+
+                            {/* Register Folio & Starting Page & Blank Rows */}
+                            <div className="space-y-2.5 pb-3 border-b border-outline-variant/20">
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label className="text-[11px] font-bold text-secondary block mb-1">
+                                    رقم السجل / الدفتر
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={officialRegisterOptions.registerFolioNumber}
+                                    onChange={(e) =>
+                                      setOfficialRegisterOptions((prev) => ({
+                                        ...prev,
+                                        registerFolioNumber: e.target.value
+                                      }))
+                                    }
+                                    placeholder="مثال: دفتر 01 / 2026"
+                                    className="w-full px-2.5 py-1.5 rounded-xl border border-outline-variant/30 bg-surface text-xs font-bold text-primary focus:border-primary outline-none"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[11px] font-bold text-secondary block mb-1">
+                                    رقم الصفحة الافتتاحية
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={9999}
+                                    value={officialRegisterOptions.startPageNumber}
+                                    onChange={(e) =>
+                                      setOfficialRegisterOptions((prev) => ({
+                                        ...prev,
+                                        startPageNumber: Math.max(1, Number(e.target.value) || 1)
+                                      }))
+                                    }
+                                    className="w-full px-2.5 py-1.5 rounded-xl border border-outline-variant/30 bg-surface text-xs font-bold text-primary tabular-nums focus:border-primary outline-none"
+                                  />
+                                </div>
+                              </div>
+
+                              <div>
+                                <label className="text-[11px] font-bold text-secondary flex items-center justify-between mb-1">
+                                  <span>
+                                    {officialRegisterOptions.mode === 'blank'
+                                      ? 'عدد الأسطر المسطرة في النموذج الفارغ'
+                                      : 'أسطر فارغة إضافية أسفل الجدول'}
+                                  </span>
+                                  <span className="font-mono text-primary">
+                                    {officialRegisterOptions.blankRowsCount}
+                                  </span>
+                                </label>
+                                <div className="grid grid-cols-6 gap-1">
+                                  {(officialRegisterOptions.mode === 'blank'
+                                    ? [8, 12, 16, 20, 24, 30]
+                                    : [0, 4, 6, 8, 12, 16]
+                                  ).map((cnt) => (
+                                    <button
+                                      key={cnt}
+                                      type="button"
+                                      onClick={() =>
+                                        setOfficialRegisterOptions((prev) => ({
+                                          ...prev,
+                                          blankRowsCount: cnt
+                                        }))
+                                      }
+                                      className={`py-1.5 rounded-lg border text-[11px] font-bold text-center transition-all ${
+                                        officialRegisterOptions.blankRowsCount === cnt
+                                          ? 'bg-primary text-white border-primary shadow-sm'
+                                          : 'bg-surface text-secondary border-outline-variant/20 hover:bg-secondary-container/20'
+                                      }`}
+                                    >
+                                      {cnt}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Header Toggle & Style */}
+                            <label className="flex items-center justify-between text-xs font-bold text-secondary cursor-pointer pb-2 border-b border-outline-variant/20">
+                              <div>
+                                <span className="block text-primary">الترويسة الوزارية الرسمية</span>
+                                <span className="text-[10px] font-normal text-secondary/80">
+                                  الجمهورية، وزارة التربية، المديرية، المؤسسة والترقيم
+                                </span>
+                              </div>
+                              <input
+                                type="checkbox"
+                                checked={showHeader && officialRegisterOptions.includeHeader}
+                                onChange={(e) => {
+                                  const val = e.target.checked;
+                                  setLocalShowHeader(val);
+                                  setOfficialRegisterOptions((prev) => ({
+                                    ...prev,
+                                    includeHeader: val
+                                  }));
+                                }}
+                                className="rounded text-primary focus:ring-primary w-4 h-4"
+                              />
+                            </label>
+
+                            {showHeader && officialRegisterOptions.includeHeader && (
+                              <div className="space-y-2 pb-2 border-b border-outline-variant/20">
+                                <label className="text-[11px] font-bold text-secondary">
+                                  طراز الترويسة الرسمية
+                                </label>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  {[
+                                    { id: 'official', label: 'رسمي كامل' },
+                                    { id: 'compact', label: 'مدمج' },
+                                    { id: 'modern', label: 'حديث' }
+                                  ].map((st) => (
+                                    <button
+                                      key={st.id}
+                                      type="button"
+                                      onClick={() => setLocalHeaderStyle(st.id as PrintHeaderStyle)}
+                                      className={`p-2 rounded-xl border text-[11px] font-bold text-center ${
+                                        headerStyle === st.id
+                                          ? 'bg-primary text-white border-primary shadow-sm'
+                                          : 'bg-surface text-secondary border-outline-variant/20'
+                                      }`}
+                                    >
+                                      {st.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="space-y-2 pt-1">
+                              <label className="flex items-center justify-between text-xs font-bold text-secondary cursor-pointer p-2 rounded-xl hover:bg-surface-container/40 border border-outline-variant/20">
+                                <div>
+                                  <span className="block text-primary">شعار المؤسسة الرسمي</span>
+                                  <span className="text-[10px] font-normal text-secondary/80">
+                                    إظهار الشعار وسط الترويسة فوق رمز السجل ({previewData.officialRegisterKind})
+                                  </span>
+                                </div>
+                                <input
+                                  type="checkbox"
+                                  checked={officialRegisterOptions.showLogo !== false}
+                                  onChange={(e) =>
+                                    setOfficialRegisterOptions((prev) => ({
+                                      ...prev,
+                                      showLogo: e.target.checked
+                                    }))
+                                  }
+                                  className="rounded text-primary focus:ring-primary w-4 h-4"
+                                />
+                              </label>
+
+                              <label className="flex items-center justify-between text-xs font-bold text-secondary cursor-pointer p-2 rounded-xl hover:bg-surface-container/40 border border-outline-variant/20">
+                                <div>
+                                  <span className="block text-primary">شريط المرجع التنظيمي والنطاق</span>
+                                  <span className="text-[10px] font-normal text-secondary/80">
+                                    المرجع التنظيمي للسجل ({previewData.officialRegisterKind}) ومعايير التصفية
+                                  </span>
+                                </div>
+                                <input
+                                  type="checkbox"
+                                  checked={officialRegisterOptions.includeOpeningClause}
+                                  onChange={(e) =>
+                                    setOfficialRegisterOptions((prev) => ({
+                                      ...prev,
+                                      includeOpeningClause: e.target.checked
+                                    }))
+                                  }
+                                  className="rounded text-primary focus:ring-primary w-4 h-4"
+                                />
+                              </label>
+
+                              <label className="flex items-center justify-between text-xs font-bold text-secondary cursor-pointer p-2 rounded-xl hover:bg-surface-container/40 border border-outline-variant/20">
+                                <div>
+                                  <span className="block text-primary">
+                                    {previewData.officialRegisterKind === '25-2'
+                                      ? 'بطاقات الحصيلة ومجموع الأرصدة'
+                                      : previewData.officialRegisterKind === '36-3'
+                                      ? 'بطاقات الحصيلة وتأشيرات الاستلام'
+                                      : 'بطاقات الحصيلة ومجموع القيم'}
+                                  </span>
+                                  <span className="text-[10px] font-normal text-secondary/80">
+                                    شريط الإحصائيات أعلى الجدول وصف المجموع العام أسفله
+                                  </span>
+                                </div>
+                                <input
+                                  type="checkbox"
+                                  checked={officialRegisterOptions.includeSummary}
+                                  onChange={(e) =>
+                                    setOfficialRegisterOptions((prev) => ({
+                                      ...prev,
+                                      includeSummary: e.target.checked
+                                    }))
+                                  }
+                                  className="rounded text-primary focus:ring-primary w-4 h-4"
+                                />
+                              </label>
+
+                              <label className="flex items-center justify-between text-xs font-bold text-secondary cursor-pointer p-2 rounded-xl hover:bg-surface-container/40 border border-outline-variant/20">
+                                <div>
+                                  <span className="block text-primary">عبارة حصر وإقفال السجل</span>
+                                  <span className="text-[10px] font-normal text-secondary/80">
+                                    الحاشية القانونية الختامية أسفل الجدول وتاريخ التحرير
+                                  </span>
+                                </div>
+                                <input
+                                  type="checkbox"
+                                  checked={officialRegisterOptions.includeClosingClause !== false}
+                                  onChange={(e) =>
+                                    setOfficialRegisterOptions((prev) => ({
+                                      ...prev,
+                                      includeClosingClause: e.target.checked
+                                    }))
+                                  }
+                                  className="rounded text-primary focus:ring-primary w-4 h-4"
+                                />
+                              </label>
+                            </div>
+
+                            <div className="space-y-2.5 pt-3 border-t border-outline-variant/20">
+                              <label className="text-xs font-bold text-secondary block mb-1">
+                                عناصر التذييل وأسفل الصفحة
+                              </label>
+                              <label className="flex items-center justify-between text-xs font-bold text-secondary cursor-pointer">
+                                <span>ترقيم الصفحات (صفحة 1 / 1)</span>
+                                <input
+                                  type="checkbox"
+                                  checked={showPageNumbers}
+                                  onChange={(e) => setLocalShowPageNumbers(e.target.checked)}
+                                  className="rounded text-primary focus:ring-primary w-4 h-4"
+                                />
+                              </label>
+                              <label className="flex items-center justify-between text-xs font-bold text-secondary cursor-pointer">
+                                <span>طابع تاريخ ووقت الطباعة</span>
+                                <input
+                                  type="checkbox"
+                                  checked={showPrintDateTime}
+                                  onChange={(e) => setLocalShowPrintDateTime(e.target.checked)}
+                                  className="rounded text-primary focus:ring-primary w-4 h-4"
+                                />
+                              </label>
+                            </div>
+                          </>
                         ) : (
                           <>
                             <label className="flex items-center justify-between text-xs font-bold text-secondary cursor-pointer pb-2 border-b border-outline-variant/20">
@@ -2556,17 +2929,34 @@ export default function PrintPreviewModal() {
                           </>
                         ) : (
                           <>
+                            {isOfficialRegisterMode && (
+                              <div className="p-2.5 rounded-xl bg-primary/5 border border-primary/15 text-[11px] font-bold text-primary">
+                                {previewData.officialRegisterKind === '36-3'
+                                  ? 'التأشيرات الافتراضية لسجل الاستعمال (36-3): مسؤول المخبر + الناظر + المدير.'
+                                  : `التأشيرات الافتراضية لسجل الجرد (${previewData.officialRegisterKind}): المقتصد + مسؤول المخبر + المدير.`}
+                              </div>
+                            )}
+
                             <label className="flex items-center justify-between text-xs font-bold text-secondary cursor-pointer pb-2 border-b border-outline-variant/20">
                               <span>إظهار خانات التوقيعات</span>
                               <input
                                 type="checkbox"
-                                checked={showSignatures}
-                                onChange={(e) => setLocalShowSignatures(e.target.checked)}
+                                checked={showSignatures && (!isOfficialRegisterMode || officialRegisterOptions.includeSignatures)}
+                                onChange={(e) => {
+                                  const val = e.target.checked;
+                                  setLocalShowSignatures(val);
+                                  if (isOfficialRegisterMode) {
+                                    setOfficialRegisterOptions((prev) => ({
+                                      ...prev,
+                                      includeSignatures: val
+                                    }));
+                                  }
+                                }}
                                 className="rounded text-primary focus:ring-primary w-4 h-4"
                               />
                             </label>
 
-                            {showSignatures && (
+                            {showSignatures && (!isOfficialRegisterMode || officialRegisterOptions.includeSignatures) && (
                               <div className="space-y-3 pt-1">
                                 {/* Number of signers selector */}
                                 <div className="space-y-1.5">
@@ -2575,15 +2965,27 @@ export default function PrintPreviewModal() {
                                     {[
                                       { count: 1, label: 'موقّع واحد', desc: activeLabRank },
                                       { count: 2, label: 'موقّعان (2)', desc: `${activeLabRank} + المدير` },
-                                      { count: 3, label: '3 موقعين', desc: `${activeLabRank} + الناظر + المدير` }
+                                      {
+                                        count: 3,
+                                        label: '3 موقعين',
+                                        desc:
+                                          isOfficialRegisterMode && previewData.officialRegisterKind !== '36-3'
+                                            ? `${activeLabRank} + المقتصد + المدير`
+                                            : `${activeLabRank} + الناظر + المدير`
+                                      }
                                     ].map((s) => (
                                       <button
                                         key={s.count}
                                         type="button"
                                         onClick={() => {
                                           setLocalSignersCount(s.count);
-                                          if (s.count === 3) setLocalShowNazir(true);
-                                          if (s.count < 3) setLocalShowNazir(false);
+                                          if (isOfficialRegisterMode && previewData.officialRegisterKind !== '36-3') {
+                                            setLocalShowEconomist(s.count === 3);
+                                            if (s.count < 3) setLocalShowNazir(false);
+                                          } else {
+                                            if (s.count === 3) setLocalShowNazir(true);
+                                            if (s.count < 3) setLocalShowNazir(false);
+                                          }
                                         }}
                                         className={`py-2 px-1.5 rounded-xl border text-center transition-all ${
                                           signersCount === s.count

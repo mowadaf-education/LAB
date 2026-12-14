@@ -1,4 +1,10 @@
-import { PrintSettings, PrintPreviewData, DEFAULT_PRINT_SETTINGS, DEFAULT_STOCK_CARD_PRINT_OPTIONS } from '../types/printSettings';
+import {
+  PrintSettings,
+  PrintPreviewData,
+  DEFAULT_PRINT_SETTINGS,
+  DEFAULT_STOCK_CARD_PRINT_OPTIONS,
+  DEFAULT_OFFICIAL_REGISTER_PRINT_OPTIONS
+} from '../types/printSettings';
 import { formatSchoolWithCommune, getCurrentAcademicYear, resolveActiveLabRank, replaceDefaultAndLegacyLabRanks } from '../lib/utils';
 import { sanitizeCustomCss } from '../utils/printCssUtils';
 import logo from '/ministry-logo.png';
@@ -207,11 +213,18 @@ export class PrintService {
       suggestedOrientation,
       customHtml,
       renderCustomHtml,
-      defaultStockCardOptions
+      defaultStockCardOptions,
+      defaultOfficialRegisterOptions
     } = data;
 
     const rawCustomHtml = renderCustomHtml
-      ? renderCustomHtml(settings, { ...DEFAULT_STOCK_CARD_PRINT_OPTIONS, ...(defaultStockCardOptions || {}) })
+      ? renderCustomHtml(
+          settings,
+          { ...DEFAULT_STOCK_CARD_PRINT_OPTIONS, ...(defaultStockCardOptions || {}) },
+          defaultOfficialRegisterOptions
+            ? { ...DEFAULT_OFFICIAL_REGISTER_PRINT_OPTIONS, ...defaultOfficialRegisterOptions }
+            : undefined
+        )
       : customHtml;
 
     const activeRank = resolveActiveLabRank(settings.signatures?.labManagerTitle);
@@ -927,12 +940,12 @@ export class PrintService {
       background: transparent !important;
     }
 
-    /* Color mode filters on entire sheet */
-    ${isBw ? `
+    /* Color mode filters on entire sheet (skip when custom template handles B&W/grayscale natively) */
+    ${isBw && !data.officialRegisterKind && !data.stockCardKind ? `
       .sheet.report-root-sheet, .custom-report-content {
         filter: grayscale(100%) contrast(150%) !important;
       }
-    ` : isGrayscale ? `
+    ` : isGrayscale && !data.officialRegisterKind && !data.stockCardKind ? `
       .sheet.report-root-sheet, .custom-report-content {
         filter: grayscale(100%) !important;
       }
