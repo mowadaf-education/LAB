@@ -1,0 +1,1616 @@
+Run npm test
+
+> lab-education-dz@1.0.0 test
+> node scripts/run-tests.mjs
+
+TAP version 13
+# Subtest: validateGeminiApiKeyFormat accepts arbitrary unpredictable API key formats cleanly
+ok 1 - validateGeminiApiKeyFormat accepts arbitrary unpredictable API key formats cleanly
+  ---
+  duration_ms: 0.92341
+  ...
+# Subtest: encryptApiKey and decryptApiKey round-trip AES-256-GCM envelope securely
+ok 2 - encryptApiKey and decryptApiKey round-trip AES-256-GCM envelope securely
+  ---
+  duration_ms: 1.473217
+  ...
+# Subtest: decryptApiKey fails on wrong secret or tampered ciphertext/authTag
+ok 3 - decryptApiKey fails on wrong secret or tampered ciphertext/authTag
+  ---
+  duration_ms: 0.622607
+  ...
+# Subtest: classifyGeminiApiError differentiates invalid personal keys vs shared quota limits
+ok 4 - classifyGeminiApiError differentiates invalid personal keys vs shared quota limits
+  ---
+  duration_ms: 0.327732
+  ...
+# [AI Key Vault] AI_KEY_ENCRYPTION_SECRET is not configured; using an in-memory ephemeral encryption key for this server session.
+# Subtest: sanitizeClientEncryptedEnvelope validates uid ownership and envelope shape
+ok 5 - sanitizeClientEncryptedEnvelope validates uid ownership and envelope shape
+  ---
+  duration_ms: 6755.88517
+  ...
+# Subtest: sealSessionCookie and unsealSessionCookie round-trip valid session payloads
+ok 6 - sealSessionCookie and unsealSessionCookie round-trip valid session payloads
+  ---
+  duration_ms: 2.401563
+  ...
+# Subtest: unsealSessionCookie rejects tampered tokens, wrong secrets, and expired sessions
+ok 7 - unsealSessionCookie rejects tampered tokens, wrong secrets, and expired sessions
+  ---
+  duration_ms: 0.488385
+  ...
+# Subtest: sealSessionCookie rejects missing uid or refreshToken
+ok 8 - sealSessionCookie rejects missing uid or refreshToken
+  ---
+  duration_ms: 4.892826
+  ...
+# Subtest: parseCookieHeader extracts and decodes session cookies accurately
+ok 9 - parseCookieHeader extracts and decodes session cookies accurately
+  ---
+  duration_ms: 0.238401
+  ...
+# Subtest: Set-Cookie formatters enforce HttpOnly, Secure, SameSite=None, Partitioned
+ok 10 - Set-Cookie formatters enforce HttpOnly, Secure, SameSite=None, Partitioned
+  ---
+  duration_ms: 0.287704
+  ...
+# Subtest: verifySessionMutationCsrf allows same-origin and configured CORS origins and blocks foreign origins
+ok 11 - verifySessionMutationCsrf allows same-origin and configured CORS origins and blocks foreign origins
+  ---
+  duration_ms: 0.686046
+  ...
+# Subtest: resolveVerifiedSchoolId security guarantees
+    # Subtest: allows verified admin users to scope to requested header schoolId
+    ok 1 - allows verified admin users to scope to requested header schoolId
+      ---
+      duration_ms: 0.622081
+      ...
+    # Subtest: fails closed to uid when lookup throws instead of trusting client headerSchoolId
+    ok 2 - fails closed to uid when lookup throws instead of trusting client headerSchoolId
+      ---
+      duration_ms: 0.240132
+      ...
+    # Subtest: throws mismatch error when non-admin requests a different school than membership
+    ok 3 - throws mismatch error when non-admin requests a different school than membership
+      ---
+      duration_ms: 0.473494
+      ...
+    # Subtest: returns matching schoolId when header matches user membership
+    ok 4 - returns matching schoolId when header matches user membership
+      ---
+      duration_ms: 0.17611
+      ...
+    1..4
+ok 12 - resolveVerifiedSchoolId security guarantees
+  ---
+  duration_ms: 2.364022
+  type: 'suite'
+  ...
+# Subtest: requireAuth bearer and encrypted session cookie validation
+    # Subtest: authenticates valid encrypted HttpOnly session cookie when Authorization header is absent
+    ok 1 - authenticates valid encrypted HttpOnly session cookie when Authorization header is absent
+      ---
+      duration_ms: 2.263818
+      ...
+    # Subtest: blocks cross-site cookie-authenticated mutations without allowed Origin or X-Requested-With
+    ok 2 - blocks cross-site cookie-authenticated mutations without allowed Origin or X-Requested-With
+      ---
+      duration_ms: 0.64109
+      ...
+    # Subtest: permits GitHub Pages cross-origin cookie-authenticated mutations when configured
+    ok 3 - permits GitHub Pages cross-origin cookie-authenticated mutations when configured
+      ---
+      duration_ms: 0.669207
+      ...
+    # Subtest: rejects missing credentials with 401 and clears tampered session cookies
+    ok 4 - rejects missing credentials with 401 and clears tampered session cookies
+      ---
+      duration_ms: 0.309073
+      ...
+    1..4
+ok 13 - requireAuth bearer and encrypted session cookie validation
+  ---
+  duration_ms: 4.242877
+  type: 'suite'
+  ...
+# Subtest: Every authenticated route in ROUTES resolves to an explicit AI spec with quick actions
+ok 14 - Every authenticated route in ROUTES resolves to an explicit AI spec with quick actions
+  ---
+  duration_ms: 5.501808
+  ...
+# Subtest: Public auth and legal routes are cleanly excluded from workspace AI injection
+ok 15 - Public auth and legal routes are cleanly excluded from workspace AI injection
+  ---
+  duration_ms: 0.181473
+  ...
+# Subtest: resolvePageAiSpec normalizes query strings and unknown subroutes gracefully
+ok 16 - resolvePageAiSpec normalizes query strings and unknown subroutes gracefully
+  ---
+  duration_ms: 0.238785
+  ...
+# /home/runner/work/LAB/LAB/node_modules/undici/lib/interceptor/decompress.js:78
+#   zstd: createZstdDecompress.bind(null, { params: { [constants.ZSTD_d_windowLogMax]: 23 } })
+#                              ^
+# TypeError: Cannot read properties of undefined (reading 'bind')
+#     at Object.<anonymous> (/home/runner/work/LAB/LAB/node_modules/undici/lib/interceptor/decompress.js:78:30)
+#     at Module._compile (node:internal/modules/cjs/loader:1521:14)
+#     at Object.transformer (/home/runner/work/LAB/LAB/node_modules/tsx/dist/register-D46fvsV_.cjs:3:1104)
+#     at Module.load (node:internal/modules/cjs/loader:1266:32)
+#     at Module._load (node:internal/modules/cjs/loader:1091:12)
+#     at Module.require (node:internal/modules/cjs/loader:1289:19)
+#     at require (node:internal/modules/helpers:182:18)
+#     at Object.<anonymous> (/home/runner/work/LAB/LAB/node_modules/undici/index.js:56:15)
+#     at Module._compile (node:internal/modules/cjs/loader:1521:14)
+#     at Object.transformer (/home/runner/work/LAB/LAB/node_modules/tsx/dist/register-D46fvsV_.cjs:3:1104)
+# Node.js v20.20.2
+# Subtest: /home/runner/work/LAB/LAB/src/context/PageActionsContext.test.ts
+not ok 5 - /home/runner/work/LAB/LAB/src/context/PageActionsContext.test.ts
+  ---
+  duration_ms: 652.123676
+  location: '/home/runner/work/LAB/LAB/src/context/PageActionsContext.test.ts:1:1'
+  failureType: 'testCodeFailure'
+  exitCode: 1
+  signal: ~
+  error: 'test failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: contains all 58 official Algerian wilaya directorates in exact 01-58 order
+ok 18 - contains all 58 official Algerian wilaya directorates in exact 01-58 order
+  ---
+  duration_ms: 0.779221
+  ...
+# Subtest: SVG map paths match every single wilaya 1:1 with all 37 ministry markers preserved
+ok 19 - SVG map paths match every single wilaya 1:1 with all 37 ministry markers preserved
+  ---
+  duration_ms: 0.293474
+  ...
+# Subtest: includes verified Batna contact card from Ministry SVG and does not fabricate unverified contacts
+ok 20 - includes verified Batna contact card from Ministry SVG and does not fabricate unverified contacts
+  ---
+  duration_ms: 0.178194
+  ...
+# Subtest: includes all 13 verbatim duties from Executive Decree 90-174
+ok 21 - includes all 13 verbatim duties from Executive Decree 90-174
+  ---
+  duration_ms: 0.779088
+  ...
+# Subtest: contains all 5 verbatim organizational models with exact wilaya & service counts
+ok 22 - contains all 5 verbatim organizational models with exact wilaya & service counts
+  ---
+  duration_ms: 2.342386
+  ...
+# Subtest: filters wilayas and tasks by Arabic normalized text, code, and region
+ok 23 - filters wilayas and tasks by Arabic normalized text, code, and region
+  ---
+  duration_ms: 0.825016
+  ...
+# Subtest: glasswareCatalogData accurate matching
+    # Subtest: matches commonly confused Arabic and French glassware names to exact image keys
+    ok 1 - matches commonly confused Arabic and French glassware names to exact image keys
+      ---
+      duration_ms: 73.475892
+      ...
+    # Subtest: covers every unique GlasswareImageKey across catalog templates without orphaned assets
+    ok 2 - covers every unique GlasswareImageKey across catalog templates without orphaned assets
+      ---
+      duration_ms: 0.157044
+      ...
+    1..2
+ok 24 - glasswareCatalogData accurate matching
+  ---
+  duration_ms: 74.335165
+  type: 'suite'
+  ...
+# Subtest: IMPORTANT_LINK_CATEGORIES includes all three expected categories without duplicate IDs or invalid URLs
+ok 25 - IMPORTANT_LINK_CATEGORIES includes all three expected categories without duplicate IDs or invalid URLs
+  ---
+  duration_ms: 1.147863
+  ...
+# Subtest: IMPORTANT_LINK_CATEGORIES preserves key national education portals and newly added directories
+ok 26 - IMPORTANT_LINK_CATEGORIES preserves key national education portals and newly added directories
+  ---
+  duration_ms: 0.141421
+  ...
+# Subtest: extractCleanDomain strips scheme and www prefix cleanly
+ok 27 - extractCleanDomain strips scheme and www prefix cleanly
+  ---
+  duration_ms: 0.085759
+  ...
+# Subtest: filterImportantLinkCategories filters by category and Arabic/domain search queries
+ok 28 - filterImportantLinkCategories filters by category and Arabic/domain search queries
+  ---
+  duration_ms: 0.661897
+  ...
+# Subtest: officialBulletinData covers 2003..2026 descending with all 182 verified PDF links
+ok 29 - officialBulletinData covers 2003..2026 descending with all 182 verified PDF links
+  ---
+  duration_ms: 1.421713
+  ...
+# Subtest: officialBulletinData includes القانون التوجيهي للتربية الوطنية in special documents
+ok 30 - officialBulletinData includes القانون التوجيهي للتربية الوطنية in special documents
+  ---
+  duration_ms: 0.439338
+  ...
+# Subtest: officialBulletinData assigns specific PDF URLs to exact (year, month) editions
+ok 31 - officialBulletinData assigns specific PDF URLs to exact (year, month) editions
+  ---
+  duration_ms: 0.748723
+  ...
+# Subtest: filterBulletinYearGroups filters cleanly by year, availability, and search query
+ok 32 - filterBulletinYearGroups filters cleanly by year, availability, and search query
+  ---
+  duration_ms: 2.391385
+  ...
+# Subtest: schoolCalendarData defines all 15 categories and 113 official calendar events
+ok 33 - schoolCalendarData defines all 15 categories and 113 official calendar events
+  ---
+  duration_ms: 0.744067
+  ...
+# Subtest: schoolCalendarData validates dates, category references, and WCAG contrast text for every event
+ok 34 - schoolCalendarData validates dates, category references, and WCAG contrast text for every event
+  ---
+  duration_ms: 0.572752
+  ...
+# Subtest: schoolCalendarData computes inclusive duration and Arabic duration labels accurately
+ok 35 - schoolCalendarData computes inclusive duration and Arabic duration labels accurately
+  ---
+  duration_ms: 0.22353
+  ...
+# Subtest: schoolCalendarData builds Sunday-first RTL month grids and resolves overlapping month/day events
+ok 36 - schoolCalendarData builds Sunday-first RTL month grids and resolves overlapping month/day events
+  ---
+  duration_ms: 6.271211
+  ...
+# Subtest: schoolCalendarData filters events by category and normalized Arabic search query
+ok 37 - schoolCalendarData filters events by category and normalized Arabic search query
+  ---
+  duration_ms: 2.010293
+  ...
+# Subtest: normalizeAdminSearch normalizes Arabic alef, teh marbuta, alef maksura, and diacritics
+ok 38 - normalizeAdminSearch normalizes Arabic alef, teh marbuta, alef maksura, and diacritics
+  ---
+  duration_ms: 0.659735
+  ...
+# Subtest: sanitizeAdminTerm cleans legacy nazir wording
+ok 39 - sanitizeAdminTerm cleans legacy nazir wording
+  ---
+  duration_ms: 0.791432
+  ...
+# Subtest: buildAdministrativeDocumentHtml renders correspondence, tables, approval box, and bottom release date
+ok 40 - buildAdministrativeDocumentHtml renders correspondence, tables, approval box, and bottom release date
+  ---
+  duration_ms: 1.839492
+  ...
+# Subtest: validateGeminiApiKeyFormat accepts arbitrary unpredictable API key formats cleanly
+ok 41 - validateGeminiApiKeyFormat accepts arbitrary unpredictable API key formats cleanly
+  ---
+  duration_ms: 0.64561
+  ...
+# Subtest: encryptApiKey and decryptApiKey round-trip AES-256-GCM envelope securely
+ok 42 - encryptApiKey and decryptApiKey round-trip AES-256-GCM envelope securely
+  ---
+  duration_ms: 1.022506
+  ...
+# Subtest: decryptApiKey fails on wrong secret or tampered ciphertext/authTag
+ok 43 - decryptApiKey fails on wrong secret or tampered ciphertext/authTag
+  ---
+  duration_ms: 0.399649
+  ...
+# Subtest: classifyGeminiApiError differentiates invalid personal keys vs shared quota limits
+ok 44 - classifyGeminiApiError differentiates invalid personal keys vs shared quota limits
+  ---
+  duration_ms: 0.158938
+  ...
+# [AI Key Vault] AI_KEY_ENCRYPTION_SECRET is not configured; using an in-memory ephemeral encryption key for this server session.
+# Subtest: sanitizeClientEncryptedEnvelope validates uid ownership and envelope shape
+ok 45 - sanitizeClientEncryptedEnvelope validates uid ownership and envelope shape
+  ---
+  duration_ms: 10479.432423
+  ...
+# Subtest: formatOfficialRankTitle normalizes laboratory corps ranks accurately
+ok 46 - formatOfficialRankTitle normalizes laboratory corps ranks accurately
+  ---
+  duration_ms: 0.719911
+  ...
+# Subtest: isGenericLabRolePlaceholder flags all legacy generic role strings and accepts real ranks
+ok 47 - isGenericLabRolePlaceholder flags all legacy generic role strings and accepts real ranks
+  ---
+  duration_ms: 0.42346
+  ...
+# Subtest: resolveActiveLabRank picks configured rank over placeholders and default fallback rank
+ok 48 - resolveActiveLabRank picks configured rank over placeholders and default fallback rank
+  ---
+  duration_ms: 0.259928
+  ...
+# Subtest: replaceLegacyLabRolePlaceholders upgrades legacy document text without touching unrelated financial titles
+ok 49 - replaceLegacyLabRolePlaceholders upgrades legacy document text without touching unrelated financial titles
+  ---
+  duration_ms: 0.167852
+  ...
+# Subtest: replaceDefaultAndLegacyLabRanks and normalizeLabSignersList rewrite default rank in signature bars to Settings rank
+ok 50 - replaceDefaultAndLegacyLabRanks and normalizeLabSignersList rewrite default rank in signature bars to Settings rank
+  ---
+  duration_ms: 0.804283
+  ...
+# Subtest: getCurrentAcademicYear follows Algerian September start rule accurately
+ok 51 - getCurrentAcademicYear follows Algerian September start rule accurately
+  ---
+  duration_ms: 0.218016
+  ...
+# Subtest: getCurrentFiscalYear follows January 1 calendar year rule accurately
+ok 52 - getCurrentFiscalYear follows January 1 calendar year rule accurately
+  ---
+  duration_ms: 0.08558
+  ...
+# Subtest: resolveActiveAcademicYear and resolveActiveFiscalYear default to automatic mode unless manual is set
+ok 53 - resolveActiveAcademicYear and resolveActiveFiscalYear default to automatic mode unless manual is set
+  ---
+  duration_ms: 0.108818
+  ...
+# Subtest: resolveProfileLabRank honors explicit profile lab rank including رئيس/رئيسي over stale print settings
+ok 54 - resolveProfileLabRank honors explicit profile lab rank including رئيس/رئيسي over stale print settings
+  ---
+  duration_ms: 0.187739
+  ...
+# Subtest: resolveVerifiedSchoolId security guarantees
+    # Subtest: allows verified admin users to scope to requested header schoolId
+    ok 1 - allows verified admin users to scope to requested header schoolId
+      ---
+      duration_ms: 0.491463
+      ...
+    # Subtest: fails closed to uid when lookup throws instead of trusting client headerSchoolId
+    ok 2 - fails closed to uid when lookup throws instead of trusting client headerSchoolId
+      ---
+      duration_ms: 0.147239
+      ...
+    # Subtest: throws mismatch error when non-admin requests a different school than membership
+    ok 3 - throws mismatch error when non-admin requests a different school than membership
+      ---
+      duration_ms: 0.302198
+      ...
+    # Subtest: returns matching schoolId when header matches user membership
+    ok 4 - returns matching schoolId when header matches user membership
+      ---
+      duration_ms: 0.127837
+      ...
+    1..4
+ok 55 - resolveVerifiedSchoolId security guarantees
+  ---
+  duration_ms: 1.743502
+  type: 'suite'
+  ...
+# Subtest: resolveStockCardDimensionsMm returns exact dimensions for portrait and landscape
+ok 56 - resolveStockCardDimensionsMm returns exact dimensions for portrait and landscape
+  ---
+  duration_ms: 0.862099
+  ...
+# Subtest: computeStockCardRowCounts adapts cleanly to orientation and hidden sections
+ok 57 - computeStockCardRowCounts adapts cleanly to orientation and hidden sections
+  ---
+  duration_ms: 0.254545
+  ...
+# Subtest: buildChemicalStockCardsHtml uses uniform tbody tr/td heights across front and back pages
+ok 58 - buildChemicalStockCardsHtml uses uniform tbody tr/td heights across front and back pages
+  ---
+  duration_ms: 23.94456
+  ...
+# Subtest: buildChemicalStockCardsHtml respects sides option (front / back / both)
+ok 59 - buildChemicalStockCardsHtml respects sides option (front / back / both)
+  ---
+  duration_ms: 9.112167
+  ...
+# Subtest: buildChemicalStockCardsHtml toggles card sections, institution logo, and QR code accurately
+ok 60 - buildChemicalStockCardsHtml toggles card sections, institution logo, and QR code accurately
+  ---
+  duration_ms: 2.785991
+  ...
+# Subtest: buildChemicalStockCardsHtml applies copies, theme, monochrome, borders, watermark, and footer
+ok 61 - buildChemicalStockCardsHtml applies copies, theme, monochrome, borders, watermark, and footer
+  ---
+  duration_ms: 4.988572
+  ...
+# Subtest: resolveEquipmentFrenchDesignation resolves catalog glassware strictly in uppercase
+ok 62 - resolveEquipmentFrenchDesignation resolves catalog glassware strictly in uppercase
+  ---
+  duration_ms: 3.933196
+  ...
+# Subtest: resolveEquipmentFrenchDesignation resolves physics, biology, and generic equipment without false Bécher fallback
+ok 63 - resolveEquipmentFrenchDesignation resolves physics, biology, and generic equipment without false Bécher fallback
+  ---
+  duration_ms: 10.07727
+  ...
+# Subtest: buildEquipmentRegistryCustomHtml renders all fields, bilingual header, financial total, uppercase French column, and escapes XSS
+ok 64 - buildEquipmentRegistryCustomHtml renders all fields, bilingual header, financial total, uppercase French column, and escapes XSS
+  ---
+  duration_ms: 20.0948
+  ...
+# Subtest: buildEquipmentRegistryCustomHtml responds to PrintSettings flags (B&W, ManaraDocs, no signatures, compact, duplex gutter)
+ok 65 - buildEquipmentRegistryCustomHtml responds to PrintSettings flags (B&W, ManaraDocs, no signatures, compact, duplex gutter)
+  ---
+  duration_ms: 3.519424
+  ...
+# Subtest: buildEquipmentRegistryCustomHtml supports dedicated Economist (المقتصد) signer without truncating Principal
+ok 66 - buildEquipmentRegistryCustomHtml supports dedicated Economist (المقتصد) signer without truncating Principal
+  ---
+  duration_ms: 3.625625
+  ...
+# Subtest: buildEquipmentRegistryCustomHtml renders status-specific custom document title and header label
+ok 67 - buildEquipmentRegistryCustomHtml renders status-specific custom document title and header label
+  ---
+  duration_ms: 2.122982
+  ...
+# Subtest: buildEquipmentRegistryCustomHtml tailors eq-reg-kpi-strip uniquely for every equipment status list
+ok 68 - buildEquipmentRegistryCustomHtml tailors eq-reg-kpi-strip uniquely for every equipment status list
+  ---
+  duration_ms: 16.668223
+  ...
+# Subtest: buildEquipmentRegistryCustomHtml classifies legacy other items by device type instead of وسائل أخرى
+ok 69 - buildEquipmentRegistryCustomHtml classifies legacy other items by device type instead of وسائل أخرى
+  ---
+  duration_ms: 8.51238
+  ...
+# Subtest: resolveEquipmentArabicDesignation outputs Arabic-only designations for mixed, unit-bearing, and French-only items
+ok 70 - resolveEquipmentArabicDesignation outputs Arabic-only designations for mixed, unit-bearing, and French-only items
+  ---
+  duration_ms: 3.52415
+  ...
+# Subtest: buildEquipmentRegistryCustomHtml keeps DÉSIGNATION (AR) cells free of Latin characters including ExAO sublabels
+ok 71 - buildEquipmentRegistryCustomHtml keeps DÉSIGNATION (AR) cells free of Latin characters including ExAO sublabels
+  ---
+  duration_ms: 5.070089
+  ...
+# Subtest: resolveEquipmentArabicDesignation and print table prioritize item.name (تعيين الشيء) over smartNameAr
+ok 72 - resolveEquipmentArabicDesignation and print table prioritize item.name (تعيين الشيء) over smartNameAr
+  ---
+  duration_ms: 1.966781
+  ...
+# Subtest: renderGlasswareStockCardsHtml respects sides option (front / back / both)
+ok 73 - renderGlasswareStockCardsHtml respects sides option (front / back / both)
+  ---
+  duration_ms: 33.139848
+  ...
+# Subtest: renderGlasswareStockCardsHtml toggles catalog image, logo, QR code, header, stamp, strips, rules, fiscal close, and signers
+ok 74 - renderGlasswareStockCardsHtml toggles catalog image, logo, QR code, header, stamp, strips, rules, fiscal close, and signers
+  ---
+  duration_ms: 2.946659
+  ...
+# Subtest: renderGlasswareStockCardsHtml supports accentTheme, copies, monochrome, double_official, watermark, and footer
+ok 75 - renderGlasswareStockCardsHtml supports accentTheme, copies, monochrome, double_official, watermark, and footer
+  ---
+  duration_ms: 9.253357
+  ...
+# Subtest: renderGlasswareStockCardsHtml escapes untrusted HTML/script strings and builds summary table
+ok 76 - renderGlasswareStockCardsHtml escapes untrusted HTML/script strings and builds summary table
+  ---
+  duration_ms: 3.810795
+  ...
+# Subtest: generateInventoryCardsHtml renders bilingual_didactic Recto and Verso with all required Arabic/French sections
+ok 77 - generateInventoryCardsHtml renders bilingual_didactic Recto and Verso with all required Arabic/French sections
+  ---
+  duration_ms: 35.081585
+  ...
+# Subtest: generateInventoryCardsHtml renders blank bilingual_didactic template with dotted/solid writing lines and escapes XSS
+ok 78 - generateInventoryCardsHtml renders blank bilingual_didactic template with dotted/solid writing lines and escapes XSS
+  ---
+  duration_ms: 15.926687
+  ...
+# Subtest: smart printing options: financialTableHeight, duplexOrder, includePageFooter, printFontScale, and metrics
+ok 79 - smart printing options: financialTableHeight, duplexOrder, includePageFooter, printFontScale, and metrics
+  ---
+  duration_ms: 24.524666
+  ...
+# Subtest: generateInventoryCardsHtml defaults to bilingual_didactic without classic template artifacts
+ok 80 - generateInventoryCardsHtml defaults to bilingual_didactic without classic template artifacts
+  ---
+  duration_ms: 4.095691
+  ...
+# Subtest: QR code sits on the left of top header, identification table has vertical borders, and A4_DUAL renders a single page footer
+ok 81 - QR code sits on the left of top header, identification table has vertical borders, and A4_DUAL renders a single page footer
+  ---
+  duration_ms: 8.852239
+  ...
+# Subtest: getPaperFormatCapabilities returns format-specific dimensions, margins, finance heights, and verso row counts
+ok 82 - getPaperFormatCapabilities returns format-specific dimensions, margins, finance heights, and verso row counts
+  ---
+  duration_ms: 0.165507
+  ...
+# Subtest: generateInventoryCardsHtml includes standalone toolbar only when standaloneToolbar is enabled and hides it in print
+ok 83 - generateInventoryCardsHtml includes standalone toolbar only when standaloneToolbar is enabled and hides it in print
+  ---
+  duration_ms: 8.867309
+  ...
+# Subtest: generateInventoryCardsHtml applies extended layout, typography, gutter, watermark, and appearance options
+ok 84 - generateInventoryCardsHtml applies extended layout, typography, gutter, watermark, and appearance options
+  ---
+  duration_ms: 4.373558
+  ...
+# Subtest: table registry renders dynamic signatures, striped rows, compact rows, and custom header options
+ok 85 - table registry renders dynamic signatures, striped rows, compact rows, and custom header options
+  ---
+  duration_ms: 0.481148
+  ...
+# Subtest: A4_DUAL uses flex sizing for equal half-page cards and mirrors duplex gutter between front and back sheets
+ok 86 - A4_DUAL uses flex sizing for equal half-page cards and mirrors duplex gutter between front and back sheets
+  ---
+  duration_ms: 7.548823
+  ...
+# Subtest: resolveInventoryCardDesignations and التعيين / DÉSIGNATION render both Arabic and uppercase French designations across A5/A4/A4_DUAL
+ok 87 - resolveInventoryCardDesignations and التعيين / DÉSIGNATION render both Arabic and uppercase French designations across A5/A4/A4_DUAL
+  ---
+  duration_ms: 27.763174
+  ...
+# Subtest: officialRegistriesPrintService
+    # Subtest: builds authentic Algerian ministerial HTML with classification badges and register-specific signatories
+    ok 1 - builds authentic Algerian ministerial HTML with classification badges and register-specific signatories
+      ---
+      duration_ms: 14.994501
+      ...
+    # Subtest: supports blank official register form mode without filled entries and renders empty lined rows
+    ok 2 - supports blank official register form mode without filled entries and renders empty lined rows
+      ---
+      duration_ms: 0.509081
+      ...
+    # Subtest: escapes HTML injection payloads in registry entries and metadata
+    ok 3 - escapes HTML injection payloads in registry entries and metadata
+      ---
+      duration_ms: 0.449981
+      ...
+    # Subtest: creates PrintPreviewData configured for A4 landscape with dynamic renderCustomHtml
+    ok 4 - creates PrintPreviewData configured for A4 landscape with dynamic renderCustomHtml
+      ---
+      duration_ms: 0.477427
+      ...
+    1..4
+ok 88 - officialRegistriesPrintService
+  ---
+  duration_ms: 17.270562
+  type: 'suite'
+  ...
+# Subtest: getActivityPaperDimensions returns accurate dimensions and @page CSS for A5, B5, A4, A3, Letter, Legal
+ok 89 - getActivityPaperDimensions returns accurate dimensions and @page CSS for A5, B5, A4, A3, Letter, Legal
+  ---
+  duration_ms: 0.693657
+  ...
+# Subtest: resolveEffectiveTablesLayout and resolveSummaryCardColumns adapt cleanly for A5 portrait vs A4
+ok 90 - resolveEffectiveTablesLayout and resolveSummaryCardColumns adapt cleanly for A5 portrait vs A4
+  ---
+  duration_ms: 0.135766
+  ...
+# Subtest: buildActivityRequestPrintHtml matches preview model with 8 summary cards, side-by-side tables, 48h note, sign date, A5, 2-up, copies, and escapes XSS
+ok 91 - buildActivityRequestPrintHtml matches preview model with 8 summary cards, side-by-side tables, 48h note, sign date, A5, 2-up, copies, and escapes XSS
+  ---
+  duration_ms: 1.982161
+  ...
+# Subtest: detects static GitHub Pages hostnames accurately
+ok 92 - detects static GitHub Pages hostnames accurately
+  ---
+  duration_ms: 0.55263
+  ...
+# Subtest: shouldAttemptExpressEndpoint skips same-origin /api on GitHub Pages static hosts
+ok 93 - shouldAttemptExpressEndpoint skips same-origin /api on GitHub Pages static hosts
+  ---
+  duration_ms: 0.111736
+  ...
+# Subtest: shouldAttemptConfiguredExpressApi and resolveExpressApiUrl enable static hosts when VITE_API_BASE_URL is configured
+ok 94 - shouldAttemptConfiguredExpressApi and resolveExpressApiUrl enable static hosts when VITE_API_BASE_URL is configured
+  ---
+  duration_ms: 0.335619
+  ...
+# Subtest: shouldDelegateExpressToCloudFunctions handles 404/405, non-JSON responses, and 503 vault delegation
+ok 95 - shouldDelegateExpressToCloudFunctions handles 404/405, non-JSON responses, and 503 vault delegation
+  ---
+  duration_ms: 0.10143
+  ...
+# Subtest: formatGeminiHttpError provides actionable Arabic diagnostics for 405, 401, and invalid personal key
+ok 96 - formatGeminiHttpError provides actionable Arabic diagnostics for 405, 401, and invalid personal key
+  ---
+  duration_ms: 0.219403
+  ...
+# Subtest: isCorsOriginAllowed permits GitHub Pages, Cloud Run, localhost, and configured APP_URL
+ok 97 - isCorsOriginAllowed permits GitHub Pages, Cloud Run, localhost, and configured APP_URL
+  ---
+  duration_ms: 0.138763
+  ...
+# Subtest: normalizePhoneNumber unifies Algerian local, spaced, 00213, +213, and +2130 formats
+ok 98 - normalizePhoneNumber unifies Algerian local, spaced, 00213, +213, and +2130 formats
+  ---
+  duration_ms: 1.017559
+  ...
+# Subtest: normalizePhoneNumber preserves landline and international formats accurately
+ok 99 - normalizePhoneNumber preserves landline and international formats accurately
+  ---
+  duration_ms: 0.123451
+  ...
+# Subtest: validatePhoneNumber rejects incomplete or alphabetic inputs with clear Arabic errors
+ok 100 - validatePhoneNumber rejects incomplete or alphabetic inputs with clear Arabic errors
+  ---
+  duration_ms: 0.104421
+  ...
+# Subtest: normalizeUsername and validateUsername trim, lowercase, and reject spaces/@
+ok 101 - normalizeUsername and validateUsername trim, lowercase, and reject spaces/@
+  ---
+  duration_ms: 0.227398
+  ...
+# Subtest: parseLoginIdentifier classifies email, phone number, and username accurately
+ok 102 - parseLoginIdentifier classifies email, phone number, and username accurately
+  ---
+  duration_ms: 0.296328
+  ...
+# Subtest: probeStorageWritable verifies read/write/remove round-trip and cleans up probe key
+ok 103 - probeStorageWritable verifies read/write/remove round-trip and cleans up probe key
+  ---
+  duration_ms: 0.587726
+  ...
+# Subtest: probeStorageWritable returns false cleanly when storage throws QuotaExceededError or SecurityError
+ok 104 - probeStorageWritable returns false cleanly when storage throws QuotaExceededError or SecurityError
+  ---
+  duration_ms: 0.12073
+  ...
+# Subtest: buildAuthPersistenceHierarchy orders IndexedDB -> local -> session -> serverCookie -> memory and deduplicates
+ok 105 - buildAuthPersistenceHierarchy orders IndexedDB -> local -> session -> serverCookie -> memory and deduplicates
+  ---
+  duration_ms: 0.519277
+  ...
+# Subtest: initializePersistentAuth calls initializeAuth once with ordered persistence hierarchy and popupRedirectResolver
+ok 106 - initializePersistentAuth calls initializeAuth once with ordered persistence hierarchy and popupRedirectResolver
+  ---
+  duration_ms: 0.158235
+  ...
+# Subtest: initializePersistentAuth falls back to getAuth when auth/already-initialized is thrown
+ok 107 - initializePersistentAuth falls back to getAuth when auth/already-initialized is thrown
+  ---
+  duration_ms: 0.126496
+  ...
+# Subtest: initializePersistentAuth rethrows unexpected initialization errors
+ok 108 - initializePersistentAuth rethrows unexpected initialization errors
+  ---
+  duration_ms: 0.302695
+  ...
+# Subtest: waitForAuthStateReady awaits authStateReady() before resolving restored currentUser
+ok 109 - waitForAuthStateReady awaits authStateReady() before resolving restored currentUser
+  ---
+  duration_ms: 0.248609
+  ...
+# Subtest: ServerCookiePersistence restores session via /api/auth/session and _remove preserves the server cookie
+ok 110 - ServerCookiePersistence restores session via /api/auth/session and _remove preserves the server cookie
+  ---
+  duration_ms: 3.182213
+  ...
+# Subtest: syncServerSessionCookie deduplicates redundant cookie writes for the same refresh token
+ok 111 - syncServerSessionCookie deduplicates redundant cookie writes for the same refresh token
+  ---
+  duration_ms: 0.465542
+  ...
+# Subtest: session cookie sync skips static GitHub Pages host without apiBaseUrl and targets configured remote API when set
+ok 112 - session cookie sync skips static GitHub Pages host without apiBaseUrl and targets configured remote API when set
+  ---
+  duration_ms: 0.519638
+  ...
+# Subtest: ensureAuthPersistenceConfigured explicitly sets indexedDBLocalPersistence and falls back when IndexedDB throws
+ok 113 - ensureAuthPersistenceConfigured explicitly sets indexedDBLocalPersistence and falls back when IndexedDB throws
+  ---
+  duration_ms: 0.254676
+  ...
+# Subtest: attachAuthStateObserver waits for persistenceReady and authStateReady() before attaching onAuthStateChanged
+ok 114 - attachAuthStateObserver waits for persistenceReady and authStateReady() before attaching onAuthStateChanged
+  ---
+  duration_ms: 11.127914
+  ...
+# Subtest: attachAuthStateObserver never subscribes if unmounted before persistenceReady resolves
+ok 115 - attachAuthStateObserver never subscribes if unmounted before persistenceReady resolves
+  ---
+  duration_ms: 10.663923
+  ...
+# Subtest: getKeepSignedInPreference and setKeepSignedInPreference default to true, persist toggle, and tolerate SecurityError storage
+ok 116 - getKeepSignedInPreference and setKeepSignedInPreference default to true, persist toggle, and tolerate SecurityError storage
+  ---
+  duration_ms: 0.362304
+  ...
+# Subtest: ServerCookiePersistence ignores non-authUser keys and awaits POST /api/auth/session on _set
+ok 117 - ServerCookiePersistence ignores non-authUser keys and awaits POST /api/auth/session on _set
+  ---
+  duration_ms: 0.480038
+  ...
+# Subtest: ensureAuthPersistenceConfigured waits for _initializationPromise without overwriting resolved LOCAL persistence
+ok 118 - ensureAuthPersistenceConfigured waits for _initializationPromise without overwriting resolved LOCAL persistence
+  ---
+  duration_ms: 0.15667
+  ...
+# Subtest: applyKeepSignedInPersistence switches to session/memory persistence and clears server cookie when unchecked
+ok 119 - applyKeepSignedInPersistence switches to session/memory persistence and clears server cookie when unchecked
+  ---
+  duration_ms: 0.390427
+  ...
+# Subtest: requestIframeStorageAccessSafely resolves false promptly when requestStorageAccess stalls
+ok 120 - requestIframeStorageAccessSafely resolves false promptly when requestStorageAccess stalls
+  ---
+  duration_ms: 30.436763
+  ...
+# Subtest: applyKeepSignedInPersistence skips redundant setPersistence when auth already uses matching LOCAL persistence
+ok 121 - applyKeepSignedInPersistence skips redundant setPersistence when auth already uses matching LOCAL persistence
+  ---
+  duration_ms: 0.229895
+  ...
+# Subtest: clearUserScopedStorage removes user keys and offline caches while preserving device UI prefs
+ok 122 - clearUserScopedStorage removes user keys and offline caches while preserving device UI prefs
+  ---
+  duration_ms: 0.983744
+  ...
+# Subtest: syncActiveAuthStorageUid clears stale data on sign-out and on account switch, and is idempotent on same UID
+ok 123 - syncActiveAuthStorageUid clears stale data on sign-out and on account switch, and is idempotent on same UID
+  ---
+  duration_ms: 0.264529
+  ...
+# Subtest: isAuthBootstrapReady gates routes until transaction, role, and school match current UID
+ok 124 - isAuthBootstrapReady gates routes until transaction, role, and school match current UID
+  ---
+  duration_ms: 0.109509
+  ...
+# Subtest: auth transaction lock supports nested releases and resolves waiters
+ok 125 - auth transaction lock supports nested releases and resolves waiters
+  ---
+  duration_ms: 0.481553
+  ...
+# Subtest: syncActiveAuthStorageUid and clearUserScopedStorage do not throw when window.localStorage getter throws SecurityError
+ok 126 - syncActiveAuthStorageUid and clearUserScopedStorage do not throw when window.localStorage getter throws SecurityError
+  ---
+  duration_ms: 0.188479
+  ...
+# Subtest: comprehensive backupWorkbook coverage & lossless roundtrip
+    # Subtest: covers all 31 school collections plus all 6 extra project sections with valid unique <=31 char sheet names
+    ok 1 - covers all 31 school collections plus all 6 extra project sections with valid unique <=31 char sheet names
+      ---
+      duration_ms: 0.712677
+      ...
+    # Subtest: roundtrips all school collections, extra sections, nested fields, and >70k char strings losslessly in Excel
+    ok 2 - roundtrips all school collections, extra sections, nested fields, and >70k char strings losslessly in Excel
+      ---
+      duration_ms: 49.839895
+      ...
+    # Subtest: maintains full backward compatibility with legacy 3-sheet Dashboard Excel templates
+    ok 3 - maintains full backward compatibility with legacy 3-sheet Dashboard Excel templates
+      ---
+      duration_ms: 4.443643
+      ...
+    # Subtest: parses v3 comprehensive JSON archives with collections, extraSections, blobChunks, and localFiles
+    ok 4 - parses v3 comprehensive JSON archives with collections, extraSections, blobChunks, and localFiles
+      ---
+      duration_ms: 0.368842
+      ...
+    1..4
+ok 127 - comprehensive backupWorkbook coverage & lossless roundtrip
+  ---
+  duration_ms: 56.019868
+  type: 'suite'
+  ...
+# Subtest: classifyChemicalFamily
+    # Subtest: classifies acids, bases, oxidizers, flammables, water-reactive, and neutral salts
+    ok 1 - classifies acids, bases, oxidizers, flammables, water-reactive, and neutral salts
+      ---
+      duration_ms: 1.148876
+      ...
+    1..1
+ok 128 - classifyChemicalFamily
+  ---
+  duration_ms: 1.626785
+  type: 'suite'
+  ...
+# Subtest: analyzeChemicalCompatibilityOffline
+    # Subtest: flags acid + base co-location as a high hazard with shelf move recommendation
+    ok 1 - flags acid + base co-location as a high hazard with shelf move recommendation
+      ---
+      duration_ms: 0.512575
+      ...
+    # Subtest: flags oxidizer + flammable co-location as high hazard
+    ok 2 - flags oxidizer + flammable co-location as high hazard
+      ---
+      duration_ms: 0.180833
+      ...
+    # Subtest: scores properly segregated chemicals as grade A with zero hazards
+    ok 3 - scores properly segregated chemicals as grade A with zero hazards
+      ---
+      duration_ms: 0.23084
+      ...
+    1..3
+ok 129 - analyzeChemicalCompatibilityOffline
+  ---
+  duration_ms: 1.074758
+  type: 'suite'
+  ...
+# Subtest: calculateMolarMass
+    # Subtest: calculates simple binary compounds accurately
+    ok 1 - calculates simple binary compounds accurately
+      ---
+      duration_ms: 0.849379
+      ...
+    # Subtest: handles nested parentheses and Unicode subscript digits
+    ok 2 - handles nested parentheses and Unicode subscript digits
+      ---
+      duration_ms: 0.233198
+      ...
+    # Subtest: handles crystalline hydrates with dot or middle-dot separators
+    ok 3 - handles crystalline hydrates with dot or middle-dot separators
+      ---
+      duration_ms: 0.205958
+      ...
+    # Subtest: returns null for empty or invalid formulas
+    ok 4 - returns null for empty or invalid formulas
+      ---
+      duration_ms: 0.116571
+      ...
+    1..4
+ok 130 - calculateMolarMass
+  ---
+  duration_ms: 2.104783
+  type: 'suite'
+  ...
+# Subtest: findDuplicateChemicalIds
+    # Subtest: detects duplicates across CAS number, English name, and Arabic name
+    ok 1 - detects duplicates across CAS number, English name, and Arabic name
+      ---
+      duration_ms: 0.324759
+      ...
+    1..1
+ok 131 - findDuplicateChemicalIds
+  ---
+  duration_ms: 0.395074
+  type: 'suite'
+  ...
+# Subtest: curriculumReadiness
+    # Subtest: normalizes Arabic diacritics and letter variants consistently
+    ok 1 - normalizes Arabic diacritics and letter variants consistently
+      ---
+      duration_ms: 0.791027
+      ...
+    # Subtest: extracts chemical, glassware, and equipment requirements from bilingual lesson text
+    ok 2 - extracts chemical, glassware, and equipment requirements from bilingual lesson text
+      ---
+      duration_ms: 0.640906
+      ...
+    # Subtest: scores 0% or low readiness when inventory is empty and aggregates impacted lessons
+    ok 3 - scores 0% or low readiness when inventory is empty and aggregates impacted lessons
+      ---
+      duration_ms: 6.853678
+      ...
+    # Subtest: marks expired chemicals and broken equipment as non-ready and satisfies valid stock
+    ok 4 - marks expired chemicals and broken equipment as non-ready and satisfies valid stock
+      ---
+      duration_ms: 4.963641
+      ...
+    1..4
+ok 132 - curriculumReadiness
+  ---
+  duration_ms: 14.240023
+  type: 'suite'
+  ...
+# Subtest: docxExportUtils OOXML generation
+    # Subtest: generates a valid PK-ZIP OOXML .docx containing required parts, Arabic RTL markers, and tables
+    ok 1 - generates a valid PK-ZIP OOXML .docx containing required parts, Arabic RTL markers, and tables
+      ---
+      duration_ms: 6.694788
+      ...
+    # Subtest: normalizes legacy .doc extensions and unsafe filename characters to .docx
+    ok 2 - normalizes legacy .doc extensions and unsafe filename characters to .docx
+      ---
+      duration_ms: 0.230908
+      ...
+    1..2
+ok 133 - docxExportUtils OOXML generation
+  ---
+  duration_ms: 7.50265
+  type: 'suite'
+  ...
+# Subtest: equipmentCategory classification engine
+    # Subtest: provides Arabic labels for all 10 equipment categories
+    ok 1 - provides Arabic labels for all 10 equipment categories
+      ---
+      duration_ms: 0.526904
+      ...
+    # Subtest: classifies diverse Algerian school lab equipment accurately instead of falling back to other
+    ok 2 - classifies diverse Algerian school lab equipment accurately instead of falling back to other
+      ---
+      duration_ms: 5.028273
+      ...
+    # Subtest: automatically upgrades legacy other-typed items when name identifies a real category unless manually locked
+    ok 3 - automatically upgrades legacy other-typed items when name identifies a real category unless manually locked
+      ---
+      duration_ms: 0.17402
+      ...
+    # Subtest: counts equipment accurately across categories
+    ok 4 - counts equipment accurately across categories
+      ---
+      duration_ms: 0.232213
+      ...
+    1..4
+ok 134 - equipmentCategory classification engine
+  ---
+  duration_ms: 6.594633
+  type: 'suite'
+  ...
+# Subtest: equipmentExcelService
+    # Subtest: defines all 22 comprehensive columns covering every Equipment field without exception
+    ok 1 - defines all 22 comprehensive columns covering every Equipment field without exception
+      ---
+      duration_ms: 0.532144
+      ...
+    # Subtest: disambiguates category, smart name, price, calibration, id, and derived reference headers cleanly
+    ok 2 - disambiguates category, smart name, price, calibration, id, and derived reference headers cleanly
+      ---
+      duration_ms: 0.442927
+      ...
+    # Subtest: populates the comprehensive template with ALL General Inventory records when present and falls back to 3 sample rows only when empty
+    ok 3 - populates the comprehensive template with ALL General Inventory records when present and falls back to 3 sample rows only when empty
+      ---
+      duration_ms: 100.338587
+      ...
+    # Subtest: builds an executive 3-sheet export workbook with totals footer and roundtrips all fields losslessly
+    ok 4 - builds an executive 3-sheet export workbook with totals footer and roundtrips all fields losslessly
+      ---
+      duration_ms: 12.622483
+      ...
+    # Subtest: keeps backward compatibility with legacy 8-column Excel sheets and skips totals rows cleanly
+    ok 5 - keeps backward compatibility with legacy 8-column Excel sheets and skips totals rows cleanly
+      ---
+      duration_ms: 6.842863
+      ...
+    1..5
+ok 135 - equipmentExcelService
+  ---
+  duration_ms: 121.587656
+  type: 'suite'
+  ...
+# Subtest: findMatchedStudioCatalogEntries matches authentic lab glassware/thermometers and ignores non-matching apparatus
+ok 136 - findMatchedStudioCatalogEntries matches authentic lab glassware/thermometers and ignores non-matching apparatus
+  ---
+  duration_ms: 7.701789
+  ...
+# Subtest: mergeEquipmentImageSuggestions prioritizes local studio matches and deduplicates web results
+ok 137 - mergeEquipmentImageSuggestions prioritizes local studio matches and deduplicates web results
+  ---
+  duration_ms: 0.182633
+  ...
+# Subtest: markCandidateAsStudioIsolated tags web candidates with isolated studio data URL and Arabic label
+ok 138 - markCandidateAsStudioIsolated tags web candidates with isolated studio data URL and Arabic label
+  ---
+  duration_ms: 0.131732
+  ...
+# Subtest: isSafeEquipmentImageUrl permits valid raster/http/storage URLs and rejects unsafe schemes
+ok 139 - isSafeEquipmentImageUrl permits valid raster/http/storage URLs and rejects unsafe schemes
+  ---
+  duration_ms: 1.056002
+  ...
+# Subtest: isDirectPrintableImageUrl allows http(s) and raster data URLs only
+ok 140 - isDirectPrintableImageUrl allows http(s) and raster data URLs only
+  ---
+  duration_ms: 0.189234
+  ...
+# Subtest: validateEquipmentImageFile rejects non-images, SVGs, and oversized files
+ok 141 - validateEquipmentImageFile rejects non-images, SVGs, and oversized files
+  ---
+  duration_ms: 10.147788
+  ...
+# Subtest: buildEquipmentFormDraft preserves every editable Equipment field including imageUrl and calibration dates
+ok 142 - buildEquipmentFormDraft preserves every editable Equipment field including imageUrl and calibration dates
+  ---
+  duration_ms: 0.287223
+  ...
+# Subtest: buildSmartEditSuggestionBundle computes only changed fields and differentiates add vs improve
+ok 143 - buildSmartEditSuggestionBundle computes only changed fields and differentiates add vs improve
+  ---
+  duration_ms: 1.984454
+  ...
+# Subtest: applySmartEditSuggestions merges only selected fields and preserves untouched record data
+ok 144 - applySmartEditSuggestions merges only selected fields and preserves untouched record data
+  ---
+  duration_ms: 5.640517
+  ...
+# Subtest: buildSmartEditSuggestionBundle proposes imageUrl when draft photo is missing and applies selected photo
+ok 145 - buildSmartEditSuggestionBundle proposes imageUrl when draft photo is missing and applies selected photo
+  ---
+  duration_ms: 0.773865
+  ...
+# Subtest: isEquipmentMissingInfo detects blank/placeholder fields and unclassified other type
+ok 146 - isEquipmentMissingInfo detects blank/placeholder fields and unclassified other type
+  ---
+  duration_ms: 5.389479
+  ...
+# Subtest: selectEquipmentSmartUpdateTargets filters by selected, missing, and all scopes
+ok 147 - selectEquipmentSmartUpdateTargets filters by selected, missing, and all scopes
+  ---
+  duration_ms: 1.564879
+  ...
+# Subtest: buildEquipmentSmartUpdatePatch preserves pre-filled fields when overwriteExisting is false
+ok 148 - buildEquipmentSmartUpdatePatch preserves pre-filled fields when overwriteExisting is false
+  ---
+  duration_ms: 4.788823
+  ...
+# Subtest: buildEquipmentSmartUpdatePatch stages replacements with accurate diffs when overwriteExisting is true
+ok 149 - buildEquipmentSmartUpdatePatch stages replacements with accurate diffs when overwriteExisting is true
+  ---
+  duration_ms: 0.46512
+  ...
+# Subtest: equipmentSort utilities
+    # Subtest: parses prices, dates, and serial numbers reliably
+    ok 1 - parses prices, dates, and serial numbers reliably
+      ---
+      duration_ms: 0.939814
+      ...
+    # Subtest: sorts numeric prices and dates while keeping missing values at the bottom in both directions
+    ok 2 - sorts numeric prices and dates while keeping missing values at the bottom in both directions
+      ---
+      duration_ms: 0.708388
+      ...
+    # Subtest: formats DZD prices without duplicating currency suffix, escapes HTML, and handles timestamps safely
+    ok 3 - formats DZD prices without duplicating currency suffix, escapes HTML, and handles timestamps safely
+      ---
+      duration_ms: 12.597248
+      ...
+    1..3
+ok 150 - equipmentSort utilities
+  ---
+  duration_ms: 14.907104
+  type: 'suite'
+  ...
+# Subtest: EQUIPMENT_STATUS_PRINT_META covers every EquipmentStatus option with Arabic and French titles
+ok 151 - EQUIPMENT_STATUS_PRINT_META covers every EquipmentStatus option with Arabic and French titles
+  ---
+  duration_ms: 0.772193
+  ...
+# Subtest: filterEquipmentByStatus and countEquipmentByStatus partition items accurately by status
+ok 152 - filterEquipmentByStatus and countEquipmentByStatus partition items accurately by status
+  ---
+  duration_ms: 0.757495
+  ...
+# Subtest: resolveRecaptchaSiteKey prefers non-empty envSiteKey over configSiteKey
+ok 153 - resolveRecaptchaSiteKey prefers non-empty envSiteKey over configSiteKey
+  ---
+  duration_ms: 0.695399
+  ...
+# Subtest: resolveRecaptchaSiteKey falls back to configSiteKey when envSiteKey is blank
+ok 154 - resolveRecaptchaSiteKey falls back to configSiteKey when envSiteKey is blank
+  ---
+  duration_ms: 0.119783
+  ...
+# Subtest: resolveAppCheckSiteKey prefers VITE_FIREBASE_APP_CHECK_SITE_KEY and falls back to reCAPTCHA Enterprise site key
+ok 155 - resolveAppCheckSiteKey prefers VITE_FIREBASE_APP_CHECK_SITE_KEY and falls back to reCAPTCHA Enterprise site key
+  ---
+  duration_ms: 0.110665
+  ...
+# Subtest: firebase-applet-config.json contains the configured Identity Platform reCAPTCHA site key
+ok 156 - firebase-applet-config.json contains the configured Identity Platform reCAPTCHA site key
+  ---
+  duration_ms: 0.12672
+  ...
+# Subtest: extractAuthErrorCode extracts Firebase Auth codes from errors and message strings
+ok 157 - extractAuthErrorCode extracts Firebase Auth codes from errors and message strings
+  ---
+  duration_ms: 0.324945
+  ...
+# Subtest: isFraudDefenseAuthError flags reCAPTCHA and rate-limit errors while leaving credential typos false
+ok 158 - isFraudDefenseAuthError flags reCAPTCHA and rate-limit errors while leaving credential typos false
+  ---
+  duration_ms: 0.155418
+  ...
+# Subtest: getFraudDefenseAuthErrorMessage returns clear Arabic errors for Fraud Defense codes and null otherwise
+ok 159 - getFraudDefenseAuthErrorMessage returns clear Arabic errors for Fraud Defense codes and null otherwise
+  ---
+  duration_ms: 0.166372
+  ...
+# Subtest: awaitFraudDefenseSafely resolves boolean cleanly and never throws on rejection or timeout
+ok 160 - awaitFraudDefenseSafely resolves boolean cleanly and never throws on rejection or timeout
+  ---
+  duration_ms: 27.910511
+  ...
+# Subtest: glasswareModelsUtils
+    # Subtest: strips capacity labels cleanly and extracts unique capacities
+    ok 1 - strips capacity labels cleanly and extracts unique capacities
+      ---
+      duration_ms: 1.439236
+      ...
+    # Subtest: does not falsely bind unlisted glassware to beaker fallback
+    ok 2 - does not falsely bind unlisted glassware to beaker fallback
+      ---
+      duration_ms: 9.251771
+      ...
+    # Subtest: auto-detects missing models from stock and equipment and groups capacities
+    ok 3 - auto-detects missing models from stock and equipment and groups capacities
+      ---
+      duration_ms: 13.514994
+      ...
+    # Subtest: merges custom AI models, official catalog, and auto-detected models cleanly
+    ok 4 - merges custom AI models, official catalog, and auto-detected models cleanly
+      ---
+      duration_ms: 3.685766
+      ...
+    # Subtest: identifies templates missing from active stock across merged catalog
+    ok 5 - identifies templates missing from active stock across merged catalog
+      ---
+      duration_ms: 0.33113
+      ...
+    1..5
+ok 161 - glasswareModelsUtils
+  ---
+  duration_ms: 28.995973
+  type: 'suite'
+  ...
+# Subtest: glasswareSmartUpdateUtils
+    # Subtest: flags items with missing designation, generic type, generic location, or empty notes
+    ok 1 - flags items with missing designation, generic type, generic location, or empty notes
+      ---
+      duration_ms: 0.49213
+      ...
+    # Subtest: selects targets cleanly across selected, missing, and all scopes
+    ok 2 - selects targets cleanly across selected, missing, and all scopes
+      ---
+      duration_ms: 0.530486
+      ...
+    # Subtest: builds non-destructive patches preserving existing non-placeholder fields and stock quantities
+    ok 3 - builds non-destructive patches preserving existing non-placeholder fields and stock quantities
+      ---
+      duration_ms: 0.785049
+      ...
+    # Subtest: produces catalog fallback enrichment preserving capacity while returning null for unknown items
+    ok 4 - produces catalog fallback enrichment preserving capacity while returning null for unknown items
+      ---
+      duration_ms: 8.764841
+      ...
+    # Subtest: updates imageKey in Smart Update patches when updateImages is enabled or imageKey is missing
+    ok 5 - updates imageKey in Smart Update patches when updateImages is enabled or imageKey is missing
+      ---
+      duration_ms: 0.181943
+      ...
+    1..5
+ok 162 - glasswareSmartUpdateUtils
+  ---
+  duration_ms: 11.503082
+  type: 'suite'
+  ...
+# Subtest: glasswareSortUtils
+    # Subtest: preserves original order when sortField is default and avoids mutating input
+    ok 1 - preserves original order when sortField is default and avoids mutating input
+      ---
+      duration_ms: 1.030497
+      ...
+    # Subtest: sorts Arabic and French names using natural numeric order
+    ok 2 - sorts Arabic and French names using natural numeric order
+      ---
+      duration_ms: 7.758323
+      ...
+    # Subtest: sorts quantities numerically and statuses by operational health order
+    ok 3 - sorts quantities numerically and statuses by operational health order
+      ---
+      duration_ms: 0.219396
+      ...
+    # Subtest: sorts catalog templates by name, category, and stock count
+    ok 4 - sorts catalog templates by name, category, and stock count
+      ---
+      duration_ms: 0.489695
+      ...
+    1..4
+ok 163 - glasswareSortUtils
+  ---
+  duration_ms: 10.418178
+  type: 'suite'
+  ...
+# Subtest: 1963 TE SD 10 N 2145 defines all 4 categories (A, B, C, D) and complete sections A1-A14 & C1-C11
+ok 164 - 1963 TE SD 10 N 2145 defines all 4 categories (A, B, C, D) and complete sections A1-A14 & C1-C11
+  ---
+  duration_ms: 1.113118
+  ...
+# Subtest: extractSectionCode extracts A1..A14+, B, C1..C11+, and D1..Dn codes from serial numbers and labels
+ok 165 - extractSectionCode extracts A1..A14+, B, C1..C11+, and D1..Dn codes from serial numbers and labels
+  ---
+  duration_ms: 0.404144
+  ...
+# Subtest: resolveInventoryCardClassification classifies didactic equipment, furniture A1-A14, library B, and workshop D per 1963 rules
+ok 166 - resolveInventoryCardClassification classifies didactic equipment, furniture A1-A14, library B, and workshop D per 1963 rules
+  ---
+  duration_ms: 3.372743
+  ...
+# Subtest: inventoryRegistryUtils
+    # Subtest: normalizes Arabic and English equipment statuses into categories
+    ok 1 - normalizes Arabic and English equipment statuses into categories
+      ---
+      duration_ms: 0.504437
+      ...
+    # Subtest: detects incomplete cards and computes card stats + total value accurately
+    ok 2 - detects incomplete cards and computes card stats + total value accurately
+      ---
+      duration_ms: 0.307947
+      ...
+    # Subtest: extracts sorted unique suppliers and locations
+    ok 3 - extracts sorted unique suppliers and locations
+      ---
+      duration_ms: 5.860636
+      ...
+    # Subtest: builds UTF-8 BOM CSV with escaped commas and quotes
+    ok 4 - builds UTF-8 BOM CSV with escaped commas and quotes
+      ---
+      duration_ms: 0.278251
+      ...
+    # Subtest: builds unified multi-store CSV and dashboard summary alerts
+    ok 5 - builds unified multi-store CSV and dashboard summary alerts
+      ---
+      duration_ms: 0.483728
+      ...
+    1..5
+ok 167 - inventoryRegistryUtils
+  ---
+  duration_ms: 8.117352
+  type: 'suite'
+  ...
+# Subtest: labReadiness time parsing and schedule conflict detection
+    # Subtest: parses Arabic and Western time ranges cleanly
+    ok 1 - parses Arabic and Western time ranges cleanly
+      ---
+      duration_ms: 1.256319
+      ...
+    # Subtest: detects overlapping intervals and ignores touching boundaries
+    ok 2 - detects overlapping intervals and ignores touching boundaries
+      ---
+      duration_ms: 0.212817
+      ...
+    # Subtest: detects lab room conflicts and teacher double-booking while honoring ignoreId
+    ok 3 - detects lab room conflicts and teacher double-booking while honoring ignoreId
+      ---
+      duration_ms: 0.353418
+      ...
+    1..3
+ok 168 - labReadiness time parsing and schedule conflict detection
+  ---
+  duration_ms: 2.754529
+  type: 'suite'
+  ...
+# Subtest: evaluateActivityReadiness & unit conversions
+    # Subtest: parses mass and volume units across kg/g/mg and l/ml/cl
+    ok 1 - parses mass and volume units across kg/g/mg and l/ml/cl
+      ---
+      duration_ms: 0.502177
+      ...
+    # Subtest: computes ready status and exact stock deductions when inventory suffices
+    ok 2 - computes ready status and exact stock deductions when inventory suffices
+      ---
+      duration_ms: 0.673043
+      ...
+    # Subtest: blocks readiness and collects purchase shortages on expired, missing, or short stock
+    ok 3 - blocks readiness and collects purchase shortages on expired, missing, or short stock
+      ---
+      duration_ms: 0.166932
+      ...
+    1..3
+ok 169 - evaluateActivityReadiness & unit conversions
+  ---
+  duration_ms: 1.553946
+  type: 'suite'
+  ...
+# Subtest: maps legacy inventory and experiment routes to valid ROUTES
+ok 170 - maps legacy inventory and experiment routes to valid ROUTES
+  ---
+  duration_ms: 0.962084
+  ...
+# Subtest: preserves already-valid routes and optional query/hash suffixes
+ok 171 - preserves already-valid routes and optional query/hash suffixes
+  ---
+  duration_ms: 0.170033
+  ...
+# Subtest: normalizes missing leading slash and hash-router prefixes
+ok 172 - normalizes missing leading slash and hash-router prefixes
+  ---
+  duration_ms: 0.130553
+  ...
+# Subtest: falls back safely to home route for unknown or empty links
+ok 173 - falls back safely to home route for unknown or empty links
+  ---
+  duration_ms: 0.157859
+  ...
+# Subtest: officialRegistriesUtils
+    # Subtest: defines all four ministerial registers with exact requested codes and columns
+    ok 1 - defines all four ministerial registers with exact requested codes and columns
+      ---
+      duration_ms: 1.401351
+      ...
+    # Subtest: sanitizes draft IDs, truncates oversized text to Firestore rule limits, and clamps numbers
+    ok 2 - sanitizes draft IDs, truncates oversized text to Firestore rule limits, and clamps numbers
+      ---
+      duration_ms: 0.513715
+      ...
+    # Subtest: builds update patches preserving cleared empty strings and stripping immutable fields
+    ok 3 - builds update patches preserving cleared empty strings and stripping immutable fields
+      ---
+      duration_ms: 0.235641
+      ...
+    # Subtest: computes sequential registration numbers and creates default drafts per code
+    ok 4 - computes sequential registration numbers and creates default drafts per code
+      ---
+      duration_ms: 1.321974
+      ...
+    # Subtest: maps equipment, chemicals/glassware, and lab usage logs without duplicates
+    ok 5 - maps equipment, chemicals/glassware, and lab usage logs without duplicates
+      ---
+      duration_ms: 0.832942
+      ...
+    # Subtest: filters entries with Arabic normalization + date range and builds print + CSV outputs
+    ok 6 - filters entries with Arabic normalization + date range and builds print + CSV outputs
+      ---
+      duration_ms: 0.72667
+      ...
+    # Subtest: sorts columns numerically and alphabetically, paginates cleanly, and computes financial/stock summaries
+    ok 7 - sorts columns numerically and alphabetically, paginates cleanly, and computes financial/stock summaries
+      ---
+      duration_ms: 8.528742
+      ...
+    # Subtest: duplicates entries safely and parses starter Excel/CSV spreadsheet rows per register
+    ok 8 - duplicates entries safely and parses starter Excel/CSV spreadsheet rows per register
+      ---
+      duration_ms: 0.69733
+      ...
+    1..8
+ok 174 - officialRegistriesUtils
+  ---
+  duration_ms: 15.493739
+  type: 'suite'
+  ...
+# Subtest: buildRtlAutoTableData reverses headers and body columns for RTL rendering
+ok 175 - buildRtlAutoTableData reverses headers and body columns for RTL rendering
+  ---
+  duration_ms: 1.23226
+  ...
+# Subtest: buildRtlAutoTableData pads short rows before reversing so columns stay aligned
+ok 176 - buildRtlAutoTableData pads short rows before reversing so columns stay aligned
+  ---
+  duration_ms: 0.194929
+  ...
+# Subtest: buildRtlAutoTableData remaps columnStyles for headerless 2-column key-value tables
+ok 177 - buildRtlAutoTableData remaps columnStyles for headerless 2-column key-value tables
+  ---
+  duration_ms: 0.167252
+  ...
+# Subtest: RTL horizontal coordinate helpers place index 0 on the right side
+ok 178 - RTL horizontal coordinate helpers place index 0 on the right side
+  ---
+  duration_ms: 0.139963
+  ...
+# Subtest: pdfViewerUtils
+    # Subtest: resolves local self-hosted PDF.js cmaps, standard_fonts, and images URLs
+    ok 1 - resolves local self-hosted PDF.js cmaps, standard_fonts, and images URLs
+      ---
+      duration_ms: 0.846591
+      ...
+    # Subtest: normalizes Google Drive and Dropbox URLs to direct download URLs
+    ok 2 - normalizes Google Drive and Dropbox URLs to direct download URLs
+      ---
+      duration_ms: 0.693326
+      ...
+    # Subtest: blocks private/SSRF URLs and accepts valid public HTTPS/HTTP PDF URLs
+    ok 3 - blocks private/SSRF URLs and accepts valid public HTTPS/HTTP PDF URLs
+      ---
+      duration_ms: 0.849053
+      ...
+    # Subtest: normalizes Arabic diacritics, tatweel, Alef/Ya variants, and Presentation Forms
+    ok 4 - normalizes Arabic diacritics, tatweel, Alef/Ya variants, and Presentation Forms
+      ---
+      duration_ms: 0.351548
+      ...
+    # Subtest: builds deduplicated Arabic find query variants
+    ok 5 - builds deduplicated Arabic find query variants
+      ---
+      duration_ms: 0.312127
+      ...
+    # Subtest: searches Arabic PDF pages including diacritics and visual-order reversed fallback
+    ok 6 - searches Arabic PDF pages including diacritics and visual-order reversed fallback
+      ---
+      duration_ms: 0.550751
+      ...
+    # Subtest: detects PDF magic header bytes and formats scale labels cleanly
+    ok 7 - detects PDF magic header bytes and formats scale labels cleanly
+      ---
+      duration_ms: 0.29792
+      ...
+    1..7
+ok 179 - pdfViewerUtils
+  ---
+  duration_ms: 6.265055
+  type: 'suite'
+  ...
+# Subtest: prepareSmsPhoneE164 normalizes local Algerian numbers and Arabic digits into strict E.164
+ok 180 - prepareSmsPhoneE164 normalizes local Algerian numbers and Arabic digits into strict E.164
+  ---
+  duration_ms: 1.182675
+  ...
+# Subtest: prepareSmsPhoneE164 rejects empty, alphabetic, or incomplete phone numbers
+ok 181 - prepareSmsPhoneE164 rejects empty, alphabetic, or incomplete phone numbers
+  ---
+  duration_ms: 0.225349
+  ...
+# Subtest: sanitizeOtpCode and isCompleteOtpCode normalize Arabic digits and enforce 6 digits
+ok 182 - sanitizeOtpCode and isCompleteOtpCode normalize Arabic digits and enforce 6 digits
+  ---
+  duration_ms: 0.129747
+  ...
+# Subtest: formatPhoneForDisplay formats Algerian landline and mobile numbers cleanly
+ok 183 - formatPhoneForDisplay formats Algerian landline and mobile numbers cleanly
+  ---
+  duration_ms: 0.078679
+  ...
+# Subtest: getPhoneAuthErrorInfo surfaces actionable Firebase Phone Auth flags and Arabic messages
+ok 184 - getPhoneAuthErrorInfo surfaces actionable Firebase Phone Auth flags and Arabic messages
+  ---
+  duration_ms: 0.516809
+  ...
+# Subtest: summarizeDailyReports computes real counts separately from periodic reports
+ok 185 - summarizeDailyReports computes real counts separately from periodic reports
+  ---
+  duration_ms: 8.803557
+  ...
+# Subtest: summarizePeriodicReports and filterPeriodicReports classify and filter accurately
+ok 186 - summarizePeriodicReports and filterPeriodicReports classify and filter accurately
+  ---
+  duration_ms: 7.652396
+  ...
+# Subtest: filterDailyArchiveReports filters by search, month, and visa/noActivities status
+ok 187 - filterDailyArchiveReports filters by search, month, and visa/noActivities status
+  ---
+  duration_ms: 0.265077
+  ...
+# Subtest: buildPeriodicReportTitle and breakdown helpers derive real metrics without hardcoded placeholders
+ok 188 - buildPeriodicReportTitle and breakdown helpers derive real metrics without hardcoded placeholders
+  ---
+  duration_ms: 0.39861
+  ...
+# Subtest: buildPeriodicReportHtml escapes user content and outputs LTR numeric values
+ok 189 - buildPeriodicReportHtml escapes user content and outputs LTR numeric values
+  ---
+  duration_ms: 0.616435
+  ...
+# Subtest: normalizeDailyReportRows normalizes legacy activity field and assigns sequential ids
+ok 190 - normalizeDailyReportRows normalizes legacy activity field and assigns sequential ids
+  ---
+  duration_ms: 0.545059
+  ...
+# Subtest: selectPreferredDailyReport matches preferredId first, then date and currentUid, then school fallback
+ok 191 - selectPreferredDailyReport matches preferredId first, then date and currentUid, then school fallback
+  ---
+  duration_ms: 0.272664
+  ...
+# Subtest: buildDailyReportArchiveHtml renders archived daily sessions, escapes XSS, and handles noActivities
+ok 192 - buildDailyReportArchiveHtml renders archived daily sessions, escapes XSS, and handles noActivities
+  ---
+  duration_ms: 1.603947
+  ...
+# Subtest: evaluateRouteProtectionDecision holds in loading state before authStateReady settles, preventing premature login redirect on reload
+ok 193 - evaluateRouteProtectionDecision holds in loading state before authStateReady settles, preventing premature login redirect on reload
+  ---
+  duration_ms: 1.127007
+  ...
+# Subtest: evaluateRouteProtectionDecision redirects to /login only after authReady is true and user is null
+ok 194 - evaluateRouteProtectionDecision redirects to /login only after authReady is true and user is null
+  ---
+  duration_ms: 0.148439
+  ...
+# Subtest: evaluateRouteProtectionDecision waits for roleLoading before redirecting or allowing authenticated users
+ok 195 - evaluateRouteProtectionDecision waits for roleLoading before redirecting or allowing authenticated users
+  ---
+  duration_ms: 0.224755
+  ...
+# Subtest: scrollNavigationUtils
+    # Subtest: normalizes route pathnames and detects navigation to a new page
+    ok 1 - normalizes route pathnames and detects navigation to a new page
+      ---
+      duration_ms: 0.533658
+      ...
+    # Subtest: resets window, documentElement, body, and main scroll containers to top
+    ok 2 - resets window, documentElement, body, and main scroll containers to top
+      ---
+      duration_ms: 0.205988
+      ...
+    # Subtest: falls back cleanly to positional scrollTo(0, 0) if instant behavior throws
+    ok 3 - falls back cleanly to positional scrollTo(0, 0) if instant behavior throws
+      ---
+      duration_ms: 0.489014
+      ...
+    1..3
+ok 196 - scrollNavigationUtils
+  ---
+  duration_ms: 1.901643
+  type: 'suite'
+  ...
+# Subtest: normalizeTeacherCode
+    # Subtest: trims whitespace, uppercases letters, and strips unsafe punctuation
+    ok 1 - trims whitespace, uppercases letters, and strips unsafe punctuation
+      ---
+      duration_ms: 0.614799
+      ...
+    # Subtest: handles null, undefined, and non-alphanumeric inputs safely
+    ok 2 - handles null, undefined, and non-alphanumeric inputs safely
+      ---
+      duration_ms: 0.120355
+      ...
+    1..2
+ok 197 - normalizeTeacherCode
+  ---
+  duration_ms: 1.455302
+  type: 'suite'
+  ...
+# Subtest: shouldExcludeColumnLabel excludes empty, selection, and action columns cleanly
+ok 198 - shouldExcludeColumnLabel excludes empty, selection, and action columns cleanly
+  ---
+  duration_ms: 0.799751
+  ...
+# Subtest: sanitizeExportFilename builds clean Arabic-safe file names with ISO date suffix
+ok 199 - sanitizeExportFilename builds clean Arabic-safe file names with ISO date suffix
+  ---
+  duration_ms: 0.241208
+  ...
+# Subtest: normalizeTableMatrix strips action/empty columns and empty rows while filling missing cells
+ok 200 - normalizeTableMatrix strips action/empty columns and empty rows while filling missing cells
+  ---
+  duration_ms: 0.673001
+  ...
+# Subtest: buildRecordsForJson converts matrix into keyed records with metadata
+ok 201 - buildRecordsForJson converts matrix into keyed records with metadata
+  ---
+  duration_ms: 0.266331
+  ...
+# Subtest: buildUniversalPrintPreviewData chooses landscape for wide tables (>= 6 columns)
+ok 202 - buildUniversalPrintPreviewData chooses landscape for wide tables (>= 6 columns)
+  ---
+  duration_ms: 0.292764
+  ...
+# Subtest: resolveUnifiedActionButtonClasses matches requested preset or page custom classes
+ok 203 - resolveUnifiedActionButtonClasses matches requested preset or page custom classes
+  ---
+  duration_ms: 0.281585
+  ...
+# Subtest: resolveDropdownHorizontalAnchor keeps 288px menus inside viewport across RTL positions
+ok 204 - resolveDropdownHorizontalAnchor keeps 288px menus inside viewport across RTL positions
+  ---
+  duration_ms: 0.153062
+  ...
+# Subtest: webImageSearchUtils
+    # Subtest: blocks private, loopback, link-local, metadata, and malformed hosts against SSRF
+    ok 1 - blocks private, loopback, link-local, metadata, and malformed hosts against SSRF
+      ---
+      duration_ms: 0.994227
+      ...
+    # Subtest: validates external image URLs strictly and rejects non-HTTP or embedded credentials
+    ok 2 - validates external image URLs strictly and rejects non-HTTP or embedded credentials
+      ---
+      duration_ms: 0.374871
+      ...
+    # Subtest: expands Arabic and French glassware names into focused scientific search queries
+    ok 3 - expands Arabic and French glassware names into focused scientific search queries
+      ---
+      duration_ms: 3.437274
+      ...
+    # Subtest: expands general laboratory equipment queries across physics, chemistry, biology, and safety
+    ok 4 - expands general laboratory equipment queries across physics, chemistry, biology, and safety
+      ---
+      duration_ms: 3.573026
+      ...
+    # Subtest: filters out non-raster or tiny image candidates and accepts valid lab raster photos
+    ok 5 - filters out non-raster or tiny image candidates and accepts valid lab raster photos
+      ---
+      duration_ms: 0.274914
+      ...
+    # Subtest: deduplicates query-variant URLs, cleans Wikimedia titles, and prioritizes Wikipedia/Wikimedia
+    ok 6 - deduplicates query-variant URLs, cleans Wikimedia titles, and prioritizes Wikipedia/Wikimedia
+      ---
+      duration_ms: 0.314899
+      ...
+    1..6
+ok 205 - webImageSearchUtils
+  ---
+  duration_ms: 9.656681
+  type: 'suite'
+  ...
+1..205
+# tests 279
+# suites 26
+# pass 278
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 12553.687985
+Error: Process completed with exit code 1.
