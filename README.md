@@ -21,7 +21,7 @@ View your app in AI Studio: https://ai.studio/apps/9137fe80-1a36-40c2-be63-979b2
 
 ## Deploy (Google Cloud Run)
 
-The repository includes a multi-stage `Dockerfile` (`node:20-slim`) and a GitHub Actions workflow (`.github/workflows/deploy.yml`) targeting Cloud Run on port `3000`.
+The repository includes a multi-stage `Dockerfile` (`node:24-slim`) and a GitHub Actions workflow (`.github/workflows/deploy.yml`) targeting Cloud Run on port `3000`.
 
 ### Required Runtime Environment Variables
 
