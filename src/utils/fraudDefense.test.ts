@@ -7,6 +7,7 @@ import {
   extractAuthErrorCode,
   getFraudDefenseAuthErrorMessage,
   isFraudDefenseAuthError,
+  resolveAppCheckSiteKey,
   resolveRecaptchaSiteKey,
 } from './fraudDefense';
 
@@ -24,6 +25,35 @@ test('resolveRecaptchaSiteKey falls back to configSiteKey when envSiteKey is bla
   assert.equal(
     resolveRecaptchaSiteKey({
       envSiteKey: '   ',
+      configSiteKey: '6LdwudcsAAAAACra1lweVV3XqMSXKVpjcgC45oq3',
+    }),
+    '6LdwudcsAAAAACra1lweVV3XqMSXKVpjcgC45oq3'
+  );
+});
+
+test('resolveAppCheckSiteKey prefers VITE_FIREBASE_APP_CHECK_SITE_KEY and falls back to reCAPTCHA Enterprise site key', () => {
+  assert.equal(
+    resolveAppCheckSiteKey({
+      envAppCheckSiteKey: '6L_dedicated_appcheck',
+      envRecaptchaSiteKey: '6L_env_recaptcha',
+      configSiteKey: '6LdwudcsAAAAACra1lweVV3XqMSXKVpjcgC45oq3',
+    }),
+    '6L_dedicated_appcheck'
+  );
+
+  assert.equal(
+    resolveAppCheckSiteKey({
+      envAppCheckSiteKey: '   ',
+      envRecaptchaSiteKey: '6L_env_recaptcha',
+      configSiteKey: '6LdwudcsAAAAACra1lweVV3XqMSXKVpjcgC45oq3',
+    }),
+    '6L_env_recaptcha'
+  );
+
+  assert.equal(
+    resolveAppCheckSiteKey({
+      envAppCheckSiteKey: undefined,
+      envRecaptchaSiteKey: '',
       configSiteKey: '6LdwudcsAAAAACra1lweVV3XqMSXKVpjcgC45oq3',
     }),
     '6LdwudcsAAAAACra1lweVV3XqMSXKVpjcgC45oq3'

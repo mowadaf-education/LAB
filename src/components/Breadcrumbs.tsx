@@ -36,9 +36,10 @@ export const routeMap: Record<string, string> = {
 
   // Inventory & Stock
   'chemicals': 'المخزن الكيميائي والكواشف',
-  'glassware-store': 'مخزن الزجاجيات وبطاقات المخزون',
+  'glassware-store': 'مخزن الزجاجيات',
   'equipment': 'سجل الوسائل التعليمية',
-  'inventory-cards': 'سجل بطاقات الجرد',
+  'inventory-cards': 'بطاقات الجرد',
+  'official-registries': 'السجلات الرسمية',
   'audit-trail': 'سجل حركات وتدقيق المخزون',
   'reorder': 'مقترحات إعادة الطلب والتموين',
   'tech-inventory': 'جرد التجهيزات التقنية',
@@ -119,6 +120,7 @@ const parentMap: Record<string, string> = {
   'glassware-store': 'inventory',
   'equipment': 'inventory',
   'inventory-cards': 'inventory',
+  'official-registries': 'inventory',
   'chemical-storage': 'inventory',
   'tech-inventory': 'inventory',
   'consumables-sds': 'inventory',
@@ -188,6 +190,7 @@ const parentMap: Record<string, string> = {
 // All valid parent hubs for shared routes (used to preserve the user's actual hub trail)
 const validParentsMap: Record<string, string[]> = {
   'chemical-storage': ['inventory', 'safety-hub'],
+  'official-registries': ['inventory', 'pedagogical', 'settings-hub'],
   'consumables-sds': ['inventory', 'safety-hub'],
   'glassware-breakage': ['inventory', 'safety-hub'],
   'chemical-waste': ['safety-hub', 'inventory'],

@@ -137,13 +137,25 @@ function isLabCorpsGrade(value?: string | null): boolean {
   );
 }
 
+function resolveLocalStorage(): Storage | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  try {
+    return window.localStorage || null;
+  } catch {
+    return null;
+  }
+}
+
 function getStoredSettingsLabRank(): string | null {
-  if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
+  const storage = resolveLocalStorage();
+  if (!storage) {
     return null;
   }
 
   try {
-    const savedProfileRaw = localStorage.getItem('current_user_profile');
+    const savedProfileRaw = storage.getItem('current_user_profile');
     if (savedProfileRaw) {
       const savedProfile = JSON.parse(savedProfileRaw);
       const profileGrade = typeof savedProfile?.grade === 'string' ? stripExtinctionSuffix(savedProfile.grade) : '';
@@ -156,7 +168,7 @@ function getStoredSettingsLabRank(): string | null {
   }
 
   try {
-    const gradeName = stripExtinctionSuffix(localStorage.getItem('algeria_lab_grade_name') || '');
+    const gradeName = stripExtinctionSuffix(storage.getItem('algeria_lab_grade_name') || '');
     if (isLabCorpsGrade(gradeName)) {
       return formatOfficialRankTitle(gradeName);
     }
@@ -167,7 +179,7 @@ function getStoredSettingsLabRank(): string | null {
   const primaryKeys = ['algeria_lab_job_title', 'algeria_lab_statutory_grade'];
   for (const key of primaryKeys) {
     try {
-      const stored = stripExtinctionSuffix(localStorage.getItem(key) || '');
+      const stored = stripExtinctionSuffix(storage.getItem(key) || '');
       if (stored && !isGenericLabRolePlaceholder(stored) && !isNonLabStatutoryTitle(stored)) {
         return formatOfficialRankTitle(stored);
       }
@@ -451,9 +463,9 @@ export function resolveActiveAcademicYear(
   spaced = false
 ): string {
   let resolvedMode = mode;
-  if (resolvedMode === undefined && typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+  if (resolvedMode === undefined && typeof window !== 'undefined') {
     try {
-      resolvedMode = localStorage.getItem('algeria_lab_academic_year_mode');
+      resolvedMode = window.localStorage?.getItem('algeria_lab_academic_year_mode') ?? null;
     } catch {
       resolvedMode = null;
     }
@@ -474,9 +486,9 @@ export function resolveActiveFiscalYear(
   date: Date = new Date()
 ): string {
   let resolvedMode = mode;
-  if (resolvedMode === undefined && typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+  if (resolvedMode === undefined && typeof window !== 'undefined') {
     try {
-      resolvedMode = localStorage.getItem('algeria_lab_fiscal_year_mode');
+      resolvedMode = window.localStorage?.getItem('algeria_lab_fiscal_year_mode') ?? null;
     } catch {
       resolvedMode = null;
     }

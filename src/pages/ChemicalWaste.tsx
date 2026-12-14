@@ -22,6 +22,7 @@ import { useFeedback } from '../context/FeedbackContext';
 import { useSchool } from '../context/SchoolContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { Chemical } from '../types/chemicals';
 import { PDFService } from '../services/pdfService';
 import { PrintService } from '../services/printService';
@@ -482,6 +483,11 @@ export default function ChemicalWaste({ isNested = false }: { isNested?: boolean
                 <span>سحب المنتهي الصلاحية ({expiredImportCandidates.length})</span>
               </button>
             )}
+            <PageActionsSlot
+              appearance="pill"
+              buttonClassName="bg-surface text-primary border border-outline/15 px-6 py-3.5 rounded-full font-black text-sm shadow-sm hover:bg-primary/5"
+              className="gap-3"
+            />
             <button
               type="button"
               onClick={openCreateModal}

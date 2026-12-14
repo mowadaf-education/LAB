@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import { useUserRole } from '../context/UserRoleContext';
 import { isRouteAllowedForRole } from '../config/permissions';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import {
   Calendar,
   Clock,
@@ -240,13 +241,18 @@ export default function PedagogicalDashboard() {
           </p>
         </div>
 
-        <button
-          onClick={() => navigate(roleConfig?.defaultPath || ROUTES.HOME)}
-          className="bg-surface-container-lowest text-primary border border-outline/15 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 hover:border-primary/40 transition-colors cursor-pointer"
-        >
-          <ArrowLeft size={18} />
-          <span>العودة للرئيسية</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <PageActionsSlot
+            buttonClassName="bg-surface-container-lowest text-primary border border-outline/15 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold hover:border-primary/40"
+          />
+          <button
+            onClick={() => navigate(roleConfig?.defaultPath || ROUTES.HOME)}
+            className="bg-surface-container-lowest text-primary border border-outline/15 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 hover:border-primary/40 transition-colors cursor-pointer"
+          >
+            <ArrowLeft size={18} />
+            <span>العودة للرئيسية</span>
+          </button>
+        </div>
       </header>
 
       {/* Sections */}

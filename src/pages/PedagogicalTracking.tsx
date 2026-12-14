@@ -14,6 +14,7 @@ import { analyzePedagogicalTracking, PedagogicalInsight } from '../services/gemi
 import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import { createHybridCollectionClient, createHybridId } from '../lib/api/hybridCollection';
 import { useFeedback } from '../context/FeedbackContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 
 interface Teacher {
   id: string;
@@ -489,6 +490,11 @@ export default function PedagogicalTracking() {
             <ExternalLink size={24} />
             التدرجات السنوية
           </button>
+          <PageActionsSlot
+            appearance="soft-2xl"
+            buttonClassName="bg-surface text-primary border border-outline/10 px-6 py-4 rounded-[24px] font-black shadow-xl hover:bg-primary/5"
+            className="gap-4"
+          />
           <button 
             onClick={handleAddNew}
             className="bg-primary text-on-primary px-10 py-4 rounded-full font-black flex items-center gap-3 shadow-2xl shadow-primary/30 hover:bg-primary-container transition-all active:scale-95"

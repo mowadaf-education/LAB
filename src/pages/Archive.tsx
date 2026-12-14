@@ -6,6 +6,7 @@ import { usePrintSettings } from '../context/PrintSettingsContext';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { useFeedback } from '../context/FeedbackContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { PDFService } from '../services/pdfService';
 import {
   onSnapshot,
@@ -640,6 +641,10 @@ export default function ArchivePage() {
             <FileText size={15} />
             <span>تحرير تقرير يومي</span>
           </button>
+
+          <PageActionsSlot
+            buttonClassName="px-4 py-2.5 rounded-xl bg-surface-container-low text-primary text-xs font-bold border border-outline/15 hover:border-primary/35"
+          />
 
           <button
             type="button"

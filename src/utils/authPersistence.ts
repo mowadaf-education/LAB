@@ -50,6 +50,178 @@ export function probeStorageWritable(storage: StorageProbeTarget | null | undefi
   }
 }
 
+export const KEEP_SIGNED_IN_STORAGE_KEY = 'mekhbari_keep_signed_in';
+let inMemoryKeepSignedIn: boolean | null = null;
+
+export function safeGetWebStorage(
+  kind: 'localStorage' | 'sessionStorage'
+): StorageProbeTarget | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window[kind] || null;
+  } catch {
+    return null;
+  }
+}
+
+export function getKeepSignedInPreference(storage?: StorageProbeTarget | null): boolean {
+  if (storage === undefined && inMemoryKeepSignedIn !== null) {
+    return inMemoryKeepSignedIn;
+  }
+  const candidates =
+    storage !== undefined
+      ? [storage]
+      : [safeGetWebStorage('localStorage'), safeGetWebStorage('sessionStorage')];
+
+  for (const target of candidates) {
+    if (!target) continue;
+    try {
+      const raw = target.getItem(KEEP_SIGNED_IN_STORAGE_KEY);
+      if (raw === '0' || raw === 'false') {
+        if (storage === undefined) inMemoryKeepSignedIn = false;
+        return false;
+      }
+      if (raw === '1' || raw === 'true') {
+        if (storage === undefined) inMemoryKeepSignedIn = true;
+        return true;
+      }
+    } catch {
+      // Ignore restricted storage read failures
+    }
+  }
+
+  return inMemoryKeepSignedIn ?? true;
+}
+
+export function setKeepSignedInPreference(
+  keepSignedIn: boolean,
+  storage?: StorageProbeTarget | null
+): void {
+  if (storage === undefined) {
+    inMemoryKeepSignedIn = keepSignedIn;
+  }
+  const serialized = keepSignedIn ? '1' : '0';
+  const targets =
+    storage !== undefined
+      ? [storage]
+      : [safeGetWebStorage('localStorage'), safeGetWebStorage('sessionStorage')];
+
+  for (const target of targets) {
+    if (!target) continue;
+    try {
+      target.setItem(KEEP_SIGNED_IN_STORAGE_KEY, serialized);
+    } catch {
+      // Ignore restricted storage write failures
+    }
+  }
+}
+
+export function isInIframeContext(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export async function probeIndexedDbAvailable(timeoutMs: number = 1200): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  let idb: IDBFactory | undefined;
+  try {
+    idb = window.indexedDB;
+  } catch {
+    return false;
+  }
+  if (!idb || typeof idb.open !== 'function') return false;
+
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+
+    try {
+      const probeName = '__mekhbari_auth_idb_probe__';
+      const req = idb!.open(probeName, 1);
+      req.onerror = () => finish(false);
+      req.onblocked = () => finish(false);
+      req.onsuccess = () => {
+        try {
+          req.result?.close();
+          idb?.deleteDatabase?.(probeName);
+        } catch {
+          // Ignore cleanup failure
+        }
+        finish(true);
+      };
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+export interface RestrictedStorageReport {
+  inIframe: boolean;
+  hasLocalStorage: boolean;
+  hasSessionStorage: boolean;
+  isRestricted: boolean;
+}
+
+function hasIndexedDbProperty(): boolean {
+  try {
+    return typeof window !== 'undefined' && typeof window.indexedDB !== 'undefined';
+  } catch {
+    return false;
+  }
+}
+
+export function detectRestrictedBrowserStorage(): RestrictedStorageReport {
+  const inIframe = isInIframeContext();
+  const hasLocalStorage = probeStorageWritable(safeGetWebStorage('localStorage'));
+  const hasSessionStorage = probeStorageWritable(safeGetWebStorage('sessionStorage'));
+  const hasIdbProp = hasIndexedDbProperty();
+  return {
+    inIframe,
+    hasLocalStorage,
+    hasSessionStorage,
+    isRestricted: !hasLocalStorage && (!hasIdbProp || !hasSessionStorage),
+  };
+}
+
+export async function requestIframeStorageAccessSafely(timeoutMs: number = 350): Promise<boolean> {
+  if (typeof document === 'undefined') return false;
+  try {
+    const doc = document as Document & {
+      hasStorageAccess?: () => Promise<boolean>;
+      requestStorageAccess?: () => Promise<void>;
+    };
+    const runCheck = async (): Promise<boolean> => {
+      if (typeof doc.hasStorageAccess === 'function') {
+        const alreadyHas = await doc.hasStorageAccess().catch(() => false);
+        if (alreadyHas) return true;
+      }
+      if (typeof doc.requestStorageAccess === 'function') {
+        await doc.requestStorageAccess();
+        return true;
+      }
+      return false;
+    };
+
+    return await Promise.race([
+      runCheck(),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), timeoutMs)),
+    ]);
+  } catch {
+    // Ignore denied or unsupported Storage Access API calls
+  }
+  return false;
+}
+
 export interface ServerSessionUserJson {
   uid: string;
   email?: string;
@@ -295,6 +467,10 @@ export class ServerCookiePersistence {
   }
 
   async _get(key: string): Promise<ServerSessionUserJson | null> {
+    if (!key.startsWith('firebase:authUser:')) {
+      return null;
+    }
+
     const cached = serverCookieMemoryCache.get(key);
     if (cached) {
       return cached;
@@ -309,9 +485,12 @@ export class ServerCookiePersistence {
   }
 
   async _set(key: string, value: unknown): Promise<void> {
+    if (!key.startsWith('firebase:authUser:')) {
+      return;
+    }
     if (!isValidServerSessionUserJson(value)) return;
     serverCookieMemoryCache.set(key, value);
-    void postServerSessionToken(
+    await postServerSessionToken(
       value.uid,
       value.stsTokenManager.accessToken,
       value.stsTokenManager.refreshToken,
@@ -436,10 +615,14 @@ export interface ConfigureAuthPersistenceDeps {
 const configuredAuthPersistenceMap = new WeakMap<object, Promise<void>>();
 
 function isIndexedDbSupported(): boolean {
-  if (typeof window !== 'undefined' && typeof window.indexedDB !== 'undefined') {
-    return true;
+  try {
+    if (typeof window !== 'undefined' && typeof window.indexedDB !== 'undefined') {
+      return true;
+    }
+    return typeof indexedDB !== 'undefined';
+  } catch {
+    return false;
   }
-  return typeof indexedDB !== 'undefined';
 }
 
 function canConfigurePersistence(authInstance: AuthStateReadyCapable | Auth): boolean {
@@ -450,11 +633,75 @@ function canConfigurePersistence(authInstance: AuthStateReadyCapable | Auth): bo
   );
 }
 
+async function resolveRuntimeAvailablePersistence(keepSignedIn: boolean): Promise<Persistence> {
+  if (!keepSignedIn) {
+    if (probeStorageWritable(safeGetWebStorage('sessionStorage'))) {
+      return browserSessionPersistence;
+    }
+    return inMemoryPersistence;
+  }
+
+  if (await probeIndexedDbAvailable()) {
+    return indexedDBLocalPersistence;
+  }
+  if (probeStorageWritable(safeGetWebStorage('localStorage'))) {
+    return browserLocalPersistence;
+  }
+  if (probeStorageWritable(safeGetWebStorage('sessionStorage'))) {
+    return browserSessionPersistence;
+  }
+  if (
+    typeof window !== 'undefined' &&
+    shouldAttemptConfiguredExpressApi(window.location?.hostname || '')
+  ) {
+    return ServerCookiePersistence as unknown as Persistence;
+  }
+  return inMemoryPersistence;
+}
+
 /**
- * Explicitly configures Firebase Auth persistence with `indexedDBLocalPersistence`
- * (gracefully falling back to local/session storage only if IndexedDB is blocked),
- * returning a shared memoized promise per Auth instance so it completes before any
- * `onAuthStateChanged` / `onIdTokenChanged` observers are attached.
+ * Applies the user's "Keep me signed in" choice before login/signup without
+ * ever switching Firebase Auth to a blocked/unavailable storage backend.
+ */
+export async function applyKeepSignedInPersistence(
+  authInstance: AuthStateReadyCapable | Auth,
+  keepSignedIn: boolean,
+  deps: { setPersistenceFn?: typeof setPersistence } = {}
+): Promise<void> {
+  setKeepSignedInPreference(keepSignedIn);
+
+  if (!keepSignedIn) {
+    await clearServerSessionCookie();
+  }
+
+  if (!deps.setPersistenceFn && !canConfigurePersistence(authInstance)) {
+    return;
+  }
+
+  if (!deps.setPersistenceFn) {
+    const currentType = (authInstance as { _getPersistenceType?: () => string })._getPersistenceType?.();
+    if (keepSignedIn && currentType === 'LOCAL') {
+      return;
+    }
+    if (!keepSignedIn && (currentType === 'SESSION' || currentType === 'NONE')) {
+      return;
+    }
+  }
+
+  const applyPersistence = deps.setPersistenceFn || setPersistence;
+  const targetPersistence = await resolveRuntimeAvailablePersistence(keepSignedIn);
+  try {
+    await applyPersistence(authInstance as Auth, targetPersistence);
+  } catch {
+    if (targetPersistence !== inMemoryPersistence) {
+      await applyPersistence(authInstance as Auth, inMemoryPersistence).catch(() => undefined);
+    }
+  }
+}
+
+/**
+ * Ensures Firebase Auth persistence is configured safely without overwriting
+ * an already-initialized multi-layer persistence hierarchy with broken IndexedDB.
  */
 export function ensureAuthPersistenceConfigured(
   authInstance: AuthStateReadyCapable | Auth,
@@ -477,22 +724,50 @@ export function ensureAuthPersistenceConfigured(
       return;
     }
 
-    const applyPersistence = deps.setPersistenceFn || setPersistence;
-    const primary = deps.primaryPersistence || indexedDBLocalPersistence;
-    const fallbacks = deps.fallbackPersistences || [
-      browserLocalPersistence,
-      browserSessionPersistence,
-    ];
-    const checkIdb = deps.isIndexedDbSupportedFn || isIndexedDbSupported;
+    if (hasCustomDeps) {
+      const applyPersistence = deps.setPersistenceFn || setPersistence;
+      const primary = deps.primaryPersistence || indexedDBLocalPersistence;
+      const fallbacks = deps.fallbackPersistences || [
+        browserLocalPersistence,
+        browserSessionPersistence,
+        ServerCookiePersistence as unknown as Persistence,
+      ];
+      const checkIdb = deps.isIndexedDbSupportedFn || isIndexedDbSupported;
 
-    const candidates = checkIdb() ? [primary, ...fallbacks] : [...fallbacks, primary];
+      const candidates = checkIdb() ? [primary, ...fallbacks] : [...fallbacks, primary];
 
-    for (const candidate of candidates) {
-      try {
-        await applyPersistence(authInstance as Auth, candidate);
-        return;
-      } catch {
-        // Try next persistence candidate if this browser context blocks storage
+      for (const candidate of candidates) {
+        try {
+          await applyPersistence(authInstance as Auth, candidate);
+          return;
+        } catch {
+          // Try next persistence candidate if this browser context blocks storage
+        }
+      }
+      return;
+    }
+
+    // Real runtime: wait for initializeAuth's internal persistence resolution first
+    // so we never clobber a restored ServerCookiePersistence or localStorage session.
+    const internalInitPromise = (authInstance as { _initializationPromise?: Promise<unknown> })
+      ._initializationPromise;
+    if (internalInitPromise && typeof internalInitPromise.then === 'function') {
+      await internalInitPromise.catch(() => undefined);
+    }
+
+    const keepSignedIn = getKeepSignedInPreference();
+    const currentType = (authInstance as { _getPersistenceType?: () => string })._getPersistenceType?.();
+
+    if (!keepSignedIn && currentType !== 'SESSION' && currentType !== 'NONE') {
+      await applyKeepSignedInPersistence(authInstance, false);
+      return;
+    }
+
+    // Only repair if Auth fell back to NONE (inMemory) even though a persistent layer is actually available
+    if (keepSignedIn && currentType === 'NONE') {
+      const betterPersistence = await resolveRuntimeAvailablePersistence(true);
+      if (betterPersistence !== inMemoryPersistence) {
+        await setPersistence(authInstance as Auth, betterPersistence).catch(() => undefined);
       }
     }
   };
@@ -584,5 +859,6 @@ export async function waitForAuthStateReady(
 export function resetServerCookieSessionCacheForTest(): void {
   lastSyncedSessionKey = null;
   inFlightSessionSync = null;
+  inMemoryKeepSignedIn = null;
   serverCookieMemoryCache.clear();
 }

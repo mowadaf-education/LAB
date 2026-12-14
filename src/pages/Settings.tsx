@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { ROUTES } from '../config/routes';
 import { queryClient } from '../lib/queryClient';
 import {
@@ -1437,7 +1438,12 @@ export default function SettingsPage() {
           <h2 className="text-4xl font-black text-primary tracking-tight mb-2">الإعدادات المركزية</h2>
           <p className="text-secondary text-lg opacity-80">تحكم كامل في بيئة العمل، الهوية المهنية، والتنظيم التربوي للمؤسسة.</p>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <PageActionsSlot
+            appearance="soft-2xl"
+            buttonClassName="px-5 py-3 rounded-2xl font-bold text-sm"
+            className="gap-3"
+          />
           <button
             onClick={handleLogout}
             className="flex items-center gap-2 px-6 py-3 rounded-2xl font-bold text-red-600 bg-red-50 hover:bg-red-100 transition-all border border-red-100"

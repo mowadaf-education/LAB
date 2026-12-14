@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { ROUTES } from '../../config/routes';
+import { PageActionsSlot } from '../../components/layout/PageActionsSlot';
 
 export interface DashboardQuickAction {
   title: string;
@@ -94,6 +95,11 @@ export const DashboardHero: React.FC<DashboardHeroProps> = ({
               <FileText size={15} className="text-primary shrink-0" />
               <span>تقرير يومي</span>
             </button>
+
+            <PageActionsSlot
+              buttonClassName="px-3.5 py-2 min-h-[40px] rounded-xl bg-surface-container-low border border-outline/15 text-primary text-xs font-bold hover:bg-surface-container duration-150"
+              className="gap-2"
+            />
 
             <button
               type="button"

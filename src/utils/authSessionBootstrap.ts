@@ -34,10 +34,12 @@ export interface StorageLike {
 
 function resolveStorage(storage?: StorageLike | null): StorageLike | null {
   if (storage !== undefined) return storage;
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return window.localStorage;
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage || null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 export function clearUserScopedStorage(storage?: StorageLike | null): void {

@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useRegisterPageAi } from '../context/PageAiContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import {
   Monitor,
   Search,
@@ -272,7 +273,7 @@ export default function TechInventory({ isNested = false }: { isNested?: boolean
             <p className="text-on-surface/60 text-xl font-bold">مراقبة حالة <span className="text-primary italic">المعايرة والمواصفات</span> التقنية</p>
           </div>
           
-          <div className="flex items-center gap-4 relative z-10">
+          <div className="flex flex-wrap items-center gap-3 relative z-10">
             <div className="flex bg-surface/50 backdrop-blur-sm p-1 rounded-full border border-outline/10 shadow-lg">
               <button 
                 onClick={() => setFilterType('all')}
@@ -304,6 +305,11 @@ export default function TechInventory({ isNested = false }: { isNested?: boolean
               />
               <Search className="absolute right-4 top-1/2 -translate-y-1/2 text-outline" size={20} />
             </div>
+            <PageActionsSlot
+              appearance="pill"
+              buttonClassName="bg-surface text-primary border border-outline/10 px-5 py-3.5 rounded-full font-black text-xs shadow-lg hover:bg-primary/5"
+              className="gap-3"
+            />
             <button 
               onClick={() => navigate(ROUTES.EQUIPMENT)}
               className="bg-primary text-on-primary w-14 h-14 rounded-full font-black flex items-center justify-center shadow-2xl shadow-primary/30 hover:bg-primary-container transition-all active:scale-95"

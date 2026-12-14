@@ -25,6 +25,7 @@ export const ROUTES = {
   GLASSWARE_STORE: '/glassware-store',
   EQUIPMENT: '/equipment',
   INVENTORY_CARDS: '/inventory-cards',
+  OFFICIAL_REGISTRIES: '/official-registries',
   CHEMICAL_STORAGE: '/chemical-storage',
   TECH_INVENTORY: '/tech-inventory',
   CONSUMABLES_SDS: '/consumables-sds',

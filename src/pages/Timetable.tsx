@@ -26,6 +26,7 @@ import { useFeedback } from '../context/FeedbackContext';
 import { useSchool } from '../context/SchoolContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { doTimeRangesOverlap } from '../utils/labReadiness';
 import { PDFService } from '../services/pdfService';
 import { PrintService } from '../services/printService';
@@ -298,6 +299,11 @@ export default function Timetable() {
             <ArrowLeft size={18} />
             <span>العودة للفضاء البيداغوجي</span>
           </button>
+          <PageActionsSlot
+            appearance="soft-2xl"
+            buttonClassName="bg-surface text-primary border border-outline/15 px-5 py-3.5 rounded-2xl font-black text-sm shadow-sm hover:bg-primary/5"
+            className="gap-3"
+          />
           <button
             type="button"
             onClick={() => openCreateModal()}

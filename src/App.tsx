@@ -87,6 +87,7 @@ const ActivityRequest = React.lazy(() => import('./pages/ActivityRequest'));
 const LoanRequest = React.lazy(() => import('./pages/LoanRequest'));
 const EquipmentScrapping = React.lazy(() => import('./pages/EquipmentScrapping'));
 const InventoryCardsRegistry = React.lazy(() => import('./pages/InventoryCardsRegistry'));
+const OfficialRegistries = React.lazy(() => import('./pages/OfficialRegistries'));
 const QRPrintCenter = React.lazy(() => import('./pages/QRPrintCenter'));
 const StudentGroups = React.lazy(() => import('./pages/StudentGroups'));
 const BudgetPurchases = React.lazy(() => import('./pages/BudgetPurchases'));
@@ -288,6 +289,7 @@ function AppRoutes({
                 <Route path={ROUTES.CHEMICALS.substring(1)} element={<Chemicals />} />
                 <Route path={ROUTES.EQUIPMENT.substring(1)} element={<Equipment />} />
                 <Route path={ROUTES.INVENTORY_CARDS.substring(1)} element={<InventoryCardsRegistry />} />
+                <Route path={ROUTES.OFFICIAL_REGISTRIES.substring(1)} element={<OfficialRegistries />} />
                 <Route path={ROUTES.TECH_INVENTORY.substring(1)} element={<TechInventory />} />
                 <Route path={ROUTES.GLASSWARE_BREAKAGE.substring(1)} element={<GlasswareBreakage />} />
                 <Route path={ROUTES.GLASSWARE_STORE.substring(1)} element={<GlasswareStore />} />

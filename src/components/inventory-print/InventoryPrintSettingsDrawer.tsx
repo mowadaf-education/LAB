@@ -36,11 +36,16 @@ import {
   PrintHeaderStyleOption,
   getPaperFormatCapabilities,
   calculatePrintMetrics,
-  getItemCategoryBilingual,
+  INVENTORY_CATEGORIES_1963,
+  CATEGORY_C_SECTIONS_1963,
+  CATEGORY_A_SECTIONS_1963,
+  SPECIAL_CATEGORY_SECTIONS_1963,
+  resolveInventoryCardClassification,
   resolveInventoryCardDesignations,
 } from '../../services/inventoryCardPrintService';
 
 export interface DidacticOverridesState {
+  registryName?: string;
   designationAr?: string;
   designationFr?: string;
   fichier: string;
@@ -1508,14 +1513,15 @@ export default function InventoryPrintSettingsDrawer({
                         <button
                           type="button"
                           onClick={() => {
-                            const suggested = getItemCategoryBilingual(currentItem.name) || 'وسائل تعليمية / Matériel didactique';
+                            const resolvedClass = resolveInventoryCardClassification(currentItem);
                             const resolvedNames = resolveInventoryCardDesignations(currentItem);
                             setDidacticOverrides(prev => ({
                               ...prev,
-                              designationAr: prev.designationAr || (!resolvedNames.isBlank ? resolvedNames.ar : ''),
+                              registryName: prev.registryName || (!resolvedNames.isBlank ? resolvedNames.registryName : ''),
+                              designationAr: prev.designationAr || (!resolvedNames.isBlank ? resolvedNames.approvedAr : ''),
                               designationFr: prev.designationFr || (!resolvedNames.isBlank ? resolvedNames.fr : ''),
-                              fichier: prev.fichier || suggested,
-                              section: prev.section || 'مخبر العلوم / Labo Sciences',
+                              fichier: prev.fichier || resolvedClass.fichier,
+                              section: prev.section || resolvedClass.section,
                               affectation: prev.affectation || currentItem.location || 'مخبر الوسائل التعليمية',
                             }));
                           }}
@@ -1526,6 +1532,7 @@ export default function InventoryPrintSettingsDrawer({
                         <button
                           type="button"
                           onClick={() => setDidacticOverrides({
+                            registryName: '',
                             designationAr: '',
                             designationFr: '',
                             fichier: '',
@@ -1542,39 +1549,178 @@ export default function InventoryPrintSettingsDrawer({
                       </div>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <input
-                        type="text"
-                        dir="rtl"
-                        placeholder="التسمية بالعربية — DÉSIGNATION (AR)"
-                        value={didacticOverrides.designationAr || ''}
-                        onChange={(e) => setDidacticOverrides(prev => ({ ...prev, designationAr: e.target.value }))}
-                        className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface-container-low text-[11px] font-bold outline-none focus:border-primary"
-                      />
-                      <input
-                        type="text"
-                        dir="ltr"
-                        placeholder="DÉSIGNATION (FR) — LETTRES CAPITALES"
-                        value={didacticOverrides.designationFr || ''}
-                        onChange={(e) => setDidacticOverrides(prev => ({ ...prev, designationFr: e.target.value }))}
-                        className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface-container-low text-[11px] font-bold uppercase text-left outline-none focus:border-primary"
-                      />
+                    <div className="space-y-1.5 p-2 rounded-xl bg-surface-container-low/60 border border-outline/10">
+                      <span className="text-[10.5px] font-black text-on-surface/80 block">
+                        التعيين / DÉSIGNATION (أحرف طباعية كبيرة)
+                      </span>
+                      <label className="block space-y-0.5">
+                        <span className="text-[10px] font-bold text-on-surface/65">
+                          التسمية حسب سجل الجرد العام (تعيين الشيء)
+                        </span>
+                        <input
+                          type="text"
+                          dir="auto"
+                          placeholder="كما وردت في سجل الجرد العام"
+                          value={didacticOverrides.registryName || ''}
+                          onChange={(e) => setDidacticOverrides(prev => ({ ...prev, registryName: e.target.value }))}
+                          className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface text-[11px] font-bold outline-none focus:border-primary"
+                        />
+                      </label>
+                      <label className="block space-y-0.5">
+                        <span className="text-[10px] font-bold text-on-surface/65">
+                          التسمية المعتمدة (عربي)
+                        </span>
+                        <input
+                          type="text"
+                          dir="rtl"
+                          placeholder="التسمية المعتمدة باللغة العربية"
+                          value={didacticOverrides.designationAr || ''}
+                          onChange={(e) => setDidacticOverrides(prev => ({ ...prev, designationAr: e.target.value }))}
+                          className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface text-[11px] font-bold outline-none focus:border-primary"
+                        />
+                      </label>
+                      <label className="block space-y-0.5">
+                        <span className="text-[10px] font-bold text-on-surface/65">
+                          التسمية بالفرنسية (Lettres Capitales)
+                        </span>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          placeholder="DÉSIGNATION EN LETTRES CAPITALES"
+                          value={didacticOverrides.designationFr || ''}
+                          onChange={(e) => setDidacticOverrides(prev => ({ ...prev, designationFr: e.target.value }))}
+                          className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface text-[11px] font-bold uppercase text-left outline-none focus:border-primary"
+                        />
+                      </label>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="space-y-1.5 p-2 rounded-xl bg-surface-container-low/60 border border-outline/10">
+                      <span className="text-[10.5px] font-black text-on-surface/80 block">
+                        الفهرس والفرع (منشور 13 ديسمبر 1963 — TE SD 10 N 2145)
+                      </span>
+                      {(() => {
+                        const liveClass = resolveInventoryCardClassification(currentItem, {
+                          fichier: didacticOverrides.fichier,
+                          section: didacticOverrides.section,
+                        });
+                        return (
+                          <div className="p-2 rounded-lg bg-primary/5 border border-primary/15 text-[10px] leading-snug space-y-0.5">
+                            <div className="flex items-center justify-between gap-2 font-black text-primary">
+                              <span>{liveClass.fichierAr}</span>
+                              <span dir="ltr" className="font-mono text-[9.5px]">{liveClass.sectionCode}</span>
+                            </div>
+                            <div className="text-on-surface/75 font-bold">
+                              {liveClass.sectionsScopeAr} · {liveClass.copiesNoteAr} ({liveClass.cardColorAr})
+                            </div>
+                            <div className="text-on-surface/55 font-medium" dir="ltr">
+                              Format 13,5 × 21 cm · {liveClass.copiesNoteFr} ({liveClass.cardColorFr})
+                            </div>
+                          </div>
+                        );
+                      })()}
+                      <label className="block space-y-0.5">
+                        <span className="text-[10px] font-bold text-on-surface/65">الفهرس / Fichier (A · B · C · D)</span>
+                        <select
+                          aria-label="الفهرس / Fichier"
+                          value={
+                            !didacticOverrides.fichier
+                              ? ''
+                              : Object.values(INVENTORY_CATEGORIES_1963).some((c) => c.displayBilingual === didacticOverrides.fichier)
+                                ? didacticOverrides.fichier
+                                : '__custom__'
+                          }
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (v === '__custom__') return;
+                            setDidacticOverrides(prev => {
+                              const next = { ...prev, fichier: v };
+                              if (v === INVENTORY_CATEGORIES_1963.B.displayBilingual) {
+                                next.section = SPECIAL_CATEGORY_SECTIONS_1963[0].displayBilingual;
+                              } else if (v === INVENTORY_CATEGORIES_1963.D.displayBilingual && !prev.section) {
+                                next.section = SPECIAL_CATEGORY_SECTIONS_1963[1].displayBilingual;
+                              }
+                              return next;
+                            });
+                          }}
+                          className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface text-[10.5px] font-bold outline-none focus:border-primary cursor-pointer"
+                        >
+                          <option value="">تلقائي (الفئة جـ — الوسائل التعليمية C1 إلى C11+)</option>
+                          {(['C', 'A', 'B', 'D'] as const).map((code) => {
+                            const cat = INVENTORY_CATEGORIES_1963[code];
+                            return (
+                              <option key={cat.code} value={cat.displayBilingual}>
+                                {cat.dropdownLabel}
+                              </option>
+                            );
+                          })}
+                          {Boolean(didacticOverrides.fichier) &&
+                            !Object.values(INVENTORY_CATEGORIES_1963).some((c) => c.displayBilingual === didacticOverrides.fichier) && (
+                              <option value="__custom__">مخصص: {didacticOverrides.fichier}</option>
+                            )}
+                        </select>
+                      </label>
+
+                      <label className="block space-y-0.5">
+                        <span className="text-[10px] font-bold text-on-surface/65">الفرع / Section (A1–A14 · B · C1–C11+ · D)</span>
+                        <select
+                          aria-label="الفرع / Section"
+                          value={
+                            !didacticOverrides.section
+                              ? ''
+                              : [
+                                  ...CATEGORY_C_SECTIONS_1963,
+                                  ...CATEGORY_A_SECTIONS_1963,
+                                  ...SPECIAL_CATEGORY_SECTIONS_1963,
+                                ].some((s) => s.displayBilingual === didacticOverrides.section)
+                                ? didacticOverrides.section
+                                : '__custom__'
+                          }
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (v === '__custom__') return;
+                            setDidacticOverrides(prev => ({ ...prev, section: v }));
+                          }}
+                          className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface text-[10.5px] font-bold outline-none focus:border-primary cursor-pointer"
+                        >
+                          <option value="">استنتاج تلقائي (C1–C11+ / A1–A14 حسب التجهيز)</option>
+                          <optgroup label="الفئة (جـ) — الوسائل التعليمية (الأقسام C1 إلى C11+)">
+                            {CATEGORY_C_SECTIONS_1963.map((sec) => (
+                              <option key={sec.code} value={sec.displayBilingual}>
+                                {sec.dropdownLabel}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="الفئة (أ) — الأثاث المعتاد (الأقسام A1 إلى A14)">
+                            {CATEGORY_A_SECTIONS_1963.map((sec) => (
+                              <option key={sec.code} value={sec.displayBilingual}>
+                                {sec.dropdownLabel}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="الفئة (ب) والفئة (د) — المكتبة والورشات">
+                            {SPECIAL_CATEGORY_SECTIONS_1963.map((sec) => (
+                              <option key={sec.code} value={sec.displayBilingual}>
+                                {sec.dropdownLabel}
+                              </option>
+                            ))}
+                          </optgroup>
+                          {Boolean(didacticOverrides.section) &&
+                            ![
+                              ...CATEGORY_C_SECTIONS_1963,
+                              ...CATEGORY_A_SECTIONS_1963,
+                              ...SPECIAL_CATEGORY_SECTIONS_1963,
+                            ].some((s) => s.displayBilingual === didacticOverrides.section) && (
+                              <option value="__custom__">مخصص: {didacticOverrides.section}</option>
+                            )}
+                        </select>
+                      </label>
+
                       <input
                         type="text"
-                        placeholder="الفهرس / Fichier"
-                        value={didacticOverrides.fichier}
-                        onChange={(e) => setDidacticOverrides(prev => ({ ...prev, fichier: e.target.value }))}
-                        className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface-container-low text-[11px] font-bold outline-none focus:border-primary"
-                      />
-                      <input
-                        type="text"
-                        placeholder="الفرع / Section"
+                        placeholder="أو أدخل فرعاً إضافياً / مخصصاً (مثال: C12 — الإعلام الآلي / D14 — ورشة الميكانيك)"
                         value={didacticOverrides.section}
                         onChange={(e) => setDidacticOverrides(prev => ({ ...prev, section: e.target.value }))}
-                        className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface-container-low text-[11px] font-bold outline-none focus:border-primary"
+                        className="w-full px-2 py-1.5 rounded-lg border border-outline/15 bg-surface text-[10.5px] font-bold outline-none focus:border-primary"
                       />
                     </div>
                     <input

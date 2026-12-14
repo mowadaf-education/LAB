@@ -53,13 +53,18 @@ import {
   VersoRowDensity,
   getPaperFormatCapabilities,
   calculatePrintMetrics,
-  getItemCategoryBilingual,
+  INVENTORY_CATEGORIES_1963,
+  CATEGORY_C_SECTIONS_1963,
+  CATEGORY_A_SECTIONS_1963,
+  SPECIAL_CATEGORY_SECTIONS_1963,
+  resolveInventoryCardClassification,
   resolveInventoryCardDesignations,
 } from '../services/inventoryCardPrintService';
 import InventoryCardPrintModal from '../components/InventoryCardPrintModal';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { useFeedback } from '../context/FeedbackContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { 
   getDateNumeric, 
   getSerialNumeric, 
@@ -78,6 +83,8 @@ interface InventoryItem {
   id: string;
   serialNumber: string;
   name: string;
+  registryName?: string;
+  designationAr?: string;
   type?: Equipment['type'];
   smartNameAr?: string;
   smartDescriptionAr?: string;
@@ -147,6 +154,9 @@ export default function InventoryCardsRegistry() {
   const cardTemplate: InventoryCardTemplate = 'bilingual_didactic';
   const [lineStyle, setLineStyle] = useState<'dotted' | 'solid'>('dotted');
   const [didacticDefaults, setDidacticDefaults] = useState({
+    registryName: '',
+    designationAr: '',
+    designationFr: '',
     fichier: '',
     section: '',
     affectation: '',
@@ -210,6 +220,7 @@ export default function InventoryCardsRegistry() {
           id: data.id,
           serialNumber: data.serialNumber || '',
           name: data.smartNameAr || data.name || '',
+          registryName: data.name || '',
           type: data.type,
           smartNameAr: data.smartNameAr,
           smartDescriptionAr: data.smartDescriptionAr,
@@ -631,7 +642,7 @@ export default function InventoryCardsRegistry() {
   // Open unified Algerian official print preview modal
   const handleOpenUnifiedPreview = () => {
     openPrintPreview({
-      title: 'سجل بطاقات الجرد العام للوسائل والتجهيزات التعليمية',
+      title: 'بطاقات الجرد العام للوسائل والتجهيزات التعليمية',
       subtitle: `${directorate} • ${formatSchoolWithCommune(schoolName, commune)} • السنة الدراسية: ${academicYear || '2026/2027'}`,
       type: 'table',
       headers: [
@@ -687,7 +698,7 @@ export default function InventoryCardsRegistry() {
       ];
 
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'سجل بطاقات الجرد');
+      XLSX.utils.book_append_sheet(wb, ws, 'بطاقات الجرد');
       XLSX.writeFile(wb, `سجل_بطاقات_الجرد_${schoolName || 'المؤسسة'}_${new Date().toISOString().split('T')[0]}.xlsx`);
       notify(`تم تصدير ${effectivePrintableItems.length} بطاقة إلى Excel بنجاح`, 'success');
     } catch (e) {
@@ -716,14 +727,42 @@ export default function InventoryCardsRegistry() {
     }
   };
 
+  const applyDidacticDefaultsToItem = (it: InventoryItem) => ({
+    ...it,
+    registryName: didacticDefaults.registryName.trim() || it.registryName || undefined,
+    designationAr: didacticDefaults.designationAr.trim() || it.designationAr || undefined,
+    designationFr: didacticDefaults.designationFr.trim() || it.designationFr || undefined,
+    fichier: didacticDefaults.fichier.trim() || undefined,
+    section: didacticDefaults.section.trim() || undefined,
+    affectation: didacticDefaults.affectation.trim() || undefined,
+  });
+
   // Export Standalone HTML Print Package
   const handleExportHtmlCards = () => {
     try {
       const effectiveScope: PrintScope = printModalMode === 'blank' ? 'single' : printScope;
       const isTableOut = effectiveScope === 'table';
+      const exportItems = printModalMode === 'blank'
+        ? [{
+            id: 'blank',
+            serialNumber: '',
+            name: '',
+            foundationalInventory: '',
+            decennialReview: '',
+            totalQuantity: 0,
+            supplier: '',
+            price: '',
+            location: '',
+            status: '',
+            notes: '',
+            ...(didacticDefaults.fichier.trim() ? { fichier: didacticDefaults.fichier.trim() } : {}),
+            ...(didacticDefaults.section.trim() ? { section: didacticDefaults.section.trim() } : {}),
+            ...(didacticDefaults.affectation.trim() ? { affectation: didacticDefaults.affectation.trim() } : {}),
+          }]
+        : effectivePrintableItems.map(applyDidacticDefaultsToItem);
       downloadInventoryCardsHtml(
         {
-          items: effectivePrintableItems,
+          items: exportItems,
           paperFormat,
           printSides,
           printScope: effectiveScope,
@@ -809,13 +848,6 @@ export default function InventoryCardsRegistry() {
       setPrintingItem(null);
     }
 
-    const applyDidacticDefaults = (it: InventoryItem) => ({
-      ...it,
-      fichier: didacticDefaults.fichier.trim() || undefined,
-      section: didacticDefaults.section.trim() || undefined,
-      affectation: didacticDefaults.affectation.trim() || undefined,
-    });
-
     let targetItems: InventoryItem[];
     if (printModalMode === 'blank') {
       targetItems = [{
@@ -835,11 +867,11 @@ export default function InventoryCardsRegistry() {
         ...(didacticDefaults.affectation.trim() ? { affectation: didacticDefaults.affectation.trim() } : {}),
       }];
     } else if (scope === 'table' || scope === 'all') {
-      targetItems = effectivePrintableItems.map(applyDidacticDefaults);
+      targetItems = effectivePrintableItems.map(applyDidacticDefaultsToItem);
     } else {
       const found = selectedSingleItemId ? effectivePrintableItems.find(i => i.id === selectedSingleItemId) : null;
       const single = item || found || (effectivePrintableItems[selectedPreviewIndex] ? effectivePrintableItems[selectedPreviewIndex] : printingItem || effectivePrintableItems[0]);
-      targetItems = single ? [applyDidacticDefaults(single)] : [];
+      targetItems = single ? [applyDidacticDefaultsToItem(single)] : [];
     }
 
     const effectiveScope: PrintScope = printModalMode === 'blank' ? 'single' : scope;
@@ -948,7 +980,7 @@ export default function InventoryCardsRegistry() {
 
   useRegisterPageActions({
     pageId: 'inventory-cards',
-    title: 'سجل بطاقات الجرد',
+    title: 'بطاقات الجرد',
     subtitle: `${effectivePrintableItems.length} بطاقة جاهزة • ${paperFormat}`,
     onPrintPreview: openBatchPreview,
     printPreviewLabel: 'معاينة البطاقات (النافذة المخصصة)',
@@ -1230,7 +1262,7 @@ export default function InventoryCardsRegistry() {
                 <div className="text-center">
                   <div className="text-sm font-black whitespace-nowrap">الجمهورية الجزائرية الديمقراطية الشعبية</div>
                   <div className="text-xs font-bold">وزارة التربية الوطنية</div>
-                  <div className="text-base font-black mt-1 underline decoration-double">سجل بطاقات الجرد العام للوسائل التعليمية</div>
+                  <div className="text-base font-black mt-1 underline decoration-double">بطاقات الجرد العام للوسائل التعليمية</div>
                 </div>
                 <div className="text-left text-xs font-bold">
                   السنة الدراسية: {academicYear || '2026/2027'}<br />
@@ -1294,9 +1326,10 @@ export default function InventoryCardsRegistry() {
              ----------------------------------------------------------- */
           <div>
             {itemsToPrint.map((item) => {
-              const isBlankFallback = printModalMode === 'blank' || (!item.name?.trim() && !item.serialNumber?.trim());
-              const fichierVal = didacticDefaults.fichier.trim() || (isBlankFallback ? '' : getItemCategoryBilingual(item.name));
-              const sectionVal = didacticDefaults.section.trim() || (isBlankFallback ? '' : 'مخبر العلوم / Labo Sciences');
+              const isBlankFallback = printModalMode === 'blank' || (!item.name?.trim() && !item.registryName?.trim() && !item.serialNumber?.trim());
+              const classification = !isBlankFallback
+                ? resolveInventoryCardClassification(item, didacticDefaults)
+                : null;
               const affectationVal = didacticDefaults.affectation.trim() || item.location || '';
               const lineBorderStyle = lineStyle === 'solid' ? 'border-solid' : 'border-dotted';
 
@@ -1347,34 +1380,47 @@ export default function InventoryCardsRegistry() {
                         <table className="w-full border-collapse border border-black text-center table-fixed">
                           <thead>
                             <tr>
-                              <th className="bg-[#eef1ec] border border-black py-1 px-1 text-[6.5pt] font-extrabold w-[22%]">
+                              <th className="bg-[#eef1ec] border border-black py-1 px-1 text-[6.5pt] font-extrabold w-[26%]">
                                 الفهرس<span className="block text-[5.5pt] text-gray-700" dir="ltr">Fichier</span>
                               </th>
-                              <th className="bg-[#eef1ec] border border-black py-1 px-1 text-[6.5pt] font-extrabold w-[24%]">
+                              <th className="bg-[#eef1ec] border border-black py-1 px-1 text-[6.5pt] font-extrabold w-[28%]">
                                 الفرع<span className="block text-[5.5pt] text-gray-700" dir="ltr">Section</span>
                               </th>
-                              <th className="bg-[#eef1ec] border border-black py-1 px-1 text-[6.5pt] font-extrabold w-[26%]">
+                              <th className="bg-[#eef1ec] border border-black py-1 px-1 text-[6.5pt] font-extrabold w-[21%]">
                                 رقم الجرد<span className="block text-[5.5pt] text-gray-700" dir="ltr">N° d'inventaire</span>
                               </th>
-                              <th className="bg-[#eef1ec] border border-black py-1 px-1 text-[6.5pt] font-extrabold w-[28%]">
+                              <th className="bg-[#eef1ec] border border-black py-1 px-1 text-[6.5pt] font-extrabold w-[25%]">
                                 ختم المؤسسة<span className="block text-[5.5pt] text-gray-700" dir="ltr">Cachet de l'établissement</span>
                               </th>
                             </tr>
                           </thead>
                           <tbody>
                             <tr>
-                              <td className="border border-black p-1 text-[7pt] font-black h-[38px] align-middle">
-                                {fichierVal || '............'}
+                              <td className="border border-black p-1 text-[6.5pt] font-black h-[38px] align-middle leading-tight">
+                                {classification ? (
+                                  <div className="flex flex-col items-center justify-center gap-0.5">
+                                    <span>{classification.fichierAr}</span>
+                                    <span className="text-[5.2pt] text-slate-700 font-bold">{classification.sectionsScopeAr}</span>
+                                    {classification.fichierFr && (
+                                      <span className="text-[5.2pt] text-gray-700 font-bold" dir="ltr">{classification.fichierFr}</span>
+                                    )}
+                                  </div>
+                                ) : '............'}
                               </td>
-                              <td className="border border-black p-1 text-[7pt] font-black h-[38px] align-middle">
-                                {sectionVal || '............'}
+                              <td className="border border-black p-1 text-[6.5pt] font-black h-[38px] align-middle leading-tight">
+                                {classification ? (
+                                  <div className="flex flex-col items-center justify-center gap-0.5">
+                                    <span>{classification.sectionAr}</span>
+                                    {classification.sectionFr && (
+                                      <span className="text-[5.2pt] text-gray-700 font-bold" dir="ltr">{classification.sectionFr}</span>
+                                    )}
+                                  </div>
+                                ) : '............'}
                               </td>
                               <td className="border border-black p-1 text-[9pt] font-black font-mono h-[38px] align-middle">
                                 {isBlankFallback ? '............' : item.serialNumber}
                               </td>
-                              <td className="border border-black p-1 h-[38px] align-middle text-center">
-                                <span className="text-[6pt] text-gray-500">الختم الرسمي / Cachet</span>
-                              </td>
+                              <td className="border border-black p-1 h-[38px] align-middle text-center" />
                             </tr>
                           </tbody>
                         </table>
@@ -1386,16 +1432,46 @@ export default function InventoryCardsRegistry() {
                           </div>
                           <div className="p-2 flex-1 flex flex-col justify-center">
                             {isBlankFallback ? (
-                              <div className={`w-full border-b ${lineBorderStyle} border-gray-600 h-4`} />
+                              <div className="w-full space-y-1.5">
+                                <div className="flex items-baseline gap-1.5">
+                                  <span className="text-[5.5pt] font-bold text-slate-600 whitespace-nowrap">التسمية حسب سجل الجرد العام (تعيين الشيء):</span>
+                                  <div className={`flex-1 border-b ${lineBorderStyle} border-gray-600 h-3`} />
+                                </div>
+                                <div className="flex items-baseline gap-1.5">
+                                  <span className="text-[5.5pt] font-bold text-slate-600 whitespace-nowrap">التسمية المعتمدة (عربي):</span>
+                                  <div className={`flex-1 border-b ${lineBorderStyle} border-gray-600 h-3`} />
+                                </div>
+                                <div className="flex items-baseline gap-1.5">
+                                  <span className="text-[5.5pt] font-bold text-slate-600 whitespace-nowrap">التسمية بالفرنسية:</span>
+                                  <div className={`flex-1 border-b ${lineBorderStyle} border-gray-600 h-3`} />
+                                </div>
+                              </div>
                             ) : (() => {
-                              const desig = resolveInventoryCardDesignations(item);
+                              const desig = resolveInventoryCardDesignations({
+                                ...item,
+                                registryName: didacticDefaults.registryName.trim() || item.registryName,
+                                designationAr: didacticDefaults.designationAr.trim() || item.designationAr,
+                                designationFr: didacticDefaults.designationFr.trim() || item.designationFr,
+                              });
                               return (
                                 <div className="w-full flex flex-col gap-0.5">
-                                  <div dir="rtl" className="font-black text-[9pt] text-right leading-tight">
-                                    {desig.ar}
+                                  <div className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5">
+                                    <span className="text-[5.5pt] font-bold text-slate-600 whitespace-nowrap">التسمية حسب سجل الجرد العام (تعيين الشيء):</span>
+                                    <div dir="auto" className="font-bold text-[7.5pt] text-slate-800 text-right leading-tight">
+                                      {desig.registryName}
+                                    </div>
                                   </div>
-                                  <div dir="ltr" className="font-extrabold uppercase text-[7.8pt] text-gray-800 text-left leading-tight border-t border-dotted border-slate-300 pt-0.5">
-                                    {desig.fr}
+                                  <div className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5 border-t border-dotted border-slate-300 pt-0.5">
+                                    <span className="text-[5.5pt] font-bold text-slate-600 whitespace-nowrap">التسمية المعتمدة (عربي):</span>
+                                    <div dir="rtl" className="font-black text-[8.5pt] text-right leading-tight">
+                                      {desig.approvedAr}
+                                    </div>
+                                  </div>
+                                  <div className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5 border-t border-dotted border-slate-300 pt-0.5">
+                                    <span className="text-[5.5pt] font-bold text-slate-600 whitespace-nowrap">التسمية بالفرنسية:</span>
+                                    <div dir="ltr" className="font-extrabold uppercase text-[7.5pt] text-gray-800 text-left leading-tight">
+                                      {desig.fr}
+                                    </div>
                                   </div>
                                 </div>
                               );
@@ -1611,7 +1687,7 @@ export default function InventoryCardsRegistry() {
 
           <div className="mt-6 pt-5 border-t border-primary/15 text-center">
             <h2 className="text-2xl sm:text-3xl font-black text-primary tracking-tight">
-              {t('inventory_cards.registry_title', 'سجل بطاقات الجرد - مخبر الوسائل التعليمية')}
+              {t('inventory_cards.registry_title', 'بطاقات الجرد - مخبر الوسائل التعليمية')}
             </h2>
           </div>
         </header>
@@ -1658,6 +1734,10 @@ export default function InventoryCardsRegistry() {
                 <ExternalLink size={14} />
                 <span>سجل الوسائل التعليمية</span>
               </button>
+
+              <PageActionsSlot
+                buttonClassName="px-3.5 py-2.5 rounded-xl bg-surface-container-low hover:bg-surface text-primary border border-outline/15 font-black text-xs"
+              />
             </div>
           </div>
 
@@ -2461,11 +2541,11 @@ export default function InventoryCardsRegistry() {
                   <div role="tabpanel" className="p-4 bg-surface rounded-2xl border border-outline/10 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-black text-primary">
-                        تعبئة افتراضية لشريط الترقيم والتخصيص (اختياري):
+                        تعبئة افتراضية للتعيين والفهرس والفرع (منشور 13 ديسمبر 1963 — TE SD 10 N 2145):
                       </span>
                       <button
                         type="button"
-                        onClick={() => setDidacticDefaults({ fichier: '', section: '', affectation: '' })}
+                        onClick={() => setDidacticDefaults({ registryName: '', designationAr: '', designationFr: '', fichier: '', section: '', affectation: '' })}
                         className="text-xs font-bold text-on-surface/60 hover:text-error cursor-pointer"
                       >
                         إعادة ضبط الحقول
@@ -2476,28 +2556,118 @@ export default function InventoryCardsRegistry() {
                         هذه الحقول مخصصة لنماذج بطاقات الوسائل التعليمية الفردية والمزدوجة (A5 / A4 / A4 مزدوج).
                       </p>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                        <input
-                          type="text"
-                          placeholder="الفهرس / Fichier (اختياري)"
-                          value={didacticDefaults.fichier}
-                          onChange={(e) => setDidacticDefaults(prev => ({ ...prev, fichier: e.target.value }))}
-                          className="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-bold outline-none focus:border-primary"
-                        />
-                        <input
-                          type="text"
-                          placeholder="الفرع / Section (اختياري)"
-                          value={didacticDefaults.section}
-                          onChange={(e) => setDidacticDefaults(prev => ({ ...prev, section: e.target.value }))}
-                          className="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-bold outline-none focus:border-primary"
-                        />
-                        <input
-                          type="text"
-                          placeholder="التخصيص / Affectation (اختياري)"
-                          value={didacticDefaults.affectation}
-                          onChange={(e) => setDidacticDefaults(prev => ({ ...prev, affectation: e.target.value }))}
-                          className="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-bold outline-none focus:border-primary"
-                        />
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          <input
+                            type="text"
+                            placeholder="التسمية حسب سجل الجرد العام (تعيين الشيء)"
+                            value={didacticDefaults.registryName}
+                            onChange={(e) => setDidacticDefaults(prev => ({ ...prev, registryName: e.target.value }))}
+                            className="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-bold outline-none focus:border-primary"
+                          />
+                          <input
+                            type="text"
+                            dir="rtl"
+                            placeholder="التسمية المعتمدة (عربي)"
+                            value={didacticDefaults.designationAr}
+                            onChange={(e) => setDidacticDefaults(prev => ({ ...prev, designationAr: e.target.value }))}
+                            className="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-bold outline-none focus:border-primary"
+                          />
+                          <input
+                            type="text"
+                            dir="ltr"
+                            placeholder="DÉSIGNATION EN FRANÇAIS (CAPITALES)"
+                            value={didacticDefaults.designationFr}
+                            onChange={(e) => setDidacticDefaults(prev => ({ ...prev, designationFr: e.target.value }))}
+                            className="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-bold uppercase text-left outline-none focus:border-primary"
+                          />
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          <select
+                            aria-label="الفهرس / Fichier"
+                            value={
+                              !didacticDefaults.fichier
+                                ? ''
+                                : Object.values(INVENTORY_CATEGORIES_1963).some((c) => c.displayBilingual === didacticDefaults.fichier)
+                                  ? didacticDefaults.fichier
+                                  : '__custom__'
+                            }
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              if (v === '__custom__') return;
+                              setDidacticDefaults(prev => {
+                                const next = { ...prev, fichier: v };
+                                if (v === INVENTORY_CATEGORIES_1963.B.displayBilingual) {
+                                  next.section = SPECIAL_CATEGORY_SECTIONS_1963[0].displayBilingual;
+                                } else if (v === INVENTORY_CATEGORIES_1963.D.displayBilingual && !prev.section) {
+                                  next.section = SPECIAL_CATEGORY_SECTIONS_1963[1].displayBilingual;
+                                }
+                                return next;
+                              });
+                            }}
+                            className="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-bold outline-none focus:border-primary cursor-pointer"
+                          >
+                            <option value="">الفهرس / Fichier: تلقائي (الفئة جـ — C1 إلى C11+)</option>
+                            {(['C', 'A', 'B', 'D'] as const).map((code) => {
+                              const cat = INVENTORY_CATEGORIES_1963[code];
+                              return (
+                                <option key={cat.code} value={cat.displayBilingual}>
+                                  {cat.dropdownLabel}
+                                </option>
+                              );
+                            })}
+                          </select>
+                          <select
+                            aria-label="الفرع / Section"
+                            value={
+                              !didacticDefaults.section
+                                ? ''
+                                : [
+                                    ...CATEGORY_C_SECTIONS_1963,
+                                    ...CATEGORY_A_SECTIONS_1963,
+                                    ...SPECIAL_CATEGORY_SECTIONS_1963,
+                                  ].some((s) => s.displayBilingual === didacticDefaults.section)
+                                  ? didacticDefaults.section
+                                  : '__custom__'
+                            }
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              if (v === '__custom__') return;
+                              setDidacticDefaults(prev => ({ ...prev, section: v }));
+                            }}
+                            className="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-bold outline-none focus:border-primary cursor-pointer"
+                          >
+                            <option value="">الفرع / Section: تلقائي حسب التجهيز</option>
+                            <optgroup label="الفئة (جـ) — الوسائل التعليمية (الأقسام C1 إلى C11+)">
+                              {CATEGORY_C_SECTIONS_1963.map((sec) => (
+                                <option key={sec.code} value={sec.displayBilingual}>
+                                  {sec.dropdownLabel}
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="الفئة (أ) — الأثاث المعتاد (الأقسام A1 إلى A14)">
+                              {CATEGORY_A_SECTIONS_1963.map((sec) => (
+                                <option key={sec.code} value={sec.displayBilingual}>
+                                  {sec.dropdownLabel}
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="الفئة (ب) والفئة (د) — المكتبة والورشات">
+                              {SPECIAL_CATEGORY_SECTIONS_1963.map((sec) => (
+                                <option key={sec.code} value={sec.displayBilingual}>
+                                  {sec.dropdownLabel}
+                                </option>
+                              ))}
+                            </optgroup>
+                          </select>
+                          <input
+                            type="text"
+                            placeholder="التخصيص / Affectation (اختياري)"
+                            value={didacticDefaults.affectation}
+                            onChange={(e) => setDidacticDefaults(prev => ({ ...prev, affectation: e.target.value }))}
+                            className="w-full px-3 py-2 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-bold outline-none focus:border-primary"
+                          />
+                        </div>
                       </div>
                     )}
                   </div>
@@ -3122,7 +3292,7 @@ export default function InventoryCardsRegistry() {
                       إضافة بطاقة جرد جديدة
                     </h3>
                     <p className="text-[11px] font-bold text-on-surface/60">
-                      يُحفظ التجهيز مباشرة في قاعدة بيانات العتاد وسجل بطاقات الجرد
+                      يُحفظ التجهيز مباشرة في قاعدة بيانات العتاد وبطاقات الجرد
                     </p>
                   </div>
                 </div>

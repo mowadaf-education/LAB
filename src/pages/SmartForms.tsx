@@ -19,6 +19,7 @@ import { PDFService } from '../services/pdfService';
 import { useSchool } from '../context/SchoolContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { useFeedback } from '../context/FeedbackContext';
 
 interface FormTemplate {
@@ -174,51 +175,59 @@ export default function SmartForms() {
           <h1 className="text-4xl font-black text-primary tracking-tighter">المولد الذكي للنماذج</h1>
           <p className="text-secondary/70 text-lg font-bold">إنشاء وثائق رسمية مطابقة لمعايير وزارة التربية الوطنية.</p>
         </div>
-        <div className="flex flex-col gap-4 w-full md:w-96">
-          <div className="relative group">
-            <input 
-              type="text"
-              placeholder="اكتب ما تحتاجه (مثلاً: أريد محضر كسر)..."
-              className="w-full bg-surface border-2 border-outline-variant/30 rounded-2xl px-6 py-3.5 pr-12 focus:border-primary transition-all font-bold text-sm shadow-lg outline-none"
-              value={aiQuery}
-              onChange={(e) => setAiQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleFindForm()}
+        <div className="flex flex-col items-start md:items-end gap-3 w-full md:w-auto">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <PageActionsSlot
+              appearance="soft-2xl"
+              buttonClassName="px-4 py-2.5 rounded-2xl text-xs font-bold shadow-sm"
             />
-            <Sparkles className="absolute right-4 top-1/2 -translate-y-1/2 text-primary/40 group-focus-within:text-primary transition-colors" size={20} />
-            <button 
-              onClick={handleFindForm}
-              disabled={isFinding}
-              className="absolute left-2 top-1/2 -translate-y-1/2 p-2 bg-primary text-on-primary rounded-xl"
-            >
-              <FileText size={18} />
-            </button>
           </div>
-          <AnimatePresence>
-            {aiRecommendation && (
-              <motion.div 
-                initial={{ opacity: 0, y: -10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                className="bg-primary/10 border border-primary/20 p-4 rounded-2xl relative"
+          <div className="flex flex-col gap-4 w-full md:w-96">
+            <div className="relative group">
+              <input 
+                type="text"
+                placeholder="اكتب ما تحتاجه (مثلاً: أريد محضر كسر)..."
+                className="w-full bg-surface border-2 border-outline-variant/30 rounded-2xl px-6 py-3.5 pr-12 focus:border-primary transition-all font-bold text-sm shadow-lg outline-none"
+                value={aiQuery}
+                onChange={(e) => setAiQuery(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleFindForm()}
+              />
+              <Sparkles className="absolute right-4 top-1/2 -translate-y-1/2 text-primary/40 group-focus-within:text-primary transition-colors" size={20} />
+              <button 
+                onClick={handleFindForm}
+                disabled={isFinding}
+                className="absolute left-2 top-1/2 -translate-y-1/2 p-2 bg-primary text-on-primary rounded-xl"
               >
-                <button onClick={() => setAiRecommendation(null)} className="absolute top-2 left-2 p-1 hover:bg-primary/10 rounded-full">
-                  <X size={14} />
-                </button>
-                <p className="text-[10px] font-black text-primary uppercase mb-1">توصية المساعد الذكي:</p>
-                <p className="text-xs font-bold text-primary leading-relaxed mb-3">{aiRecommendation.reasoning}</p>
-                <button 
-                  onClick={() => {
-                    const t = TEMPLATES.find(temp => temp.id === aiRecommendation.recommendedPath);
-                    if (t) setSelectedTemplate(t);
-                    setAiRecommendation(null);
-                  }}
-                  className="w-full bg-primary text-on-primary py-2 rounded-xl text-[10px] font-black uppercase tracking-widest shadow-sm"
+                <FileText size={18} />
+              </button>
+            </div>
+            <AnimatePresence>
+              {aiRecommendation && (
+                <motion.div 
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  className="bg-primary/10 border border-primary/20 p-4 rounded-2xl relative"
                 >
-                  استخدام هذا النموذج
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                  <button onClick={() => setAiRecommendation(null)} className="absolute top-2 left-2 p-1 hover:bg-primary/10 rounded-full">
+                    <X size={14} />
+                  </button>
+                  <p className="text-[10px] font-black text-primary uppercase mb-1">توصية المساعد الذكي:</p>
+                  <p className="text-xs font-bold text-primary leading-relaxed mb-3">{aiRecommendation.reasoning}</p>
+                  <button 
+                    onClick={() => {
+                      const t = TEMPLATES.find(temp => temp.id === aiRecommendation.recommendedPath);
+                      if (t) setSelectedTemplate(t);
+                      setAiRecommendation(null);
+                    }}
+                    className="w-full bg-primary text-on-primary py-2 rounded-xl text-[10px] font-black uppercase tracking-widest shadow-sm"
+                  >
+                    استخدام هذا النموذج
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
       </header>
 

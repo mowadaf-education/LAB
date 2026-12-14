@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   WebImageSearchResult,
   dedupeAndRankWebImages,
+  expandEquipmentWebSearchQueries,
   expandGlasswareWebSearchQueries,
   isBlockedIpOrHost,
   isPreferredRasterImageCandidate,
@@ -77,6 +78,21 @@ describe('webImageSearchUtils', () => {
     assert.ok(q4.some((q) => /separatory funnel/i.test(q)));
 
     assert.deepEqual(expandGlasswareWebSearchQueries('   '), []);
+  });
+
+  it('expands general laboratory equipment queries across physics, chemistry, biology, and safety', () => {
+    const microscope = expandEquipmentWebSearchQueries('مجهر ضوئي', '', 'optics');
+    assert.ok(microscope.some((q) => /microscope/i.test(q)));
+    assert.ok(!microscope.some((q) => /glassware/i.test(q)));
+
+    const scope = expandEquipmentWebSearchQueries('راسم الاهتزاز المهبطي', '', 'tech');
+    assert.ok(scope.some((q) => /oscilloscope/i.test(q)));
+
+    const scale = expandEquipmentWebSearchQueries('ميزان إلكتروني حساس', '', 'measurement');
+    assert.ok(scale.some((q) => /balance/i.test(q)));
+
+    const skeleton = expandEquipmentWebSearchQueries('هيكل عظمي تشريحي', '', 'biology');
+    assert.ok(skeleton.some((q) => /skeleton/i.test(q)));
   });
 
   it('filters out non-raster or tiny image candidates and accepts valid lab raster photos', () => {

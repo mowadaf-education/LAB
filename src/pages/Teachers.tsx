@@ -32,6 +32,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Teacher } from '../types/teachers';
 import { useTeachers } from '../hooks/useTeachers';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { useTranslation } from 'react-i18next';
 
 const SUGGESTED_LEVELS_CEM = ['1 متوسط', '2 متوسط', '3 متوسط', '4 متوسط'];
@@ -234,6 +235,9 @@ export default function Teachers() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <PageActionsSlot
+            buttonClassName="bg-surface-container-low text-primary border border-outline/15 px-4 py-2.5 rounded-xl text-sm font-bold hover:bg-surface-container"
+          />
           <button
             type="button"
             onClick={openAddModal}

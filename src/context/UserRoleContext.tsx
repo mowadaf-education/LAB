@@ -462,18 +462,22 @@ export function UserRoleProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (typeof window !== 'undefined') {
-      localStorage.setItem('algeria_lab_school_id', assignedSchoolId);
-      localStorage.setItem('algeria_lab_school_name', input.institution);
-      localStorage.setItem('algeria_lab_directorate', input.directorate);
-      localStorage.setItem('algeria_lab_commune', input.commune);
-      localStorage.setItem('algeria_lab_grade_code', officialGrade?.code || input.gradeCode);
-      localStorage.setItem('algeria_lab_grade_name', officialGrade?.name || input.gradeName);
-      if (resolvedRole === 'lab_manager' && resolvedGradeName) {
-        localStorage.setItem('algeria_lab_job_title', resolvedGradeName);
-        localStorage.setItem('algeria_lab_statutory_grade', resolvedGradeName);
+      try {
+        window.localStorage.setItem('algeria_lab_school_id', assignedSchoolId);
+        window.localStorage.setItem('algeria_lab_school_name', input.institution);
+        window.localStorage.setItem('algeria_lab_directorate', input.directorate);
+        window.localStorage.setItem('algeria_lab_commune', input.commune);
+        window.localStorage.setItem('algeria_lab_grade_code', officialGrade?.code || input.gradeCode);
+        window.localStorage.setItem('algeria_lab_grade_name', officialGrade?.name || input.gradeName);
+        if (resolvedRole === 'lab_manager' && resolvedGradeName) {
+          window.localStorage.setItem('algeria_lab_job_title', resolvedGradeName);
+          window.localStorage.setItem('algeria_lab_statutory_grade', resolvedGradeName);
+        }
+        window.localStorage.setItem('algeria_lab_corps', officialGrade?.corps || input.corps);
+        window.localStorage.setItem('algeria_lab_category', officialGrade?.categoryGroup || input.categoryGroup);
+      } catch {
+        // Ignore restricted storage write errors
       }
-      localStorage.setItem('algeria_lab_corps', officialGrade?.corps || input.corps);
-      localStorage.setItem('algeria_lab_category', officialGrade?.categoryGroup || input.categoryGroup);
       window.dispatchEvent(new Event('school_changed'));
     }
 

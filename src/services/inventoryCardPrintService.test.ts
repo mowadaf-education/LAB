@@ -511,8 +511,47 @@ test('resolveInventoryCardDesignations and التعيين / DÉSIGNATION render 
     printScope: 'single',
     ...SCHOOL_INFO,
   });
+  assert.ok(arOnlyHtml.includes('التسمية حسب سجل الجرد العام (تعيين الشيء):'));
+  assert.ok(arOnlyHtml.includes('التسمية المعتمدة (عربي):'));
+  assert.ok(arOnlyHtml.includes('التسمية بالفرنسية:'));
+  assert.ok(arOnlyHtml.includes('<div class="bd-designation-registry" dir="auto">راسم الاهتزاز المهبطي</div>'));
   assert.ok(arOnlyHtml.includes('<div class="bd-designation-ar" dir="rtl">راسم الاهتزاز المهبطي</div>'));
   assert.ok(arOnlyHtml.includes('<div class="bd-designation-fr" dir="ltr">OSCILLOSCOPE BI-COURBE DE LABORATOIRE</div>'));
+
+  // Distinct raw registry name vs smart approved Arabic name & 1963 C/A/B/D Fichier + Section rendering
+  const splitNamesHtml = generateInventoryCardsHtml({
+    items: [
+      {
+        ...SAMPLE_ITEM,
+        id: 'c1-split',
+        serialNumber: 'C1-015',
+        name: 'أوسيلوسكوب مخبري قديم',
+        registryName: 'أوسيلوسكوب مخبري قديم',
+        smartNameAr: 'راسم الاهتزاز المهبطي الرقمي',
+        fichier: '',
+        section: '',
+      },
+      {
+        ...SAMPLE_ITEM,
+        id: 'b-lib',
+        serialNumber: 'B-008',
+        name: 'قاموس الكيمياء',
+        fichier: 'B',
+        section: '',
+      },
+    ],
+    paperFormat: 'A5',
+    printSides: 'front',
+    printScope: 'all',
+    ...SCHOOL_INFO,
+  });
+  assert.ok(splitNamesHtml.includes('<div class="bd-designation-registry" dir="auto">أوسيلوسكوب مخبري قديم</div>'));
+  assert.ok(splitNamesHtml.includes('<div class="bd-designation-ar" dir="rtl">راسم الاهتزاز المهبطي الرقمي</div>'));
+  assert.ok(splitNamesHtml.includes('الفئة (جـ) — الوسائل التعليمية'));
+  assert.ok(splitNamesHtml.includes('الأقسام C1 إلى C11+'));
+  assert.ok(splitNamesHtml.includes('C1 — الفيزياء والكهرباء والإلكترونيك'));
+  assert.ok(splitNamesHtml.includes('الفئة (ب) — المكتبة'));
+  assert.ok(splitNamesHtml.includes('سلسلة وحيدة (بدون فروع)'));
 
   const blankHtml = generateInventoryCardsHtml({
     items: [
@@ -529,6 +568,10 @@ test('resolveInventoryCardDesignations and التعيين / DÉSIGNATION render 
   });
   assert.equal(blankHtml.includes('class="bd-designation-ar"'), false);
   assert.equal(blankHtml.includes('class="bd-designation-fr"'), false);
+  assert.ok(blankHtml.includes('class="bd-desig-blank-row"'));
+  assert.ok(blankHtml.includes('التسمية حسب سجل الجرد العام (تعيين الشيء):'));
+  assert.ok(blankHtml.includes('التسمية المعتمدة (عربي):'));
+  assert.ok(blankHtml.includes('التسمية بالفرنسية:'));
 });
 
 

@@ -21,7 +21,16 @@ import {
 import { parseLoginIdentifier } from '../utils/authIdentifier';
 import { resolveEmailForLogin } from '../services/authIdentifierService';
 import { beginAuthTransaction, isInIframeSession } from '../utils/authSessionBootstrap';
-import { syncServerSessionCookie, signOutWithSessionCleanup } from '../utils/authPersistence';
+import {
+  applyKeepSignedInPersistence,
+  clearServerSessionCookie,
+  detectRestrictedBrowserStorage,
+  getKeepSignedInPreference,
+  requestIframeStorageAccessSafely,
+  setKeepSignedInPreference,
+  signOutWithSessionCleanup,
+  syncServerSessionCookie,
+} from '../utils/authPersistence';
 import {
   Lock as LockIcon,
   User,
@@ -123,7 +132,15 @@ export default function Login({ onRoleLogin }: LoginProps) {
   const [pendingCred, setPendingCred] = useState<any>(null);
   const [linkingMessage, setLinkingMessage] = useState<string | null>(null);
   const [copiedDomain, setCopiedDomain] = useState(false);
+  const [keepSignedIn, setKeepSignedIn] = useState<boolean>(() => getKeepSignedInPreference());
+  const [restrictedStorageNotice, setRestrictedStorageNotice] = useState<boolean>(false);
   const { isDarkMode, toggleTheme } = useTheme();
+
+  const handleKeepSignedInChange = (checked: boolean) => {
+    setKeepSignedIn(checked);
+    setKeepSignedInPreference(checked);
+    void applyKeepSignedInPersistence(auth, checked);
+  };
 
   useEffect(() => {
     const ua = navigator.userAgent || navigator.vendor || (window as any).opera;
@@ -132,11 +149,17 @@ export default function Login({ onRoleLogin }: LoginProps) {
     if (isFB || isIG) {
       setIsInAppBrowser(true);
     }
+    const storageReport = detectRestrictedBrowserStorage();
+    if (storageReport.inIframe && storageReport.isRestricted) {
+      setRestrictedStorageNotice(true);
+    }
 
     const checkRedirect = async () => {
+      let startedRedirectFlow = false;
       try {
         const result = await getRedirectResult(auth);
         if (result && result.user) {
+          startedRedirectFlow = true;
           if (isMountedRef.current) setLoading(true);
           const releaseTx = beginAuthTransaction();
           let resolvedRole: keyof typeof ROLE_CONFIGS = 'lab_manager';
@@ -159,7 +182,9 @@ export default function Login({ onRoleLogin }: LoginProps) {
           handleAuthError(err, 'google');
         }
       } finally {
-        if (isMountedRef.current) setLoading(false);
+        if (startedRedirectFlow && isMountedRef.current) {
+          setLoading(false);
+        }
       }
     };
     checkRedirect();
@@ -246,14 +271,22 @@ export default function Login({ onRoleLogin }: LoginProps) {
     );
 
     if (typeof window !== 'undefined') {
-      localStorage.setItem('algeria_lab_school_id', claim.schoolId);
-      if (claim.institution) {
-        localStorage.setItem('algeria_lab_school_name', claim.institution);
+      try {
+        window.localStorage.setItem('algeria_lab_school_id', claim.schoolId);
+        if (claim.institution) {
+          window.localStorage.setItem('algeria_lab_school_name', claim.institution);
+        }
+      } catch {
+        // Ignore restricted storage write errors
       }
       window.dispatchEvent(new Event('school_changed'));
     }
 
-    await syncServerSessionCookie(loggedUser);
+    if (keepSignedIn && getKeepSignedInPreference()) {
+      await syncServerSessionCookie(loggedUser);
+    } else {
+      await clearServerSessionCookie();
+    }
     await syncUserRoleFromAuth(loggedUser.uid, loggedUser.email);
     await refreshSchoolData();
     onRoleLogin?.();
@@ -270,11 +303,17 @@ export default function Login({ onRoleLogin }: LoginProps) {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     const releaseTx = beginAuthTransaction();
+    let targetPathToNavigate: string | null = null;
 
     try {
-      await ensureFraudDefenseInitialized();
+      void requestIframeStorageAccessSafely();
+      void ensureFraudDefenseInitialized();
       const result = await signInWithPopup(auth, provider);
+      if (!keepSignedIn) {
+        await applyKeepSignedInPersistence(auth, false);
+      }
       await finalizeVerifiedTeacherSession(result.user, verifiedClaim);
+      targetPathToNavigate = ROUTES.TEACHER_PORTAL;
     } catch (err: any) {
       if (isMountedRef.current) {
         if (err?.code) {
@@ -287,8 +326,8 @@ export default function Login({ onRoleLogin }: LoginProps) {
       releaseTx();
       if (isMountedRef.current) {
         setLoading(false);
-        if (auth.currentUser) {
-          navigate(ROUTES.TEACHER_PORTAL, { replace: true });
+        if (targetPathToNavigate) {
+          navigate(targetPathToNavigate, { replace: true });
         }
       }
     }
@@ -308,8 +347,11 @@ export default function Login({ onRoleLogin }: LoginProps) {
     setSuccessInfo(null);
     setLoading(true);
     const releaseTx = beginAuthTransaction();
+    let targetPathToNavigate: string | null = null;
 
     try {
+      await requestIframeStorageAccessSafely();
+      await applyKeepSignedInPersistence(auth, keepSignedIn);
       await ensureFraudDefenseInitialized();
       let cred;
       if (teacherAuthMode === 'signup' && !verifiedClaim.claimedUid) {
@@ -318,6 +360,7 @@ export default function Login({ onRoleLogin }: LoginProps) {
         cred = await signInWithEmailAndPassword(auth, cleanEmail, teacherPassword);
       }
       await finalizeVerifiedTeacherSession(cred.user, verifiedClaim);
+      targetPathToNavigate = ROUTES.TEACHER_PORTAL;
     } catch (err: any) {
       if (isMountedRef.current) {
         const code = extractAuthErrorCode(err);
@@ -327,6 +370,8 @@ export default function Login({ onRoleLogin }: LoginProps) {
           setError('هذا البريد الإلكتروني مسجل مسبقاً. يرجى اختيار "تسجيل الدخول بحسابي" وإدخال كلمة المرور.');
         } else if (code === 'auth/weak-password') {
           setError('كلمة المرور ضعيفة جداً. يجب أن تتكون من 6 أحرف على الأقل.');
+        } else if (code === 'auth/firebase-app-check-token-is-invalid') {
+          renderAppCheckErrorCard();
         } else {
           const fraudMsg = getFraudDefenseAuthErrorMessage(
             err,
@@ -339,8 +384,8 @@ export default function Login({ onRoleLogin }: LoginProps) {
       releaseTx();
       if (isMountedRef.current) {
         setLoading(false);
-        if (auth.currentUser) {
-          navigate(ROUTES.TEACHER_PORTAL, { replace: true });
+        if (targetPathToNavigate) {
+          navigate(targetPathToNavigate, { replace: true });
         }
       }
     }
@@ -413,6 +458,8 @@ export default function Login({ onRoleLogin }: LoginProps) {
     let targetPathToNavigate: string | null = null;
 
     try {
+      await requestIframeStorageAccessSafely();
+      await applyKeepSignedInPersistence(auth, keepSignedIn);
       await ensureFraudDefenseInitialized();
       if (isLogin) {
         const resolved = await resolveEmailForLogin(email);
@@ -442,7 +489,11 @@ export default function Login({ onRoleLogin }: LoginProps) {
           createdAt: new Date().toISOString()
         }, { merge: true });
 
-        await syncServerSessionCookie(newUser);
+        if (keepSignedIn && getKeepSignedInPreference()) {
+          await syncServerSessionCookie(newUser);
+        } else {
+          await clearServerSessionCookie();
+        }
         const resolvedRole = await syncUserRoleFromAuth(newUser.uid, newUser.email);
         await refreshSchoolData();
         onRoleLogin?.();
@@ -475,11 +526,14 @@ export default function Login({ onRoleLogin }: LoginProps) {
       }
 
       const currentHost = typeof window !== 'undefined' ? window.location.hostname : undefined;
-      const fraudDefenseMsg = code !== 'auth/unauthorized-domain'
-        ? getFraudDefenseAuthErrorMessage(err, currentHost)
-        : null;
+      const fraudDefenseMsg =
+        code !== 'auth/unauthorized-domain' && code !== 'auth/firebase-app-check-token-is-invalid'
+          ? getFraudDefenseAuthErrorMessage(err, currentHost)
+          : null;
 
-      if (fraudDefenseMsg) {
+      if (code === 'auth/firebase-app-check-token-is-invalid') {
+        renderAppCheckErrorCard();
+      } else if (fraudDefenseMsg) {
         setError(fraudDefenseMsg);
       } else if (code === 'auth/unauthorized-domain') {
         setError(
@@ -531,10 +585,18 @@ export default function Login({ onRoleLogin }: LoginProps) {
           setError('تعذر الاتصال بالخادم. يرجى التحقق من اتصالك بالإنترنت.');
         } else if (code === 'auth/user-disabled') {
           setError('تم تعطيل هذا الحساب من قبل إدارة النظام.');
+        } else if (code === 'auth/app-not-authorized' || code === 'auth/invalid-api-key') {
+          setError('التطبيق غير مصرح له باستخدام خدمة المصادقة على هذا النطاق أو المفتاح. يرجى مراجعة إعدادات Firebase.');
+        } else if (code === 'auth/web-storage-unsupported') {
+          setError('المتصفح يحظر تخزين الجلسات حالياً. يرجى تفعيل ملفات تعريف الارتباط أو فتح المنصة في تبويب مستقل.');
         } else if (code === 'auth/internal-error') {
           setError('حدث خطأ داخلي في خدمة المصادقة أو التحقق الأمني. يرجى تحديث الصفحة والمحاولة مجدداً.');
         } else {
-          setError('خطأ في تسجيل الدخول. يرجى التحقق من صحة البريد الإلكتروني وكلمة المرور.');
+          setError(
+            code
+              ? `تعذر تسجيل الدخول (${code}). يرجى التحقق من البيانات أو المحاولة عبر Google.`
+              : 'خطأ في تسجيل الدخول. يرجى التحقق من صحة البريد الإلكتروني وكلمة المرور.'
+          );
         }
       } else {
         if (code === 'auth/email-already-in-use') {
@@ -561,7 +623,11 @@ export default function Login({ onRoleLogin }: LoginProps) {
   };
 
   const handlePostLoginUserSync = async (user: any) => {
-    await syncServerSessionCookie(user);
+    if (getKeepSignedInPreference()) {
+      await syncServerSessionCookie(user);
+    } else {
+      await clearServerSessionCookie();
+    }
     if (pendingCred) {
       try {
         await linkWithCredential(user, pendingCred);
@@ -602,12 +668,66 @@ export default function Login({ onRoleLogin }: LoginProps) {
     }
   };
 
+  const renderAppCheckErrorCard = () => {
+    const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+    const projectId = auth.app.options.projectId || 'education-dz-lab';
+
+    setError(
+      <div className="text-right p-4 bg-error/10 rounded-2xl border border-error/30 space-y-2.5">
+        <div className="flex items-center gap-2 text-error font-black text-xs">
+          <AlertCircle size={18} className="shrink-0" />
+          <span>تعذر التحقق الأمني للتطبيق (Firebase App Check)</span>
+        </div>
+        <p className="text-[11px] text-on-surface/80 leading-relaxed">
+          يرفض خادم Firebase المصادقة على هذا النطاق لأن التحقق من التطبيق (App Check / reCAPTCHA Enterprise) لم يتم اعتماده لهذا النطاق. تأكد من إدراج النطاق التالي في إعدادات reCAPTCHA Enterprise أو مراجعة إعدادات App Check:
+        </p>
+        {currentHost && (
+          <div className="bg-surface p-2 rounded-xl border border-outline/20 font-mono text-[10px] select-all flex items-center justify-between text-left dir-ltr gap-2">
+            <span className="font-bold text-primary truncate">{currentHost}</span>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(currentHost);
+                setCopiedDomain(true);
+                setTimeout(() => setCopiedDomain(false), 3000);
+              }}
+              className="text-[10px] bg-primary hover:bg-primary-container text-on-primary px-2.5 py-1 rounded-lg font-sans font-bold transition-all shrink-0 flex items-center gap-1"
+            >
+              {copiedDomain ? <Check size={12} /> : <Copy size={12} />}
+              <span>{copiedDomain ? 'تم النسخ!' : 'نسخ النطاق'}</span>
+            </button>
+          </div>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+          <a
+            href={`https://console.firebase.google.com/project/${projectId}/appcheck/apps`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="bg-primary text-on-primary py-2 px-3 rounded-xl text-center text-[11px] font-black hover:bg-primary-container transition-colors flex items-center justify-center gap-1.5"
+          >
+            <span>إعدادات App Check</span>
+            <ExternalLink size={12} />
+          </a>
+          <button
+            type="button"
+            onClick={() => handleGoogleLogin(false)}
+            className="bg-surface border border-outline/20 text-primary py-2 px-3 rounded-xl text-center text-[11px] font-black hover:border-primary/40 transition-colors"
+          >
+            جرب الدخول بحساب Google
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   const handleAuthError = (err: any, providerType: 'google' | 'facebook') => {
     const code = extractAuthErrorCode(err);
     console.warn(`${providerType} login notice:`, code || err?.message);
     setLoading(false);
 
-    if (code === 'auth/unauthorized-domain') {
+    if (code === 'auth/firebase-app-check-token-is-invalid') {
+      renderAppCheckErrorCard();
+    } else if (code === 'auth/unauthorized-domain') {
       const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
       const projectId = auth.app.options.projectId || 'education-dz-lab';
 
@@ -699,7 +819,8 @@ export default function Login({ onRoleLogin }: LoginProps) {
     let targetPathToNavigate: string | null = null;
 
     try {
-      await ensureFraudDefenseInitialized();
+      void requestIframeStorageAccessSafely();
+      void ensureFraudDefenseInitialized();
       let loggedUser: any = null;
 
       if (forceRedirect && !isInIframeSession()) {
@@ -720,6 +841,9 @@ export default function Login({ onRoleLogin }: LoginProps) {
       }
 
       if (loggedUser) {
+        if (!keepSignedIn) {
+          await applyKeepSignedInPersistence(auth, false);
+        }
         await handlePostLoginUserSync(loggedUser);
         const resolvedRole = await syncUserRoleFromAuth(loggedUser.uid, loggedUser.email);
         await refreshSchoolData();
@@ -754,7 +878,8 @@ export default function Login({ onRoleLogin }: LoginProps) {
     let targetPathToNavigate: string | null = null;
 
     try {
-      await ensureFraudDefenseInitialized();
+      void requestIframeStorageAccessSafely();
+      void ensureFraudDefenseInitialized();
       let loggedUser: any = null;
 
       if (forceRedirect && !isInIframeSession()) {
@@ -775,6 +900,9 @@ export default function Login({ onRoleLogin }: LoginProps) {
       }
 
       if (loggedUser) {
+        if (!keepSignedIn) {
+          await applyKeepSignedInPersistence(auth, false);
+        }
         await handlePostLoginUserSync(loggedUser);
         const resolvedRole = await syncUserRoleFromAuth(loggedUser.uid, loggedUser.email);
         await refreshSchoolData();
@@ -909,6 +1037,26 @@ export default function Login({ onRoleLogin }: LoginProps) {
             <h3 className="text-lg md:text-xl font-black text-primary font-serif tracking-tight">الأرضية الرقمية للمخابر</h3>
             <p className="text-on-surface/65 font-bold text-xs mt-1">تسجيل الدخول الموحد مع التوجيه الآلي للرتب</p>
           </div>
+
+          {restrictedStorageNotice && (
+            <div className="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-right space-y-2">
+              <div className="flex items-start gap-2 text-amber-800 dark:text-amber-300">
+                <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                <p className="text-[11px] font-bold leading-relaxed">
+                  يقيد إطار المعاينة تخزين المتصفح المحلي. للحفاظ على تسجيل دخولك دون انقطاع عند التحديث، يمكنك فتح المنصة في تبويب مستقل.
+                </p>
+              </div>
+              <a
+                href={typeof window !== 'undefined' ? window.location.href : '#'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full bg-amber-600 hover:bg-amber-700 text-white py-2 px-3 rounded-lg text-[11px] font-black transition-colors flex items-center justify-center gap-1.5"
+              >
+                <ExternalLink size={13} />
+                <span>فتح في تبويب مستقل</span>
+              </a>
+            </div>
+          )}
 
           {/* Institutional Signup Callout */}
           <div className="mb-4 p-3 rounded-xl bg-surface border border-primary/20 flex items-center justify-between gap-3 text-right shadow-xs">
@@ -1132,6 +1280,27 @@ export default function Login({ onRoleLogin }: LoginProps) {
                     </div>
                   )}
 
+                  <label
+                    htmlFor="keep-signed-in"
+                    className="flex items-start gap-2.5 p-2.5 rounded-xl bg-surface border border-outline/15 hover:border-primary/35 transition-colors cursor-pointer select-none text-right"
+                  >
+                    <input
+                      id="keep-signed-in"
+                      type="checkbox"
+                      checked={keepSignedIn}
+                      onChange={(e) => handleKeepSignedInChange(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-outline/30 accent-primary cursor-pointer shrink-0"
+                    />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-xs font-black text-on-surface">
+                        البقاء مسجل الدخول (تذكرني)
+                      </span>
+                      <span className="block text-[10px] font-medium text-on-surface/60 leading-snug">
+                        يحفظ جلستك تلقائياً عند تحديث الصفحة أو إعادة فتح المتصفح
+                      </span>
+                    </span>
+                  </label>
+
                   <button
                     disabled={loading}
                     className="w-full bg-primary hover:bg-primary-container text-on-primary font-black py-3.5 rounded-xl shadow-md active:scale-95 transition-all flex items-center justify-center gap-2 text-sm disabled:opacity-50 mt-2"
@@ -1268,6 +1437,27 @@ export default function Login({ onRoleLogin }: LoginProps) {
                       </span>
                     </div>
                   </div>
+
+                  <label
+                    htmlFor="keep-signed-in-teacher"
+                    className="flex items-start gap-2.5 p-2.5 rounded-xl bg-surface border border-outline/15 hover:border-sky-500/40 transition-colors cursor-pointer select-none text-right"
+                  >
+                    <input
+                      id="keep-signed-in-teacher"
+                      type="checkbox"
+                      checked={keepSignedIn}
+                      onChange={(e) => handleKeepSignedInChange(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-outline/30 accent-sky-600 cursor-pointer shrink-0"
+                    />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-xs font-black text-on-surface">
+                        البقاء مسجل الدخول (تذكرني)
+                      </span>
+                      <span className="block text-[10px] font-medium text-on-surface/60 leading-snug">
+                        يحفظ جلسة الأستاذ تلقائياً عند تحديث الصفحة
+                      </span>
+                    </span>
+                  </label>
 
                   {/* Google Auth Verification */}
                   <button

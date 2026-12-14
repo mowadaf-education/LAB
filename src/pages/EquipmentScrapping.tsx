@@ -33,6 +33,7 @@ import { createEquipmentScrapping } from '../lib/api/equipmentScrapping';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { PDFService } from '../services/pdfService';
 import { confirmGlobal } from '../context/FeedbackContext';
 
@@ -455,6 +456,10 @@ export default function EquipmentScrapping() {
           
           <div className="flex items-center gap-2.5 flex-wrap">
             <button title="إعادة تهيئة النموذج" aria-label="إعادة تهيئة النموذج" onClick={handleReset} className="p-3.5 bg-surface border border-outline/10 text-on-surface/40 rounded-2xl hover:text-primary transition-all active:scale-95 shadow-sm cursor-pointer"><RotateCcw size={20} /></button>
+            <PageActionsSlot
+              appearance="soft-2xl"
+              buttonClassName="px-4 py-3 rounded-2xl font-black text-xs shadow-sm"
+            />
             <button onClick={handleSave} disabled={isSaving} className="px-6 py-3.5 bg-primary text-on-primary rounded-2xl font-black flex items-center gap-2 hover:bg-primary/90 transition-all shadow-md active:scale-95 disabled:opacity-50 text-xs cursor-pointer">
               {isSaving ? <RefreshCw className="animate-spin" size={18} /> : <Save size={18} />}
               <span>حفظ السجل</span>

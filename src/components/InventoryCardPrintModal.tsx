@@ -74,6 +74,7 @@ interface InventoryCardPrintModalProps {
   initialCardBorderStyle?: CardBorderStyle;
   initialVersoRowDensity?: VersoRowDensity;
   initialDidacticOverrides?: {
+    registryName?: string;
     designationAr?: string;
     designationFr?: string;
     fichier?: string;
@@ -132,6 +133,7 @@ export default function InventoryCardPrintModal({
   const [activeSettingsTab, setActiveSettingsTab] = useState<SettingsTabId>('page');
 
   const [didacticOverrides, setDidacticOverrides] = useState<DidacticOverridesState>({
+    registryName: '',
     designationAr: '',
     designationFr: '',
     fichier: '',
@@ -294,6 +296,7 @@ export default function InventoryCardPrintModal({
       setPrincipalTitle(globalSettings.signatures.principalTitle || 'مدير المؤسسة');
       setReserveStampSpace(globalSettings.signatures.reserveStampSpace ?? false);
       setDidacticOverrides({
+        registryName: initialDidacticOverrides?.registryName || '',
         designationAr: initialDidacticOverrides?.designationAr || '',
         designationFr: initialDidacticOverrides?.designationFr || '',
         fichier: initialDidacticOverrides?.fichier || '',
@@ -421,6 +424,7 @@ export default function InventoryCardPrintModal({
   const buildPrintPayload = useCallback(() => {
     const mergeDidactic = (it: InventoryItemForPrint): InventoryItemForPrint => ({
       ...it,
+      registryName: didacticOverrides.registryName?.trim() || it.registryName,
       designationAr: didacticOverrides.designationAr?.trim() || it.designationAr,
       designationFr: didacticOverrides.designationFr?.trim() || it.designationFr,
       fichier: didacticOverrides.fichier.trim() || it.fichier,
@@ -446,6 +450,7 @@ export default function InventoryCardPrintModal({
         status: '',
         notes: '',
         ...didacticOverrides,
+        registryName: '',
         designationAr: '',
         designationFr: '',
       }];
@@ -823,7 +828,7 @@ export default function InventoryCardPrintModal({
       ];
 
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'سجل بطاقات الجرد');
+      XLSX.utils.book_append_sheet(wb, ws, 'بطاقات الجرد');
       XLSX.writeFile(wb, `سجل_بطاقات_الجرد_${schoolInfo.schoolName}_${new Date().toISOString().split('T')[0]}.xlsx`);
     } catch (err) {
       console.error('Excel export error:', err);

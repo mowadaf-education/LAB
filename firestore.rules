@@ -390,6 +390,93 @@ service cloud.firestore {
       allow write: if isSchoolMember(schoolId) && isPrivilegedSchoolStaff();
     }
 
+    function isValidOfficialRegistryId(docId) {
+      return docId is string &&
+        docId.size() >= 1 &&
+        docId.size() <= 128 &&
+        docId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOptionalRegistryText(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalRegistryNumber(data, key) {
+      return !(key in data) ||
+        ((data[key] is int || data[key] is float) && data[key] >= 0 && data[key] <= 10000000);
+    }
+
+    function isValidOfficialRegistryEntry(data) {
+      return data.keys().hasAll(['id', 'registerCode', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'registerCode', 'registrationNumber', 'registrationDate',
+          'designation', 'source', 'value', 'allocation', 'exitInfo',
+          'unit', 'quantityIn', 'quantityOut', 'balance',
+          'date', 'time', 'classGroup', 'labNumber', 'teacherName',
+          'subject', 'lessonTitle', 'requestedTools',
+          'pickupSignature', 'returnSignature',
+          'notes', 'sourceRecordId', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOfficialRegistryId(data.id) &&
+        data.registerCode in ['24-2', '25-2', '34-3', '36-3'] &&
+        isOptionalRegistryText(data, 'registrationNumber', 120) &&
+        isOptionalRegistryText(data, 'registrationDate', 64) &&
+        isOptionalRegistryText(data, 'designation', 240) &&
+        isOptionalRegistryText(data, 'source', 240) &&
+        isOptionalRegistryText(data, 'value', 120) &&
+        isOptionalRegistryText(data, 'allocation', 200) &&
+        isOptionalRegistryText(data, 'exitInfo', 240) &&
+        isOptionalRegistryText(data, 'unit', 60) &&
+        isOptionalRegistryNumber(data, 'quantityIn') &&
+        isOptionalRegistryNumber(data, 'quantityOut') &&
+        isOptionalRegistryNumber(data, 'balance') &&
+        isOptionalRegistryText(data, 'date', 64) &&
+        isOptionalRegistryText(data, 'time', 64) &&
+        isOptionalRegistryText(data, 'classGroup', 120) &&
+        isOptionalRegistryText(data, 'labNumber', 64) &&
+        isOptionalRegistryText(data, 'teacherName', 160) &&
+        isOptionalRegistryText(data, 'subject', 120) &&
+        isOptionalRegistryText(data, 'lessonTitle', 240) &&
+        isOptionalRegistryText(data, 'requestedTools', 1000) &&
+        isOptionalRegistryText(data, 'pickupSignature', 120) &&
+        isOptionalRegistryText(data, 'returnSignature', 120) &&
+        isOptionalRegistryText(data, 'notes', 1000) &&
+        isOptionalRegistryText(data, 'sourceRecordId', 160) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128)) &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        data.updatedAt == request.time;
+    }
+
+    match /schools/{schoolId}/official_registries/{docId} {
+      allow get: if isSchoolMember(schoolId) && isValidOfficialRegistryId(docId);
+      allow list: if isSchoolMember(schoolId);
+      allow create: if isSchoolMember(schoolId) &&
+        isPrivilegedSchoolStaff() &&
+        isValidOfficialRegistryId(docId) &&
+        isValidOfficialRegistryEntry(request.resource.data) &&
+        request.resource.data.id == docId &&
+        (!('createdBy' in request.resource.data) || request.resource.data.createdBy == request.auth.uid || isProjectOwner()) &&
+        (!('createdAt' in request.resource.data) || request.resource.data.createdAt == request.time);
+      allow update: if isSchoolMember(schoolId) &&
+        isPrivilegedSchoolStaff() &&
+        isValidOfficialRegistryId(docId) &&
+        isValidOfficialRegistryEntry(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.registerCode == resource.data.registerCode &&
+        (!('createdBy' in resource.data) || request.resource.data.createdBy == resource.data.createdBy) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'registrationNumber', 'registrationDate', 'designation', 'source',
+          'value', 'allocation', 'exitInfo', 'unit', 'quantityIn', 'quantityOut',
+          'balance', 'date', 'time', 'classGroup', 'labNumber', 'teacherName',
+          'subject', 'lessonTitle', 'requestedTools', 'pickupSignature',
+          'returnSignature', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isSchoolMember(schoolId) &&
+        isPrivilegedSchoolStaff() &&
+        isValidOfficialRegistryId(docId);
+    }
+
     // --- School-Scoped Isolated Data (Remaining Subcollections: activity_requests, loan_requests, safety_incidents, etc.) ---
     match /schools/{schoolId}/{collectionName}/{docId} {
       allow read, write: if !(collectionName in [
@@ -412,7 +499,8 @@ service cloud.firestore {
         'teachers',
         'timetable',
         'lab_schedule',
-        'pedagogical_tracking'
+        'pedagogical_tracking',
+        'official_registries'
       ]) && isSchoolMember(schoolId);
     }
     match /schools/{schoolId} {

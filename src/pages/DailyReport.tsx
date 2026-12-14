@@ -37,6 +37,7 @@ import { Helmet } from 'react-helmet-async';
 import { ROUTES } from '../config/routes';
 import { useRegisterPageAi } from '../context/PageAiContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { notifyGlobal } from '../context/FeedbackContext';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -768,6 +769,11 @@ export default function DailyReport() {
             {/* Primary Actions Bar */}
             {activeTab === 'new' ? (
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <PageActionsSlot
+                  buttonClassName="bg-surface-container-low text-primary border border-outline/15 hover:border-primary/35 px-3.5 py-2 rounded-xl text-xs font-bold"
+                  className="gap-2"
+                />
+
                 {/* Delete Current Report */}
                 <button
                   type="button"
@@ -804,6 +810,10 @@ export default function DailyReport() {
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <PageActionsSlot
+                  buttonClassName="bg-surface-container-low text-primary border border-outline/15 hover:border-primary/35 px-3.5 py-2 rounded-xl text-xs font-bold"
+                  className="gap-2"
+                />
                 <button
                   type="button"
                   onClick={() => navigate(`${ROUTES.ARCHIVE}?tab=periodic`)}

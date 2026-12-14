@@ -4,6 +4,7 @@ import {
   FlaskConical,
   ImagePlus,
   Loader2,
+  Scan,
   Send,
   ShieldCheck,
   Sparkles,
@@ -58,6 +59,7 @@ export default function GlobalAiCopilotDrawer() {
     lastErrorCode,
     sendCopilotPrompt,
     openCameraModal,
+    openArScanner,
     openStemTutor,
     openProposalPreview,
     pendingQuickPrompt,
@@ -155,17 +157,32 @@ export default function GlobalAiCopilotDrawer() {
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {activeSpec.supportsCamera && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      closeCopilot();
-                      openCameraModal();
-                    }}
-                    title="فحص بالكاميرا"
-                    className="p-2 rounded-xl border border-outline-variant bg-surface hover:bg-surface-container text-primary transition-colors"
-                  >
-                    <Camera size={16} />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeCopilot();
+                        openArScanner();
+                      }}
+                      title="ماسح AR"
+                      aria-label="ماسح AR"
+                      className="p-2 rounded-xl border border-sky-500/30 bg-sky-500/10 text-sky-800 dark:text-sky-300 hover:bg-sky-500/20 transition-colors cursor-pointer"
+                    >
+                      <Scan size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeCopilot();
+                        openCameraModal();
+                      }}
+                      title="فحص بالكاميرا"
+                      aria-label="فحص بالكاميرا"
+                      className="p-2 rounded-xl border border-outline-variant bg-surface hover:bg-surface-container text-primary transition-colors cursor-pointer"
+                    >
+                      <Camera size={16} />
+                    </button>
+                  </>
                 )}
                 {activeSpec.supportsStemTutor && (
                   <button

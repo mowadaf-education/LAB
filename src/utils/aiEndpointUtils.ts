@@ -56,10 +56,24 @@ export function getConfiguredApiBaseUrl(override?: string | null): string {
   return '';
 }
 
-export function resolveExpressApiUrl(path: string, envApiBaseUrl?: string | null): string {
+export function resolveExpressApiUrl(
+  path: string,
+  envApiBaseUrl?: string | null,
+  runtimeHostname?: string | null
+): string {
   if (/^https?:\/\//i.test(path)) return path;
-  const base = getConfiguredApiBaseUrl(envApiBaseUrl);
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const browserWindow = (
+    globalThis as { window?: { location?: { hostname?: string } } }
+  ).window;
+  const detectedHost =
+    typeof runtimeHostname === 'string'
+      ? runtimeHostname
+      : browserWindow?.location?.hostname || '';
+  if (detectedHost && !isStaticHostingHostname(detectedHost)) {
+    return normalizedPath;
+  }
+  const base = getConfiguredApiBaseUrl(envApiBaseUrl);
   return base ? `${base}${normalizedPath}` : normalizedPath;
 }
 

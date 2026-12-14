@@ -19,6 +19,18 @@ import {
   shouldDelegateExpressToCloudFunctions,
 } from '../utils/aiEndpointUtils';
 import { getCachedUserHasPersonalKey, getUserAiKeyEnvelopeForRequest } from './userAiKeyService';
+import {
+  EquipmentImageSuggestionCandidate,
+  STUDIO_ISOLATED_LABEL,
+  findMatchedStudioCatalogEntries,
+  markCandidateAsStudioIsolated,
+  mergeEquipmentImageSuggestions,
+} from '../utils/equipmentImageSuggestionUtils';
+import {
+  WebImageSearchResult,
+  dedupeAndRankWebImages,
+  expandEquipmentWebSearchQueries,
+} from '../utils/webImageSearchUtils';
 
 // ── اسم الموديل في مكان واحد — غيّره هنا فقط إذا احتجت ─────────────────────
 const GEMINI_MODEL = "gemini-4-hydrogen";
@@ -244,7 +256,7 @@ export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
             await new Promise(r => setTimeout(r, delay * (attempt + 1)));
             continue;
           }
-          throw new AiServiceError(formatGeminiHttpError(res.status, errMsg, isStaticHost, errCode), {
+        throw new AiServiceError(formatGeminiHttpError(res.status, errMsg, isStaticHost, errCode), {
             code: errCode,
             keySource: err.keySource,
             statusCode: res.status,
@@ -256,10 +268,33 @@ export async function callGeminiAPI(reqBody: any, retries = 2, delay = 1000) {
         if (err instanceof AiServiceError) {
           throw err;
         }
-        const isTransient = err?.message?.includes('503') || err?.message?.includes('high demand') || err?.message?.includes('fetch');
+        const msgLower = String(err?.message || '').toLowerCase();
+        const isNetworkErr =
+          err instanceof TypeError ||
+          msgLower.includes('failed to fetch') ||
+          msgLower.includes('networkerror') ||
+          msgLower.includes('load failed') ||
+          msgLower.includes('fetch');
+        const isTransient = msgLower.includes('503') || msgLower.includes('high demand') || isNetworkErr;
         if (isTransient && attempt < retries) {
           await new Promise(r => setTimeout(r, delay * (attempt + 1)));
           continue;
+        }
+        if (isNetworkErr) {
+          if (auth?.currentUser) {
+            try {
+              const fbRes = await callFirebaseGenerateContentFallback(reqBody);
+              if (fbRes.text) {
+                return { data: { text: fbRes.text, keySource: fbRes.keySource } };
+              }
+            } catch {
+              // Fall through to structured network error below
+            }
+          }
+          throw new AiServiceError(
+            'تعذر الاتصال بخادم الذكاء الاصطناعي حالياً (انقطاع الشبكة أو إعادة تشغيل الخادم). يمكنك المحاولة بعد لحظة أو استخدام «اقتراح محلي سريع».',
+            { code: 'NETWORK_ERROR', statusCode: 503 }
+          );
         }
         throw err;
       }
@@ -861,6 +896,165 @@ For each item return a JSON object with:
 
     logger.error('Error fetching equipment intelligence:', err);
     return null;
+  }
+}
+
+export interface EquipmentEditSuggestionInput {
+  id?: string;
+  name?: string;
+  smartNameAr?: string;
+  imageKeyword?: string;
+  type?: string;
+  location?: string;
+  source?: string;
+  supplier?: string;
+  price?: string;
+  lastCalibration?: string;
+  nextCalibration?: string;
+  smartDescriptionAr?: string;
+  notes?: string;
+  status?: string;
+  imageBase64?: string;
+  imageMimeType?: string;
+}
+
+export interface EquipmentEditSuggestionResult {
+  name?: string;
+  smartNameAr: string;
+  imageKeyword: string;
+  suggestedType: string;
+  suggestedLocation: string;
+  smartDescriptionAr: string;
+  notes: string;
+  summaryAr: string;
+}
+
+export async function suggestEquipmentEdit(
+  input: EquipmentEditSuggestionInput
+): Promise<EquipmentEditSuggestionResult | null> {
+  const payloadSummary = {
+    name: sanitizeInput(input.name || '', 180),
+    smartNameAr: sanitizeInput(input.smartNameAr || '', 180),
+    imageKeyword: sanitizeInput(input.imageKeyword || '', 160),
+    type: sanitizeInput(input.type || '', 60),
+    location: sanitizeInput(input.location || '', 140),
+    source: sanitizeInput(input.source || '', 120),
+    supplier: sanitizeInput(input.supplier || '', 120),
+    price: sanitizeInput(input.price || '', 60),
+    lastCalibration: sanitizeInput(input.lastCalibration || '', 60),
+    nextCalibration: sanitizeInput(input.nextCalibration || '', 60),
+    smartDescriptionAr: sanitizeInput(input.smartDescriptionAr || '', 400),
+    notes: sanitizeInput(input.notes || '', 400),
+    status: sanitizeInput(input.status || '', 40),
+  };
+
+  const promptText = `You are an expert Algerian Ministry of National Education physics, chemistry, and biology laboratory curator.
+Analyze the current laboratory equipment form record${
+    input.imageBase64 ? ' AND the attached photograph of the device/equipment' : ''
+  }, and propose smart, accurate improvements or completions for editing the equipment card.
+Preserve any authentic capacities, models, voltages, dimensions, or catalog numbers already present unless clearly misspelled.
+If an equipment name is empty or generic and a photo is attached, identify the device accurately from the photo.
+
+Current form data: ${JSON.stringify(payloadSummary)}
+
+Allowed suggestedType enum values:
+- glassware (الزجاجيات المخبرية)
+- tech (أجهزة تقنية وكهربائية: مولدات، راسم اهتزاز، ملتيمتر، مسخن، مضخة...)
+- optics (أجهزة بصرية: مجاهر، عدسات، مواشير، ليزر، منضدة بصرية...)
+- measurement (أجهزة القياس والموازين: ميزان، محرار، دينامومتر، مقياس pH، كرونومتر...)
+- biology (عتاد علوم الطبيعة والتشريح: مجسمات، شرائح، عدة تشريح، صخور...)
+- tools (أدوات ومستلزمات مخبرية: موقد بنسن، حامل، ملقط، بوتقة، هاون...)
+- it_exao (عتاد ExAO والإعلام الآلي: لواقط، واجهات قياس، حاسوب، مسلاط...)
+- safety (تجهيزات الأمن والسلامة: مطفأة، نظارات، مئزر، دوش طوارئ...)
+- furniture (أثاث وتجهيزات القاعة: طاولات مخبرية، خزائن، كراسي...)
+- other (أدوات ووسائل أخرى)
+
+Return a JSON object with:
+- name: improved or completed concise Algerian Arabic equipment name ("تعيين الشيء") preserving capacities/models.
+- smartNameAr: standardized scientific Arabic designation ("التسمية العلمية الموحّدة بالعربية").
+- imageKeyword: concise French/English technical designation (e.g. "MICROSCOPE OPTIQUE BINOCULAIRE").
+- suggestedType: exact enum value from [${EQUIPMENT_TYPES_FOR_AI.join(', ')}].
+- suggestedLocation: practical Arabic lab storage location / cabinet (e.g. "خزانة الأجهزة البصرية").
+- smartDescriptionAr: concise technical specifications, accuracy/capacity, and proper usage/calibration specs in Arabic (1-2 clear sentences).
+- notes: practical official inventory note for maintenance, safety precautions, or storage care in Arabic (1 sentence).
+- summaryAr: 1 short Arabic sentence summarizing what this smart edit suggestion improves or identifies.`;
+
+  const contents = input.imageBase64
+    ? [
+        {
+          role: 'user',
+          parts: [
+            { text: promptText },
+            {
+              inlineData: {
+                mimeType: input.imageMimeType || 'image/jpeg',
+                data: input.imageBase64,
+              },
+            },
+          ],
+        },
+      ]
+    : promptText;
+
+  try {
+    const response = await callGeminiAPI({
+      model: input.imageBase64 ? GEMINI_MODEL_VISION : GEMINI_MODEL,
+      contents,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            name: { type: Type.STRING },
+            smartNameAr: { type: Type.STRING },
+            imageKeyword: { type: Type.STRING },
+            suggestedType: {
+              type: Type.STRING,
+              enum: [...EQUIPMENT_TYPES_FOR_AI],
+            },
+            suggestedLocation: { type: Type.STRING },
+            smartDescriptionAr: { type: Type.STRING },
+            notes: { type: Type.STRING },
+            summaryAr: { type: Type.STRING },
+          },
+          required: [
+            'name',
+            'smartNameAr',
+            'imageKeyword',
+            'suggestedType',
+            'suggestedLocation',
+            'smartDescriptionAr',
+            'notes',
+            'summaryAr',
+          ],
+        },
+      },
+    });
+
+    const text = (response.data as any)?.text;
+    if (!text) return null;
+    const parsed = parseGeminiJsonPayload(text);
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    return {
+      name: typeof parsed.name === 'string' ? parsed.name.trim() : undefined,
+      smartNameAr: String(parsed.smartNameAr || '').trim(),
+      imageKeyword: String(parsed.imageKeyword || '').trim(),
+      suggestedType: String(parsed.suggestedType || 'other').trim(),
+      suggestedLocation: String(parsed.suggestedLocation || '').trim(),
+      smartDescriptionAr: String(parsed.smartDescriptionAr || '').trim(),
+      notes: String(parsed.notes || '').trim(),
+      summaryAr: String(parsed.summaryAr || '').trim(),
+    };
+  } catch (err: unknown) {
+    if (err instanceof AiServiceError) {
+      throw err;
+    }
+    logger.warn('Recoverable error generating equipment edit suggestion:', err);
+    throw new AiServiceError(
+      'تعذر توليد الاقتراحات الذكية حالياً بسبب خلل في الاتصال. يمكنك إعادة المحاولة أو استخدام «اقتراح محلي سريع».',
+      { code: 'NETWORK_ERROR', statusCode: 503 }
+    );
   }
 }
 
@@ -2302,6 +2496,8 @@ export async function searchWebGlasswareImages(params: {
   query: string;
   designationFr?: string;
   useAiExpansion?: boolean;
+  domain?: 'glassware' | 'equipment';
+  equipmentType?: string;
 }): Promise<WebGlasswareImageSearchResponse> {
   const hostname = getRuntimeHostname();
   if (!shouldAttemptConfiguredExpressApi(hostname)) {
@@ -2332,6 +2528,8 @@ export async function searchWebGlasswareImages(params: {
     body: JSON.stringify({
       query: sanitizeInput(params.query || '', 240),
       designationFr: sanitizeInput(params.designationFr || '', 240),
+      domain: params.domain || 'glassware',
+      equipmentType: sanitizeInput(params.equipmentType || '', 60),
       useAiExpansion: params.useAiExpansion !== false,
       ...(preferPersonalKey ? { preferPersonalKey: true } : {}),
       ...(encryptedEnvelope ? { encryptedEnvelope } : {}),
@@ -2355,6 +2553,232 @@ export async function searchWebGlasswareImages(params: {
     aiSuggestedLabelAr: payload?.aiSuggestedLabelAr,
     aiSuggestedLabelFr: payload?.aiSuggestedLabelFr,
     sourcesUsed: Array.isArray(payload?.sourcesUsed) ? payload.sourcesUsed : [],
+  };
+}
+
+async function searchClientWikipediaFallback(query: string): Promise<WebImageSearchResult[]> {
+  try {
+    const apiUrl = new URL('https://en.wikipedia.org/w/api.php');
+    apiUrl.searchParams.set('origin', '*');
+    apiUrl.searchParams.set('action', 'query');
+    apiUrl.searchParams.set('generator', 'search');
+    apiUrl.searchParams.set('gsrsearch', query);
+    apiUrl.searchParams.set('gsrlimit', '6');
+    apiUrl.searchParams.set('prop', 'pageimages|info');
+    apiUrl.searchParams.set('inprop', 'url');
+    apiUrl.searchParams.set('piprop', 'thumbnail|original');
+    apiUrl.searchParams.set('pithumbsize', '640');
+    apiUrl.searchParams.set('format', 'json');
+
+    const resp = await fetch(apiUrl.toString(), { signal: AbortSignal.timeout(6500) });
+    if (!resp.ok) return [];
+    const data = await resp.json().catch(() => null);
+    const pages = data?.query?.pages ? Object.values(data.query.pages as Record<string, any>) : [];
+    const out: WebImageSearchResult[] = [];
+    for (const page of pages) {
+      const thumbSrc = page?.thumbnail?.source || page?.original?.source;
+      if (!thumbSrc || /\.svg(\?|$)/i.test(String(thumbSrc))) continue;
+      out.push({
+        id: `wp_en_${page.pageid || out.length}`,
+        title: String(page.title || query),
+        thumbUrl: String(thumbSrc),
+        fullUrl: String(thumbSrc),
+        sourceName: 'Wikipedia',
+        sourcePageUrl: page.fullurl ? String(page.fullurl) : undefined,
+        license: 'Wikipedia / CC',
+        width: Number(page?.thumbnail?.width) || undefined,
+        height: Number(page?.thumbnail?.height) || undefined,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function searchClientWikimediaCommonsFallback(query: string): Promise<WebImageSearchResult[]> {
+  try {
+    const apiUrl = new URL('https://commons.wikimedia.org/w/api.php');
+    apiUrl.searchParams.set('origin', '*');
+    apiUrl.searchParams.set('action', 'query');
+    apiUrl.searchParams.set('generator', 'search');
+    apiUrl.searchParams.set('gsrnamespace', '6');
+    apiUrl.searchParams.set('gsrsearch', query);
+    apiUrl.searchParams.set('gsrlimit', '8');
+    apiUrl.searchParams.set('prop', 'imageinfo');
+    apiUrl.searchParams.set('iiprop', 'url|mime|size|extmetadata');
+    apiUrl.searchParams.set('iiurlwidth', '640');
+    apiUrl.searchParams.set('format', 'json');
+
+    const resp = await fetch(apiUrl.toString(), { signal: AbortSignal.timeout(6500) });
+    if (!resp.ok) return [];
+    const data = await resp.json().catch(() => null);
+    const pages = data?.query?.pages ? Object.values(data.query.pages as Record<string, any>) : [];
+    const out: WebImageSearchResult[] = [];
+    for (const page of pages) {
+      const info = page?.imageinfo?.[0];
+      const mime = String(info?.mime || '');
+      const thumb = String(info?.thumburl || info?.url || '');
+      if (!thumb || !/^image\/(jpeg|png|webp)$/i.test(mime)) continue;
+      out.push({
+        id: `commons_${page.pageid || out.length}`,
+        title: String(page.title || query),
+        thumbUrl: thumb,
+        fullUrl: thumb,
+        sourceName: 'Wikimedia Commons',
+        sourcePageUrl: info?.descriptionurl ? String(info.descriptionurl) : undefined,
+        license: 'Wikimedia Commons',
+        width: Number(info?.thumbwidth || info?.width) || undefined,
+        height: Number(info?.thumbheight || info?.height) || undefined,
+        mimeType: mime,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function getLocalStudioEquipmentImageCandidates(draft: {
+  name?: string;
+  smartNameAr?: string;
+  imageKeyword?: string;
+  smartDescriptionAr?: string;
+}): Promise<EquipmentImageSuggestionCandidate[]> {
+  const matches = findMatchedStudioCatalogEntries(draft, 3);
+  if (matches.length === 0) return [];
+
+  try {
+    const { GLASSWARE_IMAGE_MAP } = await import('../data/glasswareCatalog');
+    return matches
+      .map((m): EquipmentImageSuggestionCandidate | null => {
+        const assetUrl = GLASSWARE_IMAGE_MAP[m.imageKey];
+        if (!assetUrl) return null;
+        return {
+          id: `studio_${m.imageKey}`,
+          title: m.titleAr,
+          thumbUrl: assetUrl,
+          fullUrl: assetUrl,
+          sourceName: 'الكتالوج المحلي',
+          studioStyleLabel: STUDIO_ISOLATED_LABEL,
+          isStudioIsolated: true,
+          isBundledStudio: true,
+          studioImageKey: m.imageKey,
+        };
+      })
+      .filter((entry): entry is EquipmentImageSuggestionCandidate => entry !== null);
+  } catch {
+    return [];
+  }
+}
+
+async function isolateSuggestedCandidateToStudio(
+  candidate: EquipmentImageSuggestionCandidate
+): Promise<EquipmentImageSuggestionCandidate | null> {
+  if (candidate.isBundledStudio || candidate.isStudioIsolated) {
+    return {
+      ...candidate,
+      isStudioIsolated: true,
+      studioStyleLabel: STUDIO_ISOLATED_LABEL,
+    };
+  }
+
+  if (typeof document === 'undefined') {
+    return null;
+  }
+
+  const sourceUrl = (candidate.fullUrl || candidate.thumbUrl || '').trim();
+  if (!sourceUrl) return null;
+
+  try {
+    const { normalizeImageToStudioStyle, prepareImageForAIUpload } = await import(
+      '../utils/studioImageProcessor'
+    );
+
+    try {
+      const preparedDirect = await prepareImageForAIUpload(sourceUrl, 768);
+      const studioDataUrl = await normalizeImageToStudioStyle(preparedDirect.previewDataUrl, 640, 480);
+      return markCandidateAsStudioIsolated(candidate, studioDataUrl);
+    } catch {
+      const fetched = await fetchWebGlasswareImageAsDataUrl(sourceUrl);
+      const preparedProxy = await prepareImageForAIUpload(fetched.dataUrl, 768);
+      const studioDataUrl = await normalizeImageToStudioStyle(preparedProxy.previewDataUrl, 640, 480);
+      return markCandidateAsStudioIsolated(candidate, studioDataUrl);
+    }
+  } catch {
+    return null;
+  }
+}
+
+export async function suggestEquipmentImages(params: {
+  name?: string;
+  smartNameAr?: string;
+  imageKeyword?: string;
+  smartDescriptionAr?: string;
+  type?: string;
+  useAiExpansion?: boolean;
+}): Promise<{
+  candidates: EquipmentImageSuggestionCandidate[];
+  searchedQueries: string[];
+}> {
+  const primaryQuery = (params.name || params.smartNameAr || params.imageKeyword || '').trim();
+  const designationHint = (params.imageKeyword || params.smartNameAr || '').trim();
+
+  if (!primaryQuery && !designationHint) {
+    return { candidates: [], searchedQueries: [] };
+  }
+
+  const studioCandidates = await getLocalStudioEquipmentImageCandidates({
+    name: params.name,
+    smartNameAr: params.smartNameAr,
+    imageKeyword: params.imageKeyword,
+    smartDescriptionAr: params.smartDescriptionAr,
+  });
+
+  let webResults: WebImageSearchResult[] = [];
+  let searchedQueries: string[] = [];
+
+  try {
+    if (shouldAttemptConfiguredExpressApi(getRuntimeHostname())) {
+      const resp = await searchWebGlasswareImages({
+        query: primaryQuery || designationHint,
+        designationFr: designationHint !== primaryQuery ? designationHint : undefined,
+        domain: 'equipment',
+        equipmentType: params.type,
+        useAiExpansion: params.useAiExpansion !== false,
+      });
+      webResults = resp.results;
+      searchedQueries = resp.searchedQueries;
+    }
+  } catch {
+    // Fall back to direct CORS Wikimedia/Wikipedia query below
+  }
+
+  if (webResults.length === 0) {
+    const fallbackQueries = expandEquipmentWebSearchQueries(
+      primaryQuery || designationHint,
+      designationHint,
+      params.type
+    );
+    searchedQueries = fallbackQueries;
+    const primaryFallbackQuery = fallbackQueries[0] || designationHint || primaryQuery;
+    if (primaryFallbackQuery) {
+      const [wp, wc] = await Promise.all([
+        searchClientWikipediaFallback(primaryFallbackQuery),
+        searchClientWikimediaCommonsFallback(primaryFallbackQuery),
+      ]);
+      webResults = dedupeAndRankWebImages([...wp, ...wc], 12);
+    }
+  }
+
+  const rawMerged = mergeEquipmentImageSuggestions(studioCandidates, webResults, 10);
+  const isolatedList = (
+    await Promise.all(rawMerged.map((cand) => isolateSuggestedCandidateToStudio(cand)))
+  ).filter((item): item is EquipmentImageSuggestionCandidate => item !== null);
+
+  return {
+    candidates: isolatedList.slice(0, 8),
+    searchedQueries,
   };
 }
 

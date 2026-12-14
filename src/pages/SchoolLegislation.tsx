@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { usePdfPreview } from '../context/PdfPreviewContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { PDFService } from '../services/pdfService';
 import { saveFileWithResilientFallback, openOrDownloadFile, deleteStoredFile } from '../lib/fileStorage';
 import BatchLegislationUploadModal from '../components/BatchLegislationUploadModal';
@@ -439,6 +440,12 @@ export default function SchoolLegislation() {
               <span className="text-[11px] opacity-90 font-medium">تعبئة ذكية للمعلومات آلياً</span>
             </div>
           </button>
+
+          <PageActionsSlot
+            appearance="soft-2xl"
+            buttonClassName="px-5 py-3.5 rounded-2xl font-bold text-sm shadow-sm"
+            className="gap-3"
+          />
 
           <button 
             onClick={() => {

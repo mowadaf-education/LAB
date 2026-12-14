@@ -25,6 +25,7 @@ import { cn } from '../lib/utils';
 import { Link, useNavigate } from 'react-router-dom';
 import { ROUTES } from '../config/routes';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 
 export default function EconomistPortal() {
   const { schoolId, schoolName, directorate, commune } = useSchool();
@@ -204,6 +205,10 @@ export default function EconomistPortal() {
             <Printer size={16} />
             <span>معاينة وطباعة الموقف المالي</span>
           </button>
+
+          <PageActionsSlot
+            buttonClassName="px-4 py-2.5 rounded-xl bg-surface-container-low text-primary text-xs font-bold border border-outline/10 hover:bg-surface-container"
+          />
         </div>
       </header>
 
@@ -423,12 +428,12 @@ export default function EconomistPortal() {
         {activeTab === 'inventory' && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-primary">سجل بطاقات الجرد العام والتجهيزات المادية</h3>
+              <h3 className="text-sm font-bold text-primary">بطاقات الجرد العام والتجهيزات المادية</h3>
               <Link
                 to={ROUTES.INVENTORY_CARDS}
                 className="text-xs font-bold text-purple-700 hover:underline flex items-center gap-1"
               >
-                <span>فتح سجل بطاقات الجرد الرقمي</span>
+                <span>فتح بطاقات الجرد الرقمي</span>
                 <ExternalLink size={13} />
               </Link>
             </div>
@@ -439,7 +444,7 @@ export default function EconomistPortal() {
                 className="p-5 rounded-2xl bg-surface-container-lowest border border-outline/10 hover:border-purple-500/40 hover:shadow-md transition-all cursor-pointer group"
               >
                 <FileSpreadsheet size={24} className="text-purple-600 mb-2 group-hover:scale-110 transition-transform" />
-                <h4 className="text-sm font-bold text-primary mb-1">سجل بطاقات الجرد الرسمي</h4>
+                <h4 className="text-sm font-bold text-primary mb-1">بطاقات الجرد الرسمي</h4>
                 <p className="text-xs text-on-surface/70">
                   إدارة الأرقام التسلسلية، الترقيم الدائم، وتوزيع البطاقات وفق المنشور الوزاري.
                 </p>
@@ -450,7 +455,7 @@ export default function EconomistPortal() {
                 className="p-5 rounded-2xl bg-surface-container-lowest border border-outline/10 hover:border-purple-500/40 hover:shadow-md transition-all cursor-pointer group"
               >
                 <Beaker size={24} className="text-cyan-600 mb-2 group-hover:scale-110 transition-transform" />
-                <h4 className="text-sm font-bold text-primary mb-1">مخزن الزجاجيات وبطاقات المخزون</h4>
+                <h4 className="text-sm font-bold text-primary mb-1">مخزن الزجاجيات</h4>
                 <p className="text-xs text-on-surface/70">
                   متابعة أرصدة الزجاجيات المخبرية وطباعة بطاقات المخزون والتعيينات القياسية.
                 </p>

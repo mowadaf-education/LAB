@@ -121,6 +121,14 @@ test('Set-Cookie formatters enforce HttpOnly, Secure, SameSite=None, Partitioned
   assert.ok(clearHeader.includes('HttpOnly'));
   assert.ok(clearHeader.includes('SameSite=None'));
   assert.ok(clearHeader.includes('Partitioned'));
+
+  const localHttpHeader = formatPersistentSessionSetCookie('v1.sealed.token.here', 3600, {
+    secure: false,
+  });
+  assert.ok(localHttpHeader.includes('HttpOnly'));
+  assert.ok(localHttpHeader.includes('SameSite=Lax'));
+  assert.ok(!localHttpHeader.includes('Secure'));
+  assert.ok(!localHttpHeader.includes('Partitioned'));
 });
 
 test('verifySessionMutationCsrf allows same-origin and configured CORS origins and blocks foreign origins', () => {

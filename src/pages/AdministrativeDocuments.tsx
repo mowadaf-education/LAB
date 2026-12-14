@@ -28,6 +28,7 @@ import { useUserRole } from '../context/UserRoleContext';
 import { formatSchoolWithCommune, replaceDefaultAndLegacyLabRanks, resolveActiveLabRank } from '../lib/utils';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { PDFService } from '../services/pdfService';
 import { db, auth } from '../firebase';
 import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, query, orderBy, where } from 'firebase/firestore';
@@ -866,6 +867,11 @@ ${template.notesDefault ? `ملاحظة: ${template.notesDefault}` : ''}
             <Plus size={18} />
             <span>وثيقة فارغة</span>
           </button>
+
+          <PageActionsSlot
+            appearance="soft-2xl"
+            buttonClassName="px-5 py-3.5 bg-surface text-primary border border-outline-variant/40 hover:bg-surface-container rounded-2xl font-bold text-sm shadow-xs"
+          />
         </div>
       </header>
 

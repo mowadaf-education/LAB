@@ -64,7 +64,6 @@ import {
 import { useState, useEffect, useRef, Suspense, useMemo } from 'react';
 import jsQR from 'jsqr';
 import { useTranslation } from 'react-i18next';
-import InlinePageAiBar from './ai/InlinePageAiBar';
 import { cn, resolveActiveLabRank } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import ErrorBoundary from './ErrorBoundary';
@@ -403,7 +402,8 @@ export default function Layout() {
             ? [
                 { name: 'فضاء المقتصد (الرئيسي)', path: ROUTES.ECONOMIST_PORTAL, icon: Wallet },
                 { name: t('nav.budget_purchases', 'الميزانية والطلبيات'), path: ROUTES.BUDGET_PURCHASES, icon: Wallet },
-                { name: t('nav.inventory_cards', 'سجل بطاقات الجرد'), path: ROUTES.INVENTORY_CARDS, icon: FileText },
+                { name: t('nav.inventory_cards', 'بطاقات الجرد'), path: ROUTES.INVENTORY_CARDS, icon: FileText },
+          { name: t('nav.official_registries', 'السجلات الرسمية'), path: ROUTES.OFFICIAL_REGISTRIES, icon: BookOpen },
                 { name: t('nav.scrapping', 'إسقاط التجهيزات والتكهين'), path: ROUTES.SCRAPPING, icon: Trash2 },
               ]
             : []),
@@ -415,9 +415,9 @@ export default function Layout() {
         icon: Package,
         items: [
           { name: t('nav.chemicals', 'الكواشف الكيميائية'), path: ROUTES.CHEMICALS, icon: FlaskConical },
-          { name: t('nav.glassware_store', 'مخزن الزجاجيات وبطاقات المخزون'), path: ROUTES.GLASSWARE_STORE, icon: Beaker },
+          { name: t('nav.glassware_store', 'مخزن الزجاجيات'), path: ROUTES.GLASSWARE_STORE, icon: Beaker },
           { name: t('nav.equipment', 'سجل الوسائل التعليمية'), path: ROUTES.EQUIPMENT, icon: Beaker },
-          { name: t('nav.inventory_cards', 'سجل بطاقات الجرد'), path: ROUTES.INVENTORY_CARDS, icon: FileText },
+          { name: t('nav.inventory_cards', 'بطاقات الجرد'), path: ROUTES.INVENTORY_CARDS, icon: FileText },
           { name: t('nav.tech_inventory', 'جرد التجهيزات التقنية'), path: ROUTES.TECH_INVENTORY, icon: Monitor },
           { name: t('nav.consumables_sds', 'جرد المستهلكات و SDS'), path: ROUTES.CONSUMABLES_SDS, icon: Package },
           { name: t('nav.glassware_breakage', 'جرد الزجاجيات والكسور'), path: ROUTES.GLASSWARE_BREAKAGE, icon: Beaker },
@@ -626,7 +626,6 @@ export default function Layout() {
             <Breadcrumbs />
             <UnifiedPageActions />
           </div>
-          <InlinePageAiBar />
           <ErrorBoundary>
             <Suspense
               fallback={

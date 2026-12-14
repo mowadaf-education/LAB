@@ -41,6 +41,7 @@ import { useUserRole } from '../context/UserRoleContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import { PDFService } from '../services/pdfService';
 import { ROUTES } from '../config/routes';
@@ -941,7 +942,7 @@ export default function GlasswareStore() {
 
       const actions: string[] = [];
       if (result.addToCatalog) actions.push('قائمة النماذج المصورة');
-      if (result.addToStock) actions.push('مخزن الزجاجيات وبطاقات المخزون');
+      if (result.addToStock) actions.push('مخزن الزجاجيات');
       showToast('success', `تمت إضافة "${result.template.nameAr}" إلى ${actions.join(' و')}.`);
     } finally {
       setIsBusy(false);
@@ -1097,7 +1098,7 @@ export default function GlasswareStore() {
 
       await createGlasswareBulk(payload);
       invalidate();
-      showToast('success', `تم استيراد ${payload.length} صنف زجاجيات إلى مخزن الزجاجيات وبطاقات المخزون.`);
+      showToast('success', `تم استيراد ${payload.length} صنف زجاجيات إلى مخزن الزجاجيات.`);
     } catch (err) {
       console.error(err);
       showToast('error', 'فشل استيراد الزجاجيات من سجل التجهيزات.');
@@ -1491,7 +1492,7 @@ export default function GlasswareStore() {
       item.notes || '—',
     ]);
     return {
-      title: 'سجل مخزن الزجاجيات وبطاقات المخزون',
+      title: 'سجل مخزن الزجاجيات',
       subtitle: 'وزارة التربية الوطنية — مخبر العلوم الفيزيائية و العلوم الطبيعية التعليمية (الزجاجيات لا تُرقّم في الجرد الدائم)',
       schoolInfo: {
         school: schoolName,
@@ -1646,7 +1647,7 @@ export default function GlasswareStore() {
 
   useRegisterPageActions({
     pageId: 'glassware-store',
-    title: 'مخزن الزجاجيات وبطاقات المخزون',
+    title: 'مخزن الزجاجيات',
     subtitle: 'سجل الأدوات الزجاجية وبطاقات المخزون الرسمية (A5 وجه وظهر)',
     onPrintPreview: handlePrintTable,
     printPreviewLabel: 'معاينة وطباعة السجل العام',
@@ -1655,7 +1656,7 @@ export default function GlasswareStore() {
     extraPrintItems: [
       {
         id: 'glassware-stock-cards',
-        label: 'طباعة بطاقات المخزون (A5)',
+        label: 'طباعة بطاقات المخزون (5.10.2)',
         icon: 'cards',
         badge: filteredItems.length,
         disabled: filteredItems.length === 0,
@@ -1714,7 +1715,7 @@ export default function GlasswareStore() {
             <span>الجرد والمخزون · نظام بطاقات المخزون (بدون جرد دائم)</span>
           </div>
           <h1 className="text-3xl sm:text-4xl font-black text-primary tracking-tight">
-            مخزن الزجاجيات وبطاقات المخزون
+            مخزن الزجاجيات
           </h1>
           <p className="text-sm sm:text-base text-secondary/80 font-medium max-w-2xl">
             تسيير مخزون الأدوات الزجاجية مثل المخزن الكيميائي، مع دليل نماذج مصورة بالخصائص العلمية وطباعة بطاقات المخزون الرسمية (A5 وجه وظهر).
@@ -1776,6 +1777,9 @@ export default function GlasswareStore() {
             <AlertTriangle size={16} />
             <span>سجل الكسور</span>
           </Link>
+          <PageActionsSlot
+            buttonClassName="bg-surface border border-outline/15 text-primary hover:bg-surface-container-low px-4 py-2.5 rounded-xl font-bold text-sm"
+          />
         </div>
       </header>
 
@@ -3535,7 +3539,7 @@ export default function GlasswareStore() {
           <div className="bg-surface border border-outline/15 rounded-2xl w-full max-w-sm p-6 space-y-4 shadow-2xl">
             <h4 className="text-lg font-black text-primary">تأكيد الحذف</h4>
             <p className="text-sm text-secondary">
-              هل تريد حذف هذا الصنف من مخزن الزجاجيات وبطاقات المخزون نهائياً؟
+              هل تريد حذف هذا الصنف من مخزن الزجاجيات نهائياً؟
             </p>
             <div className="flex justify-end gap-2">
               <button

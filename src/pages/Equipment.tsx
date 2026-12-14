@@ -2,6 +2,7 @@ import { useState, useRef, useMemo } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { useRegisterPageAi } from '../context/PageAiContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import {
   Beaker,
   Plus,
@@ -48,6 +49,8 @@ import QRScanner from '../components/QRScanner';
 import EquipmentStickerModal from '../components/EquipmentStickerModal';
 import { EquipmentSmartConfirmModal } from '../components/EquipmentSmartConfirmModal';
 import { EquipmentSmartDiffPreviewModal } from '../components/EquipmentSmartDiffPreviewModal';
+import EquipmentFormModal from '../components/EquipmentFormModal';
+import EquipmentImage from '../components/EquipmentImage';
 import UserAiKeyQuickPrompt from '../components/UserAiKeyQuickPrompt';
 import {
   createGlasswarePrintPreviewData,
@@ -58,6 +61,8 @@ import {
   EQUIPMENT_STATUS_OPTIONS,
   EQUIPMENT_TYPE_OPTIONS,
   EquipmentType as EquipmentCategory,
+  buildEquipmentFormDraft,
+  createEmptyEquipmentDraft,
   getEquipmentStatusLabel,
   getEquipmentTypeLabel,
 } from '../types/equipment';
@@ -106,6 +111,7 @@ function renderCategoryIcon(type: EquipmentCategory) {
 export default function Equipment({ isNested = false }: { isNested?: boolean }) {
   const { t, i18n } = useTranslation();
   const {
+    schoolId,
     schoolName,
     directorate,
     commune,
@@ -210,31 +216,18 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
   const [saveIndicator, setSaveIndicator] = useState<{ [key: string]: boolean }>({});
   const [isOfficialRegistryModalOpen, setIsOfficialRegistryModalOpen] = useState<boolean>(false);
   const [isFitScreen, setIsFitScreen] = useState<boolean>(true);
+  const [previewImageState, setPreviewImageState] = useState<{
+    url: string;
+    title: string;
+    item?: Equipment;
+  } | null>(null);
   const isTypeManuallyChosenRef = useRef<boolean>(false);
 
   const resetEquipmentForm = () => {
     isTypeManuallyChosenRef.current = false;
     setIsAddModalOpen(false);
     setEditingEquipment(null);
-    setNewEquipment({
-      name: '',
-      type: 'glassware',
-      typeManuallySet: false,
-      serialNumber: '',
-      status: 'functional',
-      totalQuantity: 0,
-      availableQuantity: 0,
-      brokenQuantity: 0,
-      supplier: '',
-      location: '',
-      notes: '',
-      source: '',
-      price: '',
-      registrationDate: '',
-      exitDate: '',
-      foundationalInventory: '',
-      decennialReview: '',
-    });
+    setNewEquipment(createEmptyEquipmentDraft());
   };
 
   const triggerInlineEdit = (id: string, field: keyof Equipment, val: unknown) => {
@@ -254,23 +247,8 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
     isTypeManuallyChosenRef.current = Boolean(item.typeManuallySet);
     setEditingEquipment(item);
     setNewEquipment({
-      name: item.name,
+      ...buildEquipmentFormDraft(item),
       type: resolveEffectiveEquipmentType(item),
-      typeManuallySet: Boolean(item.typeManuallySet),
-      serialNumber: item.serialNumber,
-      status: item.status,
-      totalQuantity: item.totalQuantity,
-      availableQuantity: item.availableQuantity,
-      brokenQuantity: item.brokenQuantity,
-      supplier: item.source || item.supplier || '',
-      location: item.location || '',
-      notes: item.notes || '',
-      source: item.source || item.supplier || '',
-      price: item.price || '',
-      registrationDate: item.registrationDate || item.foundationalInventory || '',
-      exitDate: item.exitDate || '',
-      foundationalInventory: item.foundationalInventory || '',
-      decennialReview: item.decennialReview || '',
     });
     setIsAddModalOpen(true);
   };
@@ -528,31 +506,17 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
               </button>
             </div>
 
+            <PageActionsSlot
+              buttonClassName="px-3.5 py-2.5 rounded-xl border border-outline/20 bg-surface text-primary text-xs font-bold hover:bg-surface-container-low"
+            />
+
             {/* Primary CTA */}
             <button
               type="button"
               onClick={() => {
                 isTypeManuallyChosenRef.current = false;
                 setEditingEquipment(null);
-                setNewEquipment({
-                  name: '',
-                  type: 'glassware',
-                  typeManuallySet: false,
-                  serialNumber: '',
-                  status: 'functional',
-                  totalQuantity: 0,
-                  availableQuantity: 0,
-                  brokenQuantity: 0,
-                  supplier: '',
-                  location: '',
-                  notes: '',
-                  source: '',
-                  price: '',
-                  registrationDate: '',
-                  exitDate: '',
-                  foundationalInventory: '',
-                  decennialReview: '',
-                });
+                setNewEquipment(createEmptyEquipmentDraft());
                 setIsAddModalOpen(true);
               }}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-black hover:bg-primary/90 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -1224,14 +1188,30 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
 
                             if (isInlineEditMode) {
                               return (
-                                <div className="flex flex-col gap-1 w-full">
-                                  <div className="flex items-center gap-1.5 w-full">
+                                <div className="flex items-center gap-2 w-full min-w-0">
+                                  {e.imageUrl ? (
+                                    <EquipmentImage
+                                      src={e.imageUrl}
+                                      alt={displayName || 'صورة الجهاز'}
+                                      className="w-9 h-9 rounded-lg border border-outline/15 shrink-0 bg-surface"
+                                      fallback={renderCategoryIcon(effectiveType)}
+                                      onClick={(resolvedUrl) =>
+                                        setPreviewImageState({
+                                          url: resolvedUrl,
+                                          title: displayName || 'صورة الجهاز',
+                                          item: e,
+                                        })
+                                      }
+                                    />
+                                  ) : (
                                     <span
                                       className="text-primary/60 shrink-0"
                                       title={categoryLabel}
                                     >
                                       {renderCategoryIcon(effectiveType)}
                                     </span>
+                                  )}
+                                  <div className="flex flex-col gap-1 flex-1 min-w-0">
                                     <input
                                       key={`${e.id}_name_${displayName}`}
                                       type="text"
@@ -1244,50 +1224,66 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
                                         if (ev.key === 'Enter') ev.currentTarget.blur();
                                       }}
                                     />
-                                  </div>
-                                  <div className="flex items-center gap-1 ps-5">
-                                    <select
-                                      aria-label="الصنف / التصنيف"
-                                      value={effectiveType}
-                                      onChange={(ev) => triggerInlineEdit(e.id, 'type', ev.target.value)}
-                                      className={cn(
-                                        'max-w-full rounded-md border px-1.5 py-0.5 text-[10px] font-bold outline-none cursor-pointer transition-colors',
-                                        badgeStyle
+                                    <div className="flex items-center gap-1">
+                                      <select
+                                        aria-label="الصنف / التصنيف"
+                                        value={effectiveType}
+                                        onChange={(ev) => triggerInlineEdit(e.id, 'type', ev.target.value)}
+                                        className={cn(
+                                          'max-w-full rounded-md border px-1.5 py-0.5 text-[10px] font-bold outline-none cursor-pointer transition-colors',
+                                          badgeStyle
+                                        )}
+                                      >
+                                        {EQUIPMENT_TYPE_OPTIONS.map((opt) => (
+                                          <option key={opt.value} value={opt.value} className="bg-surface text-on-surface">
+                                            {opt.label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      {saveIndicator[`${e.id}_type`] && (
+                                        <Check size={10} className="text-emerald-600 shrink-0" />
                                       )}
-                                    >
-                                      {EQUIPMENT_TYPE_OPTIONS.map((opt) => (
-                                        <option key={opt.value} value={opt.value} className="bg-surface text-on-surface">
-                                          {opt.label}
-                                        </option>
-                                      ))}
-                                    </select>
-                                    {saveIndicator[`${e.id}_type`] && (
-                                      <Check size={10} className="text-emerald-600 shrink-0" />
-                                    )}
+                                    </div>
                                   </div>
                                 </div>
                               );
                             }
 
                             return (
-                              <div className="flex flex-col gap-0.5 min-w-0">
-                                <div className="flex items-center gap-1.5 truncate">
+                              <div className="flex items-center gap-2 min-w-0">
+                                {e.imageUrl ? (
+                                  <EquipmentImage
+                                    src={e.imageUrl}
+                                    alt={displayName || 'صورة الجهاز'}
+                                    className="w-9 h-9 rounded-lg border border-outline/15 shrink-0 bg-surface"
+                                    fallback={renderCategoryIcon(effectiveType)}
+                                    onClick={(resolvedUrl) =>
+                                      setPreviewImageState({
+                                        url: resolvedUrl,
+                                        title: displayName || 'صورة الجهاز',
+                                        item: e,
+                                      })
+                                    }
+                                  />
+                                ) : (
                                   <span className="text-primary/60 shrink-0" title={categoryLabel}>
                                     {renderCategoryIcon(effectiveType)}
                                   </span>
-                                  <span className="font-bold text-primary truncate" title={displayName}>
+                                )}
+                                <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                                  <span className="font-bold text-primary truncate block" title={displayName}>
                                     {displayName}
                                   </span>
-                                </div>
-                                <div className="ps-5">
-                                  <span
-                                    className={cn(
-                                      'inline-block rounded-md border px-1.5 py-0.5 text-[10px] font-bold',
-                                      badgeStyle
-                                    )}
-                                  >
-                                    {categoryLabel}
-                                  </span>
+                                  <div>
+                                    <span
+                                      className={cn(
+                                        'inline-block rounded-md border px-1.5 py-0.5 text-[10px] font-bold',
+                                        badgeStyle
+                                      )}
+                                    >
+                                      {categoryLabel}
+                                    </span>
+                                  </div>
                                 </div>
                               </div>
                             );
@@ -1808,296 +1804,82 @@ export default function Equipment({ isNested = false }: { isNested?: boolean }) 
         )}
       </AnimatePresence>
 
-      {/* Add / Edit Modal */}
+      {/* Add / Edit Modal (Full Fields + Equipment Photo) */}
+      <EquipmentFormModal
+        isOpen={isAddModalOpen}
+        editingEquipment={editingEquipment}
+        newEquipment={newEquipment}
+        setNewEquipment={setNewEquipment}
+        isTypeManuallyChosenRef={isTypeManuallyChosenRef}
+        schoolId={schoolId}
+        onClose={resetEquipmentForm}
+        onSubmit={handleAddEquipment}
+        onPreviewImage={(url, title) =>
+          setPreviewImageState({ url, title, item: editingEquipment || undefined })
+        }
+      />
+
+      {/* Full-Size Equipment Photo Preview Modal */}
       <AnimatePresence>
-        {isAddModalOpen && (
+        {previewImageState && (
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="equip-modal-title"
-            className="fixed inset-0 z-[90] flex items-center justify-center p-4"
+            aria-labelledby="equip-image-preview-title"
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4"
           >
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={resetEquipmentForm}
-              className="absolute inset-0 bg-black/50 backdrop-blur-xs"
+              onClick={() => setPreviewImageState(null)}
+              className="absolute inset-0 bg-black/70 backdrop-blur-xs"
             />
             <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 16 }}
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 16 }}
-              className="relative bg-surface w-full max-w-3xl rounded-2xl shadow-2xl overflow-hidden border border-outline/15"
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              className="relative bg-surface w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden border border-outline/15 flex flex-col"
             >
-              <div className="px-6 py-4 flex justify-between items-center bg-surface-container-low border-b border-outline/10">
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 bg-primary rounded-xl text-on-primary">
-                    {editingEquipment ? <Edit size={20} /> : <Plus size={20} />}
-                  </div>
-                  <div>
-                    <h2 id="equip-modal-title" className="text-lg font-black text-primary">
-                      {editingEquipment
-                        ? t('equipment.modal_edit_title', 'تعديل بيانات الوسيلة')
-                        : t('equipment.modal_add_title', 'إضافة وسيلة تعليمية جديدة')}
-                    </h2>
-                    <p className="text-on-surface/60 text-xs font-medium">
-                      {editingEquipment
-                        ? 'تحديث بيانات الوسيلة التعليمية أو الجهاز المخبري'
-                        : 'أدخل بيانات الوسيلة التعليمية الجديدة لإدراجها في سجل الجرد'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  aria-label="إغلاق النافذة"
-                  onClick={resetEquipmentForm}
-                  className="p-2 hover:bg-surface-container rounded-xl text-on-surface/60 hover:text-primary transition-colors cursor-pointer"
+              <div className="px-5 py-3.5 bg-surface-container-low border-b border-outline/10 flex items-center justify-between gap-3">
+                <h2
+                  id="equip-image-preview-title"
+                  className="text-sm sm:text-base font-black text-primary truncate"
                 >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <div className="max-h-[75vh] overflow-y-auto custom-scrollbar">
-                <form onSubmit={handleAddEquipment} className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-on-surface/75">
-                      تعيين الشيء / اسم الوسيلة
-                    </label>
-                    <input
-                      required
-                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                      placeholder="مثال: مجهر ضوئي، بيشر 250مل..."
-                      value={newEquipment.name}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (!editingEquipment && !isTypeManuallyChosenRef.current) {
-                          const autoType = classifyEquipmentType({ name: val });
-                          setNewEquipment({
-                            ...newEquipment,
-                            name: val,
-                            type: autoType,
-                            typeManuallySet: false,
-                          });
-                        } else {
-                          setNewEquipment({ ...newEquipment, name: val });
-                        }
-                      }}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-on-surface/75">
-                      {t('equipment.field_type', 'الصنف / التصنيف')}
-                    </label>
-                    <select
-                      aria-label="الصنف / التصنيف"
-                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                      value={newEquipment.type || 'other'}
-                      onChange={(e) => {
-                        isTypeManuallyChosenRef.current = true;
-                        setNewEquipment({
-                          ...newEquipment,
-                          type: e.target.value as Equipment['type'],
-                          typeManuallySet: true,
-                        });
-                      }}
-                    >
-                      {EQUIPMENT_TYPE_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-on-surface/75">
-                      رقم التسجيل / رقم الجرد
-                    </label>
-                    <input
-                      dir="ltr"
-                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-start"
-                      placeholder="رقم القيد في سجل الجرد العام"
-                      value={newEquipment.serialNumber}
-                      onChange={(e) =>
-                        setNewEquipment({ ...newEquipment, serialNumber: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-on-surface/75">
-                      تاريخ التكفل بالتسجيل
-                    </label>
-                    <input
-                      dir="ltr"
-                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-start"
-                      placeholder="DD/MM/YYYY"
-                      value={newEquipment.registrationDate || newEquipment.foundationalInventory || ''}
-                      onChange={(e) =>
-                        setNewEquipment({
-                          ...newEquipment,
-                          registrationDate: e.target.value,
-                          foundationalInventory: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-on-surface/75">
-                      مصدره / الممون
-                    </label>
-                    <input
-                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                      placeholder="ميزانية المؤسسة، وزارة التربية، هبة..."
-                      value={newEquipment.source || newEquipment.supplier || ''}
-                      onChange={(e) =>
-                        setNewEquipment({
-                          ...newEquipment,
-                          source: e.target.value,
-                          supplier: e.target.value,
-                        })
-                      }
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-on-surface/75">قیمته (دج)</label>
-                    <input
-                      dir="ltr"
-                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-start"
-                      placeholder="45000.00 دج"
-                      value={newEquipment.price || ''}
-                      onChange={(e) => setNewEquipment({ ...newEquipment, price: e.target.value })}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-on-surface/75">
-                      التعيين / مكان التواجد
-                    </label>
-                    <input
-                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                      placeholder="مخبر العلوم الطبيعية، مخبر الفيزياء..."
-                      value={newEquipment.location}
-                      onChange={(e) =>
-                        setNewEquipment({ ...newEquipment, location: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-on-surface/75">
-                      {t('equipment.field_status', 'الحالة التشغيلية')}
-                    </label>
-                    <select
-                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                      value={newEquipment.status || 'functional'}
-                      onChange={(e) =>
-                        setNewEquipment({
-                          ...newEquipment,
-                          status: e.target.value as Equipment['status'],
-                        })
-                      }
-                    >
-                      <option value="functional">سليم / نشط</option>
-                      <option value="maintenance">قيد الصيانة</option>
-                      <option value="needs_inspection">يحتاج فحص</option>
-                      <option value="reserved">محجوز / قيد الاستخدام</option>
-                      <option value="in_storage">في المخزن</option>
-                      <option value="broken">تالف / مقترح للإسقاط</option>
-                      <option value="missing">مفقود</option>
-                      <option value="written_off">إسقاط</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-on-surface/75">
-                      خروجه (تاريخ أو سند الإسقاط)
-                    </label>
-                    <input
-                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                      placeholder="اتركه فارغاً إذا كان الصنف نشطاً"
-                      value={newEquipment.exitDate || ''}
-                      onChange={(e) =>
-                        setNewEquipment({ ...newEquipment, exitDate: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-on-surface/75">
-                      {t('equipment.field_quantity', 'إجمالي الكمية')}
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="0"
-                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                      value={newEquipment.totalQuantity}
-                      onChange={(e) => {
-                        const val = Number(e.target.value) || 0;
-                        setNewEquipment({
-                          ...newEquipment,
-                          totalQuantity: val,
-                          availableQuantity: Math.max(0, val - (newEquipment.brokenQuantity || 0)),
-                        });
-                      }}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-on-surface/75">
-                      الكمية التالفة
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-mono font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                      value={newEquipment.brokenQuantity}
-                      onChange={(e) => {
-                        const val = Number(e.target.value) || 0;
-                        setNewEquipment({
-                          ...newEquipment,
-                          brokenQuantity: val,
-                          availableQuantity: Math.max(0, (newEquipment.totalQuantity || 0) - val),
-                        });
-                      }}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-on-surface/75">
-                      {t('inventory_cards.col_decennial', 'المراجعة العشرية')}
-                    </label>
-                    <input
-                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all"
-                      placeholder="بيانات المراجعة العشرية"
-                      value={newEquipment.decennialReview}
-                      onChange={(e) =>
-                        setNewEquipment({ ...newEquipment, decennialReview: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div className="col-span-full space-y-1.5">
-                    <label className="block text-xs font-bold text-on-surface/75">
-                      {t('equipment.field_notes', 'ملاحظات')}
-                    </label>
-                    <textarea
-                      rows={3}
-                      className="w-full bg-surface-container-low border border-outline/15 rounded-xl px-4 py-2.5 text-sm font-medium focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all resize-none"
-                      placeholder="أي ملاحظات إضافية..."
-                      value={newEquipment.notes}
-                      onChange={(e) => setNewEquipment({ ...newEquipment, notes: e.target.value })}
-                    />
-                  </div>
-                  <div className="md:col-span-2 flex items-center justify-end gap-2.5 pt-2 border-t border-outline/10">
+                  {previewImageState.title}
+                </h2>
+                <div className="flex items-center gap-2 shrink-0">
+                  {previewImageState.item && !isAddModalOpen && (
                     <button
                       type="button"
-                      onClick={resetEquipmentForm}
-                      className="px-5 py-2.5 rounded-xl bg-surface-container-low text-on-surface/70 text-xs font-bold hover:bg-surface-container transition-colors cursor-pointer"
+                      onClick={() => {
+                        const target = previewImageState.item!;
+                        setPreviewImageState(null);
+                        openEditModal(target);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-on-primary text-xs font-bold hover:bg-primary/90 transition-colors cursor-pointer"
                     >
-                      إلغاء
+                      <Edit size={13} />
+                      <span>تعديل البيانات والصورة</span>
                     </button>
-                    <button
-                      type="submit"
-                      className="px-6 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-black hover:bg-primary/90 transition-colors cursor-pointer"
-                    >
-                      {editingEquipment ? t('common.save', 'حفظ التعديلات') : 'تأكيد إضافة الوسيلة'}
-                    </button>
-                  </div>
-                </form>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="إغلاق معاينة الصورة"
+                    onClick={() => setPreviewImageState(null)}
+                    className="p-1.5 hover:bg-surface-container rounded-xl text-on-surface/65 hover:text-primary transition-colors cursor-pointer"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+              <div className="p-4 bg-surface-container-lowest flex items-center justify-center max-h-[75vh]">
+                <img
+                  src={previewImageState.url}
+                  alt={previewImageState.title}
+                  referrerPolicy="no-referrer"
+                  className="max-h-[68vh] w-auto max-w-full rounded-xl object-contain"
+                />
               </div>
             </motion.div>
           </div>

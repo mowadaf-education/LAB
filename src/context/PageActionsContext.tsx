@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { PageActionAppearance } from '../utils/universalPageActionsUtils';
 
 export type PageActionIconKey =
   | 'print'
@@ -85,6 +86,23 @@ export interface PageActionsSnapshot {
   extraImportItems: ExtraPageActionItem[];
 }
 
+export interface PageActionsSlotOptions {
+  appearance?: PageActionAppearance;
+  buttonClassName?: string;
+  activeButtonClassName?: string;
+  priority?: number;
+}
+
+export interface ActivePageActionsSlot {
+  token: symbol;
+  element: HTMLElement;
+  priority: number;
+  order: number;
+  appearance: PageActionAppearance;
+  buttonClassName?: string;
+  activeButtonClassName?: string;
+}
+
 interface InternalEntry {
   token: symbol;
   priority: number;
@@ -95,6 +113,7 @@ interface InternalEntry {
 
 interface PageActionsContextType {
   snapshot: PageActionsSnapshot | null;
+  activeSlot: ActivePageActionsSlot | null;
   invokeHandler: (
     key:
       | 'onPrintPreview'
@@ -118,9 +137,25 @@ interface PageActionsContextType {
   ) => void;
   updateEntryMeta: (token: symbol, priority: number, signature: string) => void;
   unregisterEntry: (token: symbol) => void;
+  registerSlot: (token: symbol, element: HTMLElement, options?: PageActionsSlotOptions) => void;
+  unregisterSlot: (token: symbol) => void;
 }
 
-const PageActionsContext = createContext<PageActionsContextType | undefined>(undefined);
+export interface PageActionsRegistryContextType {
+  registerEntry: (
+    token: symbol,
+    priority: number,
+    configRef: React.MutableRefObject<PageActionsConfig>,
+    signature: string
+  ) => void;
+  updateEntryMeta: (token: symbol, priority: number, signature: string) => void;
+  unregisterEntry: (token: symbol) => void;
+  registerSlot: (token: symbol, element: HTMLElement, options?: PageActionsSlotOptions) => void;
+  unregisterSlot: (token: symbol) => void;
+}
+
+export const PageActionsContext = createContext<PageActionsContextType | undefined>(undefined);
+export const PageActionsRegistryContext = createContext<PageActionsRegistryContextType | undefined>(undefined);
 
 function serializeItemsMeta(items?: ExtraPageActionItem[]): string {
   if (!items || items.length === 0) return '';
@@ -162,7 +197,10 @@ function buildConfigSignature(config: PageActionsConfig): string {
 export function PageActionsProvider({ children }: { children: React.ReactNode }) {
   const entriesRef = useRef<InternalEntry[]>([]);
   const orderCounterRef = useRef(0);
+  const slotsRef = useRef<ActivePageActionsSlot[]>([]);
+  const slotOrderCounterRef = useRef(0);
   const [, setVersion] = useState(0);
+  const [slotVersion, setSlotVersion] = useState(0);
 
   const pickActiveEntry = (): InternalEntry | null => {
     const list = entriesRef.current;
@@ -180,31 +218,57 @@ export function PageActionsProvider({ children }: { children: React.ReactNode })
     return best;
   };
 
-  const registerEntry = (
-    token: symbol,
-    priority: number,
-    configRef: React.MutableRefObject<PageActionsConfig>,
-    signature: string
-  ) => {
-    const existing = entriesRef.current.find((e) => e.token === token);
-    if (existing) {
-      existing.priority = priority;
-      existing.configRef = configRef;
-      existing.signature = signature;
-    } else {
-      orderCounterRef.current += 1;
-      entriesRef.current.push({
-        token,
-        priority,
-        order: orderCounterRef.current,
-        configRef,
-        signature,
-      });
+  const pickActiveSlot = (): ActivePageActionsSlot | null => {
+    const list = slotsRef.current.filter((s) => s.element && s.element.isConnected);
+    if (list.length === 0) return null;
+    let best = list[0];
+    for (let i = 1; i < list.length; i++) {
+      const candidate = list[i];
+      if (
+        candidate.priority > best.priority ||
+        (candidate.priority === best.priority && candidate.order > best.order)
+      ) {
+        best = candidate;
+      }
     }
-    setVersion((v) => v + 1);
+    return best;
   };
 
-  const updateEntryMeta = (token: symbol, priority: number, signature: string) => {
+  const registerEntry = useCallback(
+    (
+      token: symbol,
+      priority: number,
+      configRef: React.MutableRefObject<PageActionsConfig>,
+      signature: string
+    ) => {
+      const existing = entriesRef.current.find((e) => e.token === token);
+      if (existing) {
+        if (
+          existing.priority === priority &&
+          existing.signature === signature &&
+          existing.configRef === configRef
+        ) {
+          return;
+        }
+        existing.priority = priority;
+        existing.configRef = configRef;
+        existing.signature = signature;
+      } else {
+        orderCounterRef.current += 1;
+        entriesRef.current.push({
+          token,
+          priority,
+          order: orderCounterRef.current,
+          configRef,
+          signature,
+        });
+      }
+      setVersion((v) => v + 1);
+    },
+    []
+  );
+
+  const updateEntryMeta = useCallback((token: symbol, priority: number, signature: string) => {
     const existing = entriesRef.current.find((e) => e.token === token);
     if (!existing) return;
     if (existing.priority !== priority || existing.signature !== signature) {
@@ -212,19 +276,65 @@ export function PageActionsProvider({ children }: { children: React.ReactNode })
       existing.signature = signature;
       setVersion((v) => v + 1);
     }
-  };
+  }, []);
 
-  const unregisterEntry = (token: symbol) => {
+  const unregisterEntry = useCallback((token: symbol) => {
     const beforeLen = entriesRef.current.length;
     entriesRef.current = entriesRef.current.filter((e) => e.token !== token);
     if (entriesRef.current.length !== beforeLen) {
       setVersion((v) => v + 1);
     }
-  };
+  }, []);
+
+  const registerSlot = useCallback(
+    (token: symbol, element: HTMLElement, options: PageActionsSlotOptions = {}) => {
+      const priority = options.priority ?? 1;
+      const appearance = options.appearance ?? 'default';
+      const existing = slotsRef.current.find((s) => s.token === token);
+      if (existing) {
+        if (
+          existing.element === element &&
+          existing.priority === priority &&
+          existing.appearance === appearance &&
+          existing.buttonClassName === options.buttonClassName &&
+          existing.activeButtonClassName === options.activeButtonClassName
+        ) {
+          return;
+        }
+        existing.element = element;
+        existing.priority = priority;
+        existing.appearance = appearance;
+        existing.buttonClassName = options.buttonClassName;
+        existing.activeButtonClassName = options.activeButtonClassName;
+      } else {
+        slotOrderCounterRef.current += 1;
+        slotsRef.current.push({
+          token,
+          element,
+          priority,
+          order: slotOrderCounterRef.current,
+          appearance,
+          buttonClassName: options.buttonClassName,
+          activeButtonClassName: options.activeButtonClassName,
+        });
+      }
+      setSlotVersion((v) => v + 1);
+    },
+    []
+  );
+
+  const unregisterSlot = useCallback((token: symbol) => {
+    const beforeLen = slotsRef.current.length;
+    slotsRef.current = slotsRef.current.filter((s) => s.token !== token);
+    if (slotsRef.current.length !== beforeLen) {
+      setSlotVersion((v) => v + 1);
+    }
+  }, []);
 
   const activeEntry = pickActiveEntry();
   const activeConfig = activeEntry?.configRef.current;
   const activeSignature = activeEntry?.signature ?? '';
+  const activeSlot = useMemo(() => pickActiveSlot(), [slotVersion]);
 
   const snapshot: PageActionsSnapshot | null = useMemo(() => {
     if (!activeConfig) return null;
@@ -257,7 +367,7 @@ export function PageActionsProvider({ children }: { children: React.ReactNode })
      
   }, [activeEntry?.token, activeSignature]);
 
-  const invokeHandler = (
+  const invokeHandler = useCallback((
     key:
       | 'onPrintPreview'
       | 'onPdfPreview'
@@ -275,9 +385,9 @@ export function PageActionsProvider({ children }: { children: React.ReactNode })
       return true;
     }
     return false;
-  };
+  }, []);
 
-  const invokeExtraItem = (
+  const invokeExtraItem = useCallback((
     group: 'extraPrintItems' | 'extraExportItems' | 'extraImportItems',
     id: string
   ) => {
@@ -287,22 +397,49 @@ export function PageActionsProvider({ children }: { children: React.ReactNode })
     if (target && !target.disabled) {
       void target.onClick();
     }
-  };
+  }, []);
+
+  const registryValue = useMemo<PageActionsRegistryContextType>(
+    () => ({
+      registerEntry,
+      updateEntryMeta,
+      unregisterEntry,
+      registerSlot,
+      unregisterSlot,
+    }),
+    [registerEntry, updateEntryMeta, unregisterEntry, registerSlot, unregisterSlot]
+  );
 
   const contextValue = useMemo<PageActionsContextType>(
     () => ({
       snapshot,
+      activeSlot,
       invokeHandler,
       invokeExtraItem,
       registerEntry,
       updateEntryMeta,
       unregisterEntry,
+      registerSlot,
+      unregisterSlot,
     }),
-     
-    [snapshot]
+    [
+      snapshot,
+      activeSlot,
+      invokeHandler,
+      invokeExtraItem,
+      registerEntry,
+      updateEntryMeta,
+      unregisterEntry,
+      registerSlot,
+      unregisterSlot,
+    ]
   );
 
-  return <PageActionsContext.Provider value={contextValue}>{children}</PageActionsContext.Provider>;
+  return (
+    <PageActionsRegistryContext.Provider value={registryValue}>
+      <PageActionsContext.Provider value={contextValue}>{children}</PageActionsContext.Provider>
+    </PageActionsRegistryContext.Provider>
+  );
 }
 
 export function usePageActions() {
@@ -314,7 +451,7 @@ export function usePageActions() {
 }
 
 export function useRegisterPageActions(config: PageActionsConfig, enabled = true) {
-  const ctx = useContext(PageActionsContext);
+  const registry = useContext(PageActionsRegistryContext);
   const tokenRef = useRef<symbol | null>(null);
   if (!tokenRef.current) {
     tokenRef.current = Symbol(config.pageId || 'page-actions');
@@ -325,19 +462,22 @@ export function useRegisterPageActions(config: PageActionsConfig, enabled = true
 
   const priority = config.priority ?? 1;
   const signature = buildConfigSignature(config);
+  const latestMetaRef = useRef({ priority, signature });
+  latestMetaRef.current = { priority, signature };
 
   useEffect(() => {
-    if (!ctx || !enabled) return;
+    if (!registry || !enabled) return;
     const token = tokenRef.current!;
-    ctx.registerEntry(token, priority, configRef, signature);
+    const { priority: initPriority, signature: initSignature } = latestMetaRef.current;
+    registry.registerEntry(token, initPriority, configRef, initSignature);
     return () => {
-      ctx.unregisterEntry(token);
+      registry.unregisterEntry(token);
     };
-     
-  }, [ctx, enabled]);
+  }, [registry, enabled]);
 
   useEffect(() => {
-    if (!ctx || !enabled) return;
-    ctx.updateEntryMeta(tokenRef.current!, priority, signature);
-  }, [ctx, enabled, priority, signature]);
+    if (!registry || !enabled) return;
+    registry.updateEntryMeta(tokenRef.current!, priority, signature);
+  }, [registry, enabled, priority, signature]);
 }
+

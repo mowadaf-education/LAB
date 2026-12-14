@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ChevronDown,
@@ -36,6 +37,8 @@ import {
   buildRecordsForJson,
   buildUniversalPrintPreviewData,
   extractUniversalPageData,
+  resolveDropdownHorizontalAnchor,
+  resolveUnifiedActionButtonClasses,
   sanitizeExportFilename,
 } from '../../utils/universalPageActionsUtils';
 
@@ -87,7 +90,7 @@ function renderActionIcon(icon?: PageActionIconKey, tone?: ExtraPageActionItem['
 export default function UnifiedPageActions({ className }: { className?: string }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { snapshot, invokeHandler, invokeExtraItem } = usePageActions();
+  const { snapshot, activeSlot, invokeHandler, invokeExtraItem } = usePageActions();
   const { openPrintPreview, directPrint, openPrintSettingsModal } = usePrintSettings();
   const { openPdfPreview } = usePdfPreview();
   const { schoolName, directorate, commune, academicYear, jobTitle } = useSchool();
@@ -95,8 +98,33 @@ export default function UnifiedPageActions({ className }: { className?: string }
   const { notify } = useFeedback();
 
   const [openMenu, setOpenMenu] = useState<OpenMenuKey>(null);
+  const [menuAnchor, setMenuAnchor] = useState<'left-0' | 'right-0'>('left-0');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const printBtnRef = useRef<HTMLButtonElement>(null);
+  const exportBtnRef = useRef<HTMLButtonElement>(null);
+
+  const toggleMenu = (key: Exclude<OpenMenuKey, null>) => {
+    setOpenMenu((prev) => {
+      if (prev === key) return null;
+      const btn = key === 'print' ? printBtnRef.current : exportBtnRef.current;
+      if (btn && typeof window !== 'undefined') {
+        const rect = btn.getBoundingClientRect();
+        const isRtl =
+          document.documentElement.dir === 'rtl' ||
+          getComputedStyle(btn).direction === 'rtl';
+        setMenuAnchor(
+          resolveDropdownHorizontalAnchor({
+            triggerLeft: rect.left,
+            triggerRight: rect.right,
+            viewportWidth: window.innerWidth,
+            isRtl,
+          })
+        );
+      }
+      return key;
+    });
+  };
 
   // Close menus on route navigation
   useEffect(() => {
@@ -107,7 +135,9 @@ export default function UnifiedPageActions({ className }: { className?: string }
   useEffect(() => {
     if (!openMenu) return;
     const handlePointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const activeContainer = activeSlot?.element || containerRef.current;
+      if (activeContainer && !activeContainer.contains(target)) {
         setOpenMenu(null);
       }
     };
@@ -122,7 +152,7 @@ export default function UnifiedPageActions({ className }: { className?: string }
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [openMenu]);
+  }, [openMenu, activeSlot?.element]);
 
   const cleanSlug = location.pathname.replace(/^\/+|\/+$/g, '').split('/').pop() || '';
   const fallbackRouteTitle =
@@ -332,26 +362,34 @@ export default function UnifiedPageActions({ className }: { className?: string }
 
   const isAnyBusy = Boolean(busyAction) || Boolean(snapshot?.isImporting) || Boolean(snapshot?.isExporting);
 
-  return (
-    <div
-      ref={containerRef}
-      data-testid="unified-page-actions"
-      className={cn('flex items-center gap-2 ms-auto shrink-0 no-print', className)}
-    >
+  const printButtonClass = resolveUnifiedActionButtonClasses({
+    appearance: activeSlot?.appearance || 'default',
+    isOpen: openMenu === 'print',
+    buttonClassName: activeSlot?.buttonClassName,
+    activeButtonClassName: activeSlot?.activeButtonClassName,
+  });
+
+  const exportButtonClass = resolveUnifiedActionButtonClasses({
+    appearance: activeSlot?.appearance || 'default',
+    isOpen: openMenu === 'export',
+    buttonClassName: activeSlot?.buttonClassName,
+    activeButtonClassName: activeSlot?.activeButtonClassName,
+  });
+
+  const dropdownAlignmentClass = menuAnchor === 'left-0' ? 'sm:left-0 sm:right-auto' : 'sm:right-0 sm:left-auto';
+
+  const actionButtonsContent = (
+    <>
       {/* ── Menu 1: Print & Preview ───────────────────────────────────────── */}
       <div className="relative">
         <button
+          ref={printBtnRef}
           type="button"
           data-testid="unified-print-menu-trigger"
           aria-haspopup="menu"
           aria-expanded={openMenu === 'print'}
-          onClick={() => setOpenMenu((prev) => (prev === 'print' ? null : 'print'))}
-          className={cn(
-            'inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 min-h-[40px] rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
-            openMenu === 'print'
-              ? 'bg-primary/10 border-primary/40 text-primary shadow-xs'
-              : 'bg-surface-container-lowest border-outline/15 text-primary hover:bg-surface-container-low'
-          )}
+          onClick={() => toggleMenu('print')}
+          className={printButtonClass}
         >
           {busyAction === 'pdf_preview' || busyAction === 'direct_print' ? (
             <Loader2 size={15} className="animate-spin shrink-0" />
@@ -369,7 +407,10 @@ export default function UnifiedPageActions({ className }: { className?: string }
           <div
             role="menu"
             aria-label="خيارات الطباعة والمعاينة"
-            className="max-sm:fixed max-sm:inset-x-4 max-sm:top-32 sm:absolute sm:end-0 mt-2 sm:w-72 max-h-[75vh] overflow-y-auto rounded-2xl bg-surface border border-outline/15 shadow-2xl p-1.5 z-50"
+            className={cn(
+              'max-sm:fixed max-sm:inset-x-4 max-sm:top-32 sm:absolute mt-2 sm:w-72 max-h-[75vh] overflow-y-auto rounded-2xl bg-surface border border-outline/15 shadow-2xl p-1.5 z-50',
+              dropdownAlignmentClass
+            )}
           >
             <p className="px-3 py-1.5 text-[11px] font-bold text-on-surface/55">
               المعاينة والطباعة الرسمية
@@ -457,18 +498,14 @@ export default function UnifiedPageActions({ className }: { className?: string }
       {/* ── Menu 2: Export & Import ──────────────────────────────────────── */}
       <div className="relative">
         <button
+          ref={exportBtnRef}
           type="button"
           data-testid="unified-export-menu-trigger"
           aria-haspopup="menu"
           aria-expanded={openMenu === 'export'}
           disabled={isAnyBusy}
-          onClick={() => setOpenMenu((prev) => (prev === 'export' ? null : 'export'))}
-          className={cn(
-            'inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 min-h-[40px] rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60',
-            openMenu === 'export'
-              ? 'bg-primary/10 border-primary/40 text-primary shadow-xs'
-              : 'bg-surface-container-lowest border-outline/15 text-primary hover:bg-surface-container-low'
-          )}
+          onClick={() => toggleMenu('export')}
+          className={exportButtonClass}
         >
           {isAnyBusy ? (
             <Loader2 size={15} className="animate-spin shrink-0" />
@@ -486,7 +523,10 @@ export default function UnifiedPageActions({ className }: { className?: string }
           <div
             role="menu"
             aria-label="خيارات التصدير والاستيراد"
-            className="max-sm:fixed max-sm:inset-x-4 max-sm:top-32 sm:absolute sm:end-0 mt-2 sm:w-72 max-h-[75vh] overflow-y-auto rounded-2xl bg-surface border border-outline/15 shadow-2xl p-1.5 z-50"
+            className={cn(
+              'max-sm:fixed max-sm:inset-x-4 max-sm:top-32 sm:absolute mt-2 sm:w-72 max-h-[75vh] overflow-y-auto rounded-2xl bg-surface border border-outline/15 shadow-2xl p-1.5 z-50',
+              dropdownAlignmentClass
+            )}
           >
             <p className="px-3 py-1.5 text-[11px] font-bold text-on-surface/55">
               تصدير البيانات والوثائق
@@ -635,6 +675,20 @@ export default function UnifiedPageActions({ className }: { className?: string }
           </div>
         )}
       </div>
+    </>
+  );
+
+  if (activeSlot?.element && activeSlot.element.isConnected) {
+    return createPortal(actionButtonsContent, activeSlot.element);
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      data-testid="unified-page-actions"
+      className={cn('flex flex-wrap items-center gap-2 ms-auto shrink-0 no-print', className)}
+    >
+      {actionButtonsContent}
     </div>
   );
 }

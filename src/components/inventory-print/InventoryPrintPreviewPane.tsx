@@ -14,7 +14,7 @@ import {
   PrintHeaderStyleOption,
   getPaperFormatCapabilities,
   calculatePrintMetrics,
-  getItemCategoryBilingual,
+  resolveInventoryCardClassification,
   resolveInventoryCardDesignations,
 } from '../../services/inventoryCardPrintService';
 import { DidacticOverridesState } from './InventoryPrintSettingsDrawer';
@@ -355,7 +355,7 @@ export default function InventoryPrintPreviewPane({
                         {showMinistry && (
                           <div className="font-bold text-xs">{ministryOverride}</div>
                         )}
-                        <h2 className="text-base font-black mt-1 underline">سجل بطاقات الجرد العام للوسائل والتجهيزات</h2>
+                        <h2 className="text-base font-black mt-1 underline">بطاقات الجرد العام للوسائل والتجهيزات</h2>
                       </div>
                       <div className="text-left font-bold text-xs">
                         {showDate && <div>السنة الدراسية: {activeAcademicYear}</div>}
@@ -430,7 +430,7 @@ export default function InventoryPrintPreviewPane({
                   <div className="border-t border-dotted border-gray-400 pt-1 mt-3 flex flex-wrap items-center justify-between gap-2 text-[7pt] text-gray-600 tabular-nums shrink-0">
                     <span>{formattedSchool} · {activeAcademicYear}</span>
                     {customDisclaimer.trim() && <span className="font-bold text-gray-800">{customDisclaimer}</span>}
-                    {includePageFooter && <span>سجل بطاقات الجرد العام · صفحة 1 من {printMetrics.pagesCount} · {currentPrintStamp}</span>}
+                    {includePageFooter && <span>بطاقات الجرد العام · صفحة 1 من {printMetrics.pagesCount} · {currentPrintStamp}</span>}
                   </div>
                 )}
               </div>
@@ -472,14 +472,29 @@ export default function InventoryPrintPreviewPane({
                     : `DZ-EDU-DIDACTIC:${it.serialNumber}:${it.name}`;
 
                 const renderSingleCardPreview = (cardItem: InventoryItemForPrint, compactDual: boolean) => {
-                  const cardBlank = isBlank || (!cardItem.name?.trim() && !cardItem.serialNumber?.trim());
+                  const cardBlank =
+                    isBlank ||
+                    (!cardItem.name?.trim() &&
+                      !cardItem.registryName?.trim() &&
+                      !cardItem.smartNameAr?.trim() &&
+                      !cardItem.serialNumber?.trim() &&
+                      !didacticOverrides.registryName?.trim() &&
+                      !didacticOverrides.designationAr?.trim() &&
+                      !didacticOverrides.designationFr?.trim());
+                  const cardClassification = !cardBlank
+                    ? resolveInventoryCardClassification(cardItem, {
+                        fichier: didacticOverrides.fichier,
+                        section: didacticOverrides.section,
+                      })
+                    : null;
                   const cardDesignations = !cardBlank
                     ? resolveInventoryCardDesignations({
                         ...cardItem,
+                        registryName: didacticOverrides.registryName?.trim() || cardItem.registryName,
                         designationAr: didacticOverrides.designationAr?.trim() || cardItem.designationAr,
                         designationFr: didacticOverrides.designationFr?.trim() || cardItem.designationFr,
                       })
-                    : { ar: '', fr: '', isBlank: true };
+                    : { registryName: '', approvedAr: '', ar: '', fr: '', isBlank: true };
                   const padClass = compactDual ? 'p-2' : 'p-3.5 sm:p-4';
                   const idCellHeight = compactDual ? 'min-h-[26px]' : paperFormat === 'A4' ? 'min-h-[54px]' : 'min-h-[40px]';
 
@@ -576,21 +591,21 @@ export default function InventoryPrintPreviewPane({
                               <thead>
                                 <tr>
                                   <th
-                                    className={`${hdrBg} ${cellBorderClass} py-1 px-1 font-extrabold leading-tight ${includeStampBox ? 'w-[22%]' : 'w-[30%]'}`}
+                                    className={`${hdrBg} ${cellBorderClass} py-1 px-1 font-extrabold leading-tight ${includeStampBox ? 'w-[26%]' : 'w-[33%]'}`}
                                     style={{ fontSize: sp(compactDual ? 5.6 : paperFormat === 'A5' ? 6.2 : 7.2) }}
                                   >
                                     <div>الفهرس</div>
                                     <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Fichier</div>
                                   </th>
                                   <th
-                                    className={`${hdrBg} ${cellBorderClass} py-1 px-1 font-extrabold leading-tight ${includeStampBox ? 'w-[24%]' : 'w-[35%]'}`}
+                                    className={`${hdrBg} ${cellBorderClass} py-1 px-1 font-extrabold leading-tight ${includeStampBox ? 'w-[28%]' : 'w-[37%]'}`}
                                     style={{ fontSize: sp(compactDual ? 5.6 : paperFormat === 'A5' ? 6.2 : 7.2) }}
                                   >
                                     <div>الفرع</div>
                                     <div className="font-bold text-gray-700" style={{ fontSize: sp(compactDual ? 5 : paperFormat === 'A5' ? 5.6 : 6.4) }} dir="ltr">Section</div>
                                   </th>
                                   <th
-                                    className={`${hdrBg} ${cellBorderClass} py-1 px-1 font-extrabold leading-tight ${includeStampBox ? 'w-[26%]' : 'w-[35%]'}`}
+                                    className={`${hdrBg} ${cellBorderClass} py-1 px-1 font-extrabold leading-tight ${includeStampBox ? 'w-[21%]' : 'w-[30%]'}`}
                                     style={{ fontSize: sp(compactDual ? 5.6 : paperFormat === 'A5' ? 6.2 : 7.2) }}
                                   >
                                     <div>رقم الجرد</div>
@@ -598,7 +613,7 @@ export default function InventoryPrintPreviewPane({
                                   </th>
                                   {includeStampBox && (
                                     <th
-                                      className={`${hdrBg} ${cellBorderClass} py-1 px-1 font-extrabold leading-tight w-[28%]`}
+                                      className={`${hdrBg} ${cellBorderClass} py-1 px-1 font-extrabold leading-tight w-[25%]`}
                                       style={{ fontSize: sp(compactDual ? 5.6 : paperFormat === 'A5' ? 6.2 : 7.2) }}
                                     >
                                       <div>ختم المؤسسة</div>
@@ -611,18 +626,54 @@ export default function InventoryPrintPreviewPane({
                                 <tr>
                                   <td className={`${cellBorderClass} p-1 align-middle`}>
                                     <div
-                                      className={`${idCellHeight} flex items-center justify-center font-black`}
-                                      style={{ fontSize: sp(compactDual ? 6 : paperFormat === 'A5' ? 7 : 8) }}
+                                      className={`${idCellHeight} flex flex-col items-center justify-center gap-0.5 leading-tight`}
+                                      style={{ fontSize: sp(compactDual ? 5.6 : paperFormat === 'A5' ? 6.4 : 7.4) }}
                                     >
-                                      {cardBlank ? <span className="text-gray-400">............</span> : (didacticOverrides.fichier.trim() || cardItem.fichier || getItemCategoryBilingual(cardItem.name) || 'وسائل تعليمية / Matériel didactique')}
+                                      {cardBlank || !cardClassification ? (
+                                        <span className="text-gray-400">............</span>
+                                      ) : (
+                                        <>
+                                          <span className="font-black text-black">{cardClassification.fichierAr}</span>
+                                          <span
+                                            className="font-extrabold text-slate-700"
+                                            style={{ fontSize: sp(compactDual ? 4.8 : paperFormat === 'A5' ? 5.4 : 6.2) }}
+                                          >
+                                            {cardClassification.sectionsScopeAr}
+                                          </span>
+                                          {cardClassification.fichierFr && (
+                                            <span
+                                              className="font-bold text-gray-700"
+                                              style={{ fontSize: sp(compactDual ? 4.9 : paperFormat === 'A5' ? 5.6 : 6.4) }}
+                                              dir="ltr"
+                                            >
+                                              {cardClassification.fichierFr}
+                                            </span>
+                                          )}
+                                        </>
+                                      )}
                                     </div>
                                   </td>
                                   <td className={`${cellBorderClass} p-1 align-middle`}>
                                     <div
-                                      className={`${idCellHeight} flex items-center justify-center font-black`}
-                                      style={{ fontSize: sp(compactDual ? 6 : paperFormat === 'A5' ? 7 : 8) }}
+                                      className={`${idCellHeight} flex flex-col items-center justify-center gap-0.5 leading-tight`}
+                                      style={{ fontSize: sp(compactDual ? 5.6 : paperFormat === 'A5' ? 6.4 : 7.4) }}
                                     >
-                                      {cardBlank ? <span className="text-gray-400">............</span> : (didacticOverrides.section.trim() || cardItem.section || 'مخبر العلوم / Labo Sciences')}
+                                      {cardBlank || !cardClassification ? (
+                                        <span className="text-gray-400">............</span>
+                                      ) : (
+                                        <>
+                                          <span className="font-black text-black">{cardClassification.sectionAr}</span>
+                                          {cardClassification.sectionFr && (
+                                            <span
+                                              className="font-bold text-gray-700"
+                                              style={{ fontSize: sp(compactDual ? 4.9 : paperFormat === 'A5' ? 5.6 : 6.4) }}
+                                              dir="ltr"
+                                            >
+                                              {cardClassification.sectionFr}
+                                            </span>
+                                          )}
+                                        </>
+                                      )}
                                     </div>
                                   </td>
                                   <td className={`${cellBorderClass} p-1 align-middle`}>
@@ -653,26 +704,81 @@ export default function InventoryPrintPreviewPane({
                               <div className={`${compactDual ? 'p-1.5 min-h-[26px]' : paperFormat === 'A4' ? 'p-2.5 min-h-[72px]' : 'p-2 min-h-[46px]'} flex-1 flex flex-col justify-center`}>
                                 {!cardBlank ? (
                                   <div className={`w-full flex flex-col ${compactDual ? 'gap-0.5' : 'gap-1'}`}>
-                                    <div
-                                      dir="rtl"
-                                      className="font-black text-black leading-snug text-right"
-                                      style={{ fontSize: sp(compactDual ? 7.6 : paperFormat === 'A5' ? 9.2 : 10.6) }}
-                                    >
-                                      {cardDesignations.ar}
+                                    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5">
+                                      <span
+                                        className="font-extrabold text-slate-600 whitespace-nowrap"
+                                        style={{ fontSize: sp(compactDual ? 5.1 : paperFormat === 'A5' ? 5.9 : 6.8) }}
+                                      >
+                                        التسمية حسب سجل الجرد العام (تعيين الشيء):
+                                      </span>
+                                      <div
+                                        dir="auto"
+                                        className="font-extrabold text-slate-800 leading-tight text-right"
+                                        style={{ fontSize: sp(compactDual ? 6.4 : paperFormat === 'A5' ? 7.6 : 8.8) }}
+                                      >
+                                        {cardDesignations.registryName}
+                                      </div>
                                     </div>
-                                    <div
-                                      dir="ltr"
-                                      className={`font-extrabold uppercase tracking-wide text-gray-800 leading-snug text-left border-t border-dotted border-slate-300 ${compactDual ? 'pt-0.5' : 'pt-1'}`}
-                                      style={{ fontSize: sp(compactDual ? 6.6 : paperFormat === 'A5' ? 8 : 9.4) }}
-                                    >
-                                      {cardDesignations.fr}
+                                    <div className={`grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5 border-t border-dotted border-slate-300 ${compactDual ? 'pt-0.5' : 'pt-1'}`}>
+                                      <span
+                                        className="font-extrabold text-slate-600 whitespace-nowrap"
+                                        style={{ fontSize: sp(compactDual ? 5.1 : paperFormat === 'A5' ? 5.9 : 6.8) }}
+                                      >
+                                        التسمية المعتمدة (عربي):
+                                      </span>
+                                      <div
+                                        dir="rtl"
+                                        className="font-black text-black leading-tight text-right"
+                                        style={{ fontSize: sp(compactDual ? 6.8 : paperFormat === 'A5' ? 8.4 : 9.8) }}
+                                      >
+                                        {cardDesignations.approvedAr}
+                                      </div>
+                                    </div>
+                                    <div className={`grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5 border-t border-dotted border-slate-300 ${compactDual ? 'pt-0.5' : 'pt-1'}`}>
+                                      <span
+                                        className="font-extrabold text-slate-600 whitespace-nowrap"
+                                        style={{ fontSize: sp(compactDual ? 5.1 : paperFormat === 'A5' ? 5.9 : 6.8) }}
+                                      >
+                                        التسمية بالفرنسية:
+                                      </span>
+                                      <div
+                                        dir="ltr"
+                                        className="font-extrabold uppercase tracking-wide text-gray-800 leading-tight text-left"
+                                        style={{ fontSize: sp(compactDual ? 6.1 : paperFormat === 'A5' ? 7.4 : 8.8) }}
+                                      >
+                                        {cardDesignations.fr}
+                                      </div>
                                     </div>
                                   </div>
                                 ) : (
-                                  <div className="space-y-2 pt-0.5">
-                                    <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-2.5`} />
-                                    <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-2.5`} />
-                                    {!compactDual && <div className={`border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-2.5`} />}
+                                  <div className="space-y-1.5 pt-0.5">
+                                    <div className="flex items-baseline gap-1.5">
+                                      <span
+                                        className="font-extrabold text-slate-600 whitespace-nowrap"
+                                        style={{ fontSize: sp(compactDual ? 5.1 : paperFormat === 'A5' ? 5.9 : 6.8) }}
+                                      >
+                                        التسمية حسب سجل الجرد العام (تعيين الشيء):
+                                      </span>
+                                      <div className={`flex-1 border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-2.5`} />
+                                    </div>
+                                    <div className="flex items-baseline gap-1.5">
+                                      <span
+                                        className="font-extrabold text-slate-600 whitespace-nowrap"
+                                        style={{ fontSize: sp(compactDual ? 5.1 : paperFormat === 'A5' ? 5.9 : 6.8) }}
+                                      >
+                                        التسمية المعتمدة (عربي):
+                                      </span>
+                                      <div className={`flex-1 border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-2.5`} />
+                                    </div>
+                                    <div className="flex items-baseline gap-1.5">
+                                      <span
+                                        className="font-extrabold text-slate-600 whitespace-nowrap"
+                                        style={{ fontSize: sp(compactDual ? 5.1 : paperFormat === 'A5' ? 5.9 : 6.8) }}
+                                      >
+                                        التسمية بالفرنسية:
+                                      </span>
+                                      <div className={`flex-1 border-b ${lineStyle === 'solid' ? 'border-solid' : 'border-dotted'} border-gray-500 h-2.5`} />
+                                    </div>
                                   </div>
                                 )}
                               </div>

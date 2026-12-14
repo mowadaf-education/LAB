@@ -20,6 +20,7 @@ import { onSnapshot, query } from 'firebase/firestore';
 import { getUserCollection } from '../firebase';
 import { useSchool } from '../context/SchoolContext';
 import { useFeedback } from '../context/FeedbackContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import {
   LabUsageLog,
@@ -142,6 +143,11 @@ export default function FollowUpRegistry() {
             <Clock size={20} />
             تعديل المواقيت
           </button>
+          <PageActionsSlot
+            appearance="soft-2xl"
+            buttonClassName="bg-surface text-primary border border-outline/10 px-6 py-4 rounded-[24px] font-black shadow-xl hover:bg-primary/5"
+            className="gap-4"
+          />
           <button 
             onClick={() => navigate(ROUTES.PEDAGOGICAL_DASHBOARD)}
             className="bg-surface text-primary border border-outline/10 px-8 py-4 rounded-[32px] font-black flex items-center gap-3 shadow-xl hover:bg-primary/5 transition-all active:scale-95"

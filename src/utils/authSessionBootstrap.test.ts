@@ -163,3 +163,23 @@ test('auth transaction lock supports nested releases and resolves waiters', asyn
   assert.equal(isAuthTransactionActive(), false);
   assert.equal(resolved, true);
 });
+
+test('syncActiveAuthStorageUid and clearUserScopedStorage do not throw when window.localStorage getter throws SecurityError', () => {
+  const originalWindow = (globalThis as any).window;
+  const fakeWindow = {};
+  Object.defineProperty(fakeWindow, 'localStorage', {
+    configurable: true,
+    get() {
+      throw new Error('SecurityError: Blocked access to localStorage');
+    },
+  });
+  (globalThis as any).window = fakeWindow;
+
+  try {
+    assert.equal(syncActiveAuthStorageUid('uid-restricted-1'), false);
+    assert.equal(syncActiveAuthStorageUid(null), false);
+    assert.doesNotThrow(() => clearUserScopedStorage());
+  } finally {
+    (globalThis as any).window = originalWindow;
+  }
+});

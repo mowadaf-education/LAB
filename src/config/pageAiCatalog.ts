@@ -255,7 +255,7 @@ export const PAGE_AI_ROUTE_CATALOG: Record<string, PageAiRouteSpec> = {
   },
   [ROUTES.GLASSWARE_STORE]: {
     routePath: ROUTES.GLASSWARE_STORE,
-    titleAr: 'مخزن الزجاجيات وبطاقات المخزون',
+    titleAr: 'مخزن الزجاجيات',
     domain: 'inventory',
     capabilities: ['analyze', 'autofill', 'camera', 'voice', 'tts'],
     supportsCamera: true,
@@ -307,7 +307,7 @@ export const PAGE_AI_ROUTE_CATALOG: Record<string, PageAiRouteSpec> = {
   },
   [ROUTES.INVENTORY_CARDS]: {
     routePath: ROUTES.INVENTORY_CARDS,
-    titleAr: 'سجل بطاقات الجرد',
+    titleAr: 'بطاقات الجرد',
     domain: 'inventory',
     capabilities: ['analyze', 'autofill', 'camera', 'voice', 'tts'],
     supportsCamera: true,
@@ -316,6 +316,19 @@ export const PAGE_AI_ROUTE_CATALOG: Record<string, PageAiRouteSpec> = {
     quickActions: [
       { id: 'ic-check', label: 'التحقق من اكتمال بطاقات الجرد', prompt: 'افحص بطاقات الجرد المسجلة وحدد البطاقات الناقصة أو التي تحتاج مراجعة رقم الجرد.' },
       { id: 'ic-draft', label: 'اقتراح تصنيف وترقيم بطاقة جرد', prompt: 'اقترح حقول بطاقة جرد نظامية لعنصر جديد قبل الحفظ.', mode: 'proposal' },
+    ],
+  },
+  [ROUTES.OFFICIAL_REGISTRIES]: {
+    routePath: ROUTES.OFFICIAL_REGISTRIES,
+    titleAr: 'السجلات الرسمية (24-2 · 25-2 · 34-3 · 36-3)',
+    domain: 'inventory',
+    capabilities: ['analyze', 'autofill', 'voice', 'tts'],
+    supportsCamera: false,
+    supportsStemTutor: false,
+    supportsAutofill: true,
+    quickActions: [
+      { id: 'or-audit', label: 'مراجعة مطابقة السجلات الرسمية', prompt: 'راجع القيود المسجلة في السجلات الرسمية (24-2 و 25-2 و 34-3 و 36-3) وحدد النواقص أو الحقول غير المكتملة.' },
+      { id: 'or-draft', label: 'تقرير إداري حول السجلات النظامية', prompt: 'صغ ملخصاً إدارياً حول وضعية الجرد العام والدائم وسجل استعمال الوسائل المخبرية.', mode: 'proposal' },
     ],
   },
   [ROUTES.TECH_INVENTORY]: {

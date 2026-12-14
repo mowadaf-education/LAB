@@ -144,10 +144,11 @@ export default function TopHeaderBar({
           onClick={onOpenCopilot}
           title="المساعد الذكي للصفحة (Ctrl+I)"
           aria-label="المساعد الذكي للصفحة"
-          className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-primary text-on-primary hover:bg-primary/90 text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          data-testid="topbar-page-ai-button"
+          className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-primary text-on-primary hover:bg-primary/90 text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Sparkles size={15} className="shrink-0" />
-          <span className="hidden sm:inline">مساعد AI</span>
+          <span className="hidden sm:inline">المساعد الذكي</span>
         </button>
 
         <div className="relative hidden md:block">

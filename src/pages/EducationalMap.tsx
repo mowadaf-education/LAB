@@ -8,6 +8,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { cn } from '../lib/utils';
 import { useFeedback } from '../context/FeedbackContext';
 import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { LabReservation } from '../lib/api/labSchedule';
 
 const MIDDLE_SCHOOL_GROUPS = [
@@ -198,7 +199,7 @@ export default function EducationalMap() {
           <p className="text-on-surface/60 text-xl font-bold">توزيع الأفواج <span className="text-primary italic">والمستويات الدراسية</span> على المخابر وتعيين الأساتذة.</p>
         </div>
         
-        <div className="flex items-center gap-4 relative z-10">
+        <div className="flex flex-wrap items-center gap-3 relative z-10">
           <button 
             onClick={() => navigate(ROUTES.PEDAGOGICAL_DASHBOARD)}
             className="bg-surface text-primary border border-outline/10 px-8 py-4 rounded-[32px] font-black flex items-center gap-3 shadow-xl hover:bg-primary/5 transition-all active:scale-95"
@@ -206,6 +207,11 @@ export default function EducationalMap() {
             <ArrowLeft size={24} />
             العودة للفضاء البيداغوجي
           </button>
+          <PageActionsSlot
+            appearance="pill"
+            buttonClassName="bg-surface text-primary border border-outline/10 px-6 py-4 rounded-[32px] font-black shadow-xl hover:bg-primary/5"
+            className="gap-3"
+          />
           <button className="bg-primary text-on-primary px-10 py-4 rounded-full font-black flex items-center gap-3 shadow-2xl shadow-primary/30 hover:bg-primary-container transition-all active:scale-95">
             <Plus size={24} />
             توزيع فوج جديد

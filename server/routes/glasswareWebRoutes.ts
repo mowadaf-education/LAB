@@ -1,12 +1,13 @@
 import { Router, Response } from 'express';
 import { GoogleGenAI, Type } from '@google/genai';
 import { requireAuth, AuthRequest } from '../middleware/auth.ts';
-import { userGeminiLimiter } from '../middleware/rateLimit.ts';
+import { ipApiLimiter, userGeminiLimiter } from '../middleware/rateLimit.ts';
 import { resolveGeminiKeyForUser } from '../lib/userAiKeyVault.ts';
 import { assertPublicDnsResolution } from '../lib/ssrfDns.ts';
 import {
   WebImageSearchResult,
   dedupeAndRankWebImages,
+  expandEquipmentWebSearchQueries,
   expandGlasswareWebSearchQueries,
   validateSafeExternalImageUrl,
 } from '../../src/utils/webImageSearchUtils.ts';
@@ -196,13 +197,18 @@ export function createGlasswareWebRouter(): Router {
     try {
       const rawQuery = typeof req.body?.query === 'string' ? req.body.query.trim().slice(0, 240) : '';
       const designationFr = typeof req.body?.designationFr === 'string' ? req.body.designationFr.trim().slice(0, 240) : '';
+      const domain = req.body?.domain === 'equipment' ? 'equipment' : 'glassware';
+      const equipmentType = typeof req.body?.equipmentType === 'string' ? req.body.equipmentType.trim().slice(0, 60) : '';
       const useAiExpansion = req.body?.useAiExpansion !== false;
 
       if (!rawQuery && !designationFr) {
-        return res.status(400).json({ error: 'يرجى كتابة اسم الأداة الزجاجية أو وصفها للبحث على الويب.' });
+        return res.status(400).json({ error: 'يرجى كتابة اسم الجهاز أو الوسيلة المخبرية للبحث عن صور مناسبة.' });
       }
 
-      const deterministicQueries = expandGlasswareWebSearchQueries(rawQuery, designationFr);
+      const deterministicQueries =
+        domain === 'equipment'
+          ? expandEquipmentWebSearchQueries(rawQuery, designationFr, equipmentType)
+          : expandGlasswareWebSearchQueries(rawQuery, designationFr);
       let aiSearchQueries: string[] = [];
       let suggestedLabelAr = '';
       let suggestedLabelFr = '';
@@ -218,10 +224,14 @@ export function createGlasswareWebRouter(): Router {
               apiKey: resolvedKey.apiKey,
               httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
             });
+            const aiPrompt =
+              domain === 'equipment'
+                ? `Translate and refine this school laboratory equipment/apparatus query into concise English/French scientific image search keywords suitable for Wikimedia Commons and Wikipedia photos.\nInput query: "${rawQuery}"\nTechnical/French hint: "${designationFr}"\nCategory hint: "${equipmentType}"\nReturn JSON with: englishQueries (array of 2 concise search strings focusing on the physical lab device itself), labelAr (clean Arabic name), labelFr (accurate French name).`
+                : `Translate and refine this laboratory glassware query into concise English/French scientific image search keywords suitable for Wikimedia Commons and Wikipedia.\nInput query: "${rawQuery}"\nFrench hint: "${designationFr}"\nReturn JSON with: englishQueries (array of 2 concise search strings focusing on the apparatus itself), labelAr (clean Arabic name), labelFr (accurate French name).`;
             const aiResp = await Promise.race([
               ai.models.generateContent({
                 model: 'gemini-4-hydrogen',
-                contents: `Translate and refine this laboratory glassware query into concise English/French scientific image search keywords suitable for Wikimedia Commons and Wikipedia.\nInput query: "${rawQuery}"\nFrench hint: "${designationFr}"\nReturn JSON with: englishQueries (array of 2 concise search strings focusing on the apparatus itself), labelAr (clean Arabic name), labelFr (accurate French name).`,
+                contents: aiPrompt,
                 config: {
                   responseMimeType: 'application/json',
                   responseSchema: {
@@ -299,7 +309,7 @@ export function createGlasswareWebRouter(): Router {
     }
   });
 
-  router.post('/api/glassware/fetch-web-image', requireAuth, userGeminiLimiter, async (req: AuthRequest, res: Response) => {
+  router.post('/api/glassware/fetch-web-image', requireAuth, ipApiLimiter, async (req: AuthRequest, res: Response) => {
     try {
       const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
       let currentUrl = validateSafeExternalImageUrl(rawUrl);

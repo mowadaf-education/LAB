@@ -28,6 +28,7 @@ import {
 import { cn } from '../lib/utils';
 import { useFeedback } from '../context/FeedbackContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { BACKUP_COLLECTIONS } from '../utils/backupWorkbook';
 import {
   exportComprehensiveProjectExcel,
@@ -214,7 +215,11 @@ export default function DatabaseManagement() {
           </div>
           <p className="text-secondary/60 text-lg">تحكم كامل في البيانات، النسخ الاحتياطي، وصحة الاتصال بالسحابة.</p>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <PageActionsSlot
+            appearance="soft-2xl"
+            buttonClassName="px-5 py-3 rounded-2xl font-bold text-sm"
+          />
           <button 
             onClick={checkConnection}
             disabled={isCheckingConnection}

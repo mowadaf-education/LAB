@@ -11,7 +11,11 @@ import { getFraudDefenseAuthErrorMessage, isFraudDefenseAuthError } from '../uti
 import { validatePhoneNumber } from '../utils/authIdentifier';
 import { checkIdentifierAvailability, syncUserLoginAliases } from '../services/authIdentifierService';
 import { beginAuthTransaction } from '../utils/authSessionBootstrap';
-import { syncServerSessionCookie } from '../utils/authPersistence';
+import {
+  clearServerSessionCookie,
+  getKeepSignedInPreference,
+  syncServerSessionCookie,
+} from '../utils/authPersistence';
 import {
   Building2,
   FileCheck,
@@ -321,7 +325,11 @@ export default function Signup() {
         firebaseUser = userCred.user;
         uid = firebaseUser.uid;
         await updateProfile(firebaseUser, { displayName: fullName.trim() });
-        await syncServerSessionCookie(firebaseUser);
+        if (getKeepSignedInPreference()) {
+          await syncServerSessionCookie(firebaseUser);
+        } else {
+          await clearServerSessionCookie();
+        }
       } catch (authErr: any) {
         const code = authErr?.code || '';
         const fraudMsg = getFraudDefenseAuthErrorMessage(
@@ -516,16 +524,20 @@ export default function Signup() {
         }
       }
 
-      // 3. Mirror to localStorage
+      // 3. Mirror to localStorage safely in restricted contexts
       if (typeof window !== 'undefined') {
-        localStorage.setItem('algeria_lab_school_id', assignedSchoolId);
-        localStorage.setItem('algeria_lab_school_name', finalSchoolName);
-        localStorage.setItem('algeria_lab_directorate', dirName);
-        localStorage.setItem('algeria_lab_commune', communeName);
-        localStorage.setItem('algeria_lab_grade_code', finalGradeCode);
-        localStorage.setItem('algeria_lab_grade_name', finalGradeName);
-        localStorage.setItem('algeria_lab_corps', finalCorps);
-        localStorage.setItem('algeria_lab_category', finalCategoryGroup);
+        try {
+          window.localStorage.setItem('algeria_lab_school_id', assignedSchoolId);
+          window.localStorage.setItem('algeria_lab_school_name', finalSchoolName);
+          window.localStorage.setItem('algeria_lab_directorate', dirName);
+          window.localStorage.setItem('algeria_lab_commune', communeName);
+          window.localStorage.setItem('algeria_lab_grade_code', finalGradeCode);
+          window.localStorage.setItem('algeria_lab_grade_name', finalGradeName);
+          window.localStorage.setItem('algeria_lab_corps', finalCorps);
+          window.localStorage.setItem('algeria_lab_category', finalCategoryGroup);
+        } catch {
+          // Ignore restricted storage write errors
+        }
         window.dispatchEvent(new Event('school_changed'));
       }
 
@@ -1215,7 +1227,7 @@ export default function Signup() {
                     <span className="text-xs font-bold">صلاحيات المصالح الاقتصادية والتغذية</span>
                   </div>
                   <p className="text-xs text-purple-900/80 dark:text-purple-200/80 leading-relaxed font-medium">
-                    تمكين الموظف من إدارة الميزانية والطلبيات، فواتير المستهلكات، معاينة سجل بطاقات الجرد الدائم، ومصادقة محاضر الإسقاط والتكهين.
+                    تمكين الموظف من إدارة الميزانية والطلبيات، فواتير المستهلكات، معاينة بطاقات الجرد الدائم، ومصادقة محاضر الإسقاط والتكهين.
                   </p>
                 </div>
               )}

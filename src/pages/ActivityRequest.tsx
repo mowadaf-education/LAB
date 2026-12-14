@@ -3,6 +3,7 @@ import { useSchool } from '../context/SchoolContext';
 import { useUserRole } from '../context/UserRoleContext';
 import { useRegisterPageAi } from '../context/PageAiContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
 import { getUserCollection } from '../firebase';
 import {
@@ -533,6 +534,12 @@ export default function ActivityRequest() {
             >
               <RotateCcw size={18} />
             </button>
+
+            <PageActionsSlot
+              appearance="soft-2xl"
+              buttonClassName="px-4 py-3 rounded-2xl font-black text-xs shadow-sm"
+              className="gap-2"
+            />
 
             <button
               type="button"

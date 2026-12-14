@@ -25,6 +25,7 @@ import { ensureApiKey, analyzeExperiment } from '../services/geminiService';
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import * as XLSX from 'xlsx';
 import { useFeedback } from '../context/FeedbackContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 
 interface Experiment {
   id: string;
@@ -211,13 +212,20 @@ export default function LabExperiments() {
           <h1 className="text-4xl font-black text-primary tracking-tighter">سجل التجارب المخبرية</h1>
           <p className="text-secondary/70 text-lg font-bold">توثيق الحصص التطبيقية، استهلاك المواد، وحوادث الكسر.</p>
         </div>
-        <button 
-          onClick={() => setIsModalOpen(true)}
-          className="bg-primary text-on-primary px-10 py-4 rounded-full font-black flex items-center gap-3 shadow-2xl shadow-primary/20 hover:scale-105 transition-all active:scale-95 shrink-0"
-        >
-          <Plus size={24} />
-          تسجيل تجربة جديدة
-        </button>
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <PageActionsSlot
+            appearance="pill"
+            buttonClassName="bg-surface text-primary border border-outline/15 px-6 py-4 rounded-full font-black shadow-sm hover:bg-primary/5"
+            className="gap-3"
+          />
+          <button 
+            onClick={() => setIsModalOpen(true)}
+            className="bg-primary text-on-primary px-10 py-4 rounded-full font-black flex items-center gap-3 shadow-2xl shadow-primary/20 hover:scale-105 transition-all active:scale-95 shrink-0"
+          >
+            <Plus size={24} />
+            تسجيل تجربة جديدة
+          </button>
+        </div>
       </header>
 
       {/* Stats row */}

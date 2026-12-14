@@ -25,13 +25,28 @@
       "type": "object",
       "properties": {
         "name": { "type": "string" },
+        "smartNameAr": { "type": "string" },
+        "smartDescriptionAr": { "type": "string" },
+        "imageKeyword": { "type": "string" },
+        "imageUrl": { "type": "string" },
         "type": { "type": "string", "enum": ["glassware", "tech", "optics", "measurement", "biology", "tools", "it_exao", "safety", "furniture", "other"] },
+        "typeManuallySet": { "type": "boolean" },
         "serialNumber": { "type": "string" },
         "status": { "type": "string", "enum": ["functional", "maintenance", "needs_inspection", "reserved", "in_storage", "broken", "missing", "written_off"] },
         "totalQuantity": { "type": "number" },
         "availableQuantity": { "type": "number" },
         "brokenQuantity": { "type": "number" },
+        "lastCalibration": { "type": "string" },
+        "nextCalibration": { "type": "string" },
+        "source": { "type": "string" },
+        "supplier": { "type": "string" },
+        "price": { "type": "string" },
         "location": { "type": "string" },
+        "registrationDate": { "type": "string" },
+        "exitDate": { "type": "string" },
+        "foundationalInventory": { "type": "string" },
+        "decennialReview": { "type": "string" },
+        "notes": { "type": "string" },
         "updatedAt": { "type": "object" }
       },
       "required": ["name", "type", "status", "totalQuantity"]
@@ -417,6 +432,42 @@
       },
       "required": ["uid", "encryptedKey", "iv", "authTag", "keyLast4", "keyVersion", "updatedAt"]
     },
+    "official_registry_entry": {
+      "title": "Official Register Entry Entity",
+      "description": "Official Algerian educational and laboratory register entry (24-2, 25-2, 34-3, 36-3).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "registerCode": { "type": "string", "enum": ["24-2", "25-2", "34-3", "36-3"] },
+        "registrationNumber": { "type": "string", "maxLength": 120 },
+        "registrationDate": { "type": "string", "maxLength": 64 },
+        "designation": { "type": "string", "maxLength": 240 },
+        "source": { "type": "string", "maxLength": 240 },
+        "value": { "type": "string", "maxLength": 120 },
+        "allocation": { "type": "string", "maxLength": 200 },
+        "exitInfo": { "type": "string", "maxLength": 240 },
+        "unit": { "type": "string", "maxLength": 60 },
+        "quantityIn": { "type": "number" },
+        "quantityOut": { "type": "number" },
+        "balance": { "type": "number" },
+        "date": { "type": "string", "maxLength": 64 },
+        "time": { "type": "string", "maxLength": 64 },
+        "classGroup": { "type": "string", "maxLength": 120 },
+        "labNumber": { "type": "string", "maxLength": 64 },
+        "teacherName": { "type": "string", "maxLength": 160 },
+        "subject": { "type": "string", "maxLength": 120 },
+        "lessonTitle": { "type": "string", "maxLength": 240 },
+        "requestedTools": { "type": "string", "maxLength": 1000 },
+        "pickupSignature": { "type": "string", "maxLength": 120 },
+        "returnSignature": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "sourceRecordId": { "type": "string", "maxLength": 160 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "object" },
+        "updatedAt": { "type": "object" }
+      },
+      "required": ["id", "registerCode", "updatedAt"]
+    },
     "generic_school_record": {
       "title": "School Operational Record Entity",
       "description": "School-scoped operational records for reports, maintenance, schedules, classes, and usage logs.",
@@ -503,6 +554,10 @@
     "schools/{userId}/lab_usage_logs": {
       "schema": "generic_school_record",
       "description": "School-isolated laboratory usage and inventory consumption logs."
+    },
+    "schools/{userId}/official_registries": {
+      "schema": "official_registry_entry",
+      "description": "School-isolated official ministerial registers (24-2, 25-2, 34-3, 36-3)."
     },
     "settings/{userId}": {
       "schema": "settings",

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { useRegisterPageAi } from '../context/PageAiContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { 
   Plus, 
   Search, 
@@ -308,6 +309,12 @@ export default function Maintenance() {
             {isAnalyzing ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}
             تحليل ذكي (AI)
           </button>
+
+          <PageActionsSlot
+            appearance="soft-2xl"
+            buttonClassName="px-5 py-3.5 rounded-2xl font-black text-sm shadow-sm"
+            className="gap-3"
+          />
 
           <button 
             onClick={() => setIsAddingLog(true)}

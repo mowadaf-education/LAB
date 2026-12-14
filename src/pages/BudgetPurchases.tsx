@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { usePdfPreview } from '../context/PdfPreviewContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import {
   PURCHASE_ORDER_TEMPLATES,
   PurchaseOrderTemplate,
@@ -654,14 +655,18 @@ export default function BudgetPurchases() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button 
             onClick={() => setActiveTab('templates')}
-            className="px-4 py-2.5 bg-tertiary/10 text-tertiary hover:bg-tertiary/20 rounded-xl font-bold flex items-center gap-2 text-sm transition-colors border border-tertiary/20"
+            className="px-4 py-2.5 bg-tertiary/10 text-tertiary hover:bg-tertiary/20 rounded-xl font-bold flex items-center gap-2 text-sm transition-colors border border-tertiary/20 whitespace-nowrap shrink-0"
           >
             <Sparkles size={18} />
             <span>نماذج الطلبيات الجاهزة</span>
           </button>
+
+          <PageActionsSlot
+            buttonClassName="px-4 py-2.5 bg-surface-container-low text-primary border border-outline/15 hover:bg-surface-container rounded-xl font-bold text-sm"
+          />
           
           <button 
             onClick={() => {
@@ -674,7 +679,7 @@ export default function BudgetPurchases() {
               });
               setShowOrderModal(true);
             }}
-            className="px-5 py-2.5 bg-primary text-on-primary hover:bg-primary/90 rounded-xl font-bold flex items-center gap-2 text-sm shadow-md shadow-primary/20 transition-all"
+            className="px-5 py-2.5 bg-primary text-on-primary hover:bg-primary/90 rounded-xl font-bold flex items-center gap-2 text-sm shadow-md shadow-primary/20 transition-all whitespace-nowrap shrink-0"
           >
             <Plus size={18} />
             <span>طلب شراء جديد</span>

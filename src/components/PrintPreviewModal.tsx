@@ -165,7 +165,13 @@ export default function PrintPreviewModal() {
       setActiveSettingsTab('layout');
       setViewMode('custom');
       setPreviewPageSide('front');
-      setZoom(typeof window !== 'undefined' && window.innerWidth < 768 ? 60 : 100);
+      setZoom(
+        typeof window !== 'undefined' && window.innerWidth < 768
+          ? 60
+          : previewData.suggestedOrientation === 'landscape'
+          ? 80
+          : 100
+      );
       setShowSettingsDrawer(typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
       setCopiedHtml(false);
     }
@@ -481,7 +487,13 @@ export default function PrintPreviewModal() {
       ...(previewData?.defaultStockCardOptions || {})
     });
     setPreviewPageSide('front');
-    setZoom(100);
+    setZoom(
+      typeof window !== 'undefined' && window.innerWidth < 768
+        ? 60
+        : previewData?.suggestedOrientation === 'landscape'
+        ? 80
+        : 100
+    );
   };
 
   // Keyboard shortcut: Ctrl + P / Cmd + P triggers print while modal is open
@@ -792,15 +804,13 @@ export default function PrintPreviewModal() {
             {/* Document Interactive Preview Canvas */}
             <div 
               ref={printContainerRef}
-              className="flex-1 bg-slate-200/70 dark:bg-slate-950 p-3 sm:p-8 overflow-auto flex justify-center items-start"
+              className="flex-1 bg-slate-200/70 dark:bg-slate-950 p-3 sm:p-8 overflow-auto"
             >
               <div
                 style={{
-                  transform: `scale(${zoom / 100})`,
-                  transformOrigin: 'top center',
-                  transition: 'transform 0.15s ease-out'
+                  zoom: zoom / 100,
                 }}
-                className="flex flex-col items-center pb-12"
+                className="w-fit mx-auto flex flex-col items-center pb-12"
               >
                 {/* Secondary View Switcher if both structured and custom HTML exist */}
                 {hasBothViews && (

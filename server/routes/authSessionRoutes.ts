@@ -15,6 +15,17 @@ import {
   verifySessionCookieForRequest,
 } from '../lib/sessionVerification.ts';
 
+function isHttpsSessionRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  const raw = Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto;
+  if (typeof raw === 'string' && raw.split(',')[0].trim().toLowerCase() === 'https') {
+    return true;
+  }
+  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim().toLowerCase() : '';
+  return originHeader.startsWith('https://');
+}
+
 export function createAuthSessionRouter(configuredCorsOrigins: string[] = []): Router {
   const router = Router();
 
@@ -77,7 +88,10 @@ export function createAuthSessionRouter(configuredCorsOrigins: string[] = []): R
         refreshToken: rawRefreshToken,
       });
 
-      res.setHeader('Set-Cookie', formatPersistentSessionSetCookie(sealed));
+      res.setHeader(
+        'Set-Cookie',
+        formatPersistentSessionSetCookie(sealed, undefined, { secure: isHttpsSessionRequest(req) })
+      );
       return res.status(200).json({ ok: true, uid: decoded.uid });
     } catch {
       return res.status(401).json({ error: 'Unauthorized: Invalid Firebase ID token.' });
@@ -100,7 +114,10 @@ export function createAuthSessionRouter(configuredCorsOrigins: string[] = []): R
       }
     }
 
-    res.setHeader('Set-Cookie', formatClearSessionSetCookie());
+    res.setHeader(
+      'Set-Cookie',
+      formatClearSessionSetCookie({ secure: isHttpsSessionRequest(req) })
+    );
     return res.status(200).json({ ok: true });
   });
 

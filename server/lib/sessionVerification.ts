@@ -39,6 +39,7 @@ const VERIFIED_SESSION_CACHE_TTL_MS = 4 * 60 * 1000;
 interface CachedVerifiedSession {
   decodedToken: DecodedIdToken;
   rotatedRefreshToken: string;
+  accessToken: string;
   expirationTime: number;
   email?: string;
   emailVerified: boolean;
@@ -206,7 +207,7 @@ export async function verifySessionCookieForRequest(
           appName: '[DEFAULT]',
           stsTokenManager: {
             refreshToken: cached.rotatedRefreshToken,
-            accessToken: String(cached.decodedToken.token || ''),
+            accessToken: cached.accessToken,
             expirationTime: cached.expirationTime,
           },
         },
@@ -262,6 +263,7 @@ export async function verifySessionCookieForRequest(
         verifiedSessionCache.set(`${decoded.uid}:${rotatedRefreshToken}`, {
           decodedToken: decoded,
           rotatedRefreshToken,
+          accessToken: exchanged.data.id_token,
           expirationTime,
           email: updatedEmail,
           emailVerified: updatedEmailVerified,

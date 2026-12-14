@@ -10,6 +10,7 @@ import { ShieldCheck, ShieldAlert, Sparkles, Printer, Info, MapPin, ArrowLeftRig
 
 import StorageMap from '../components/StorageMap';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 
 export default function ChemicalStorageMatrix() {
   const { schoolId, schoolName } = useSchool();
@@ -149,14 +150,21 @@ export default function ChemicalStorageMatrix() {
               نظام ذكي يعتمد على الذكاء الاصطناعي (Gemini) لتحليل جرد المواد الكيميائية، اكتشاف مخاطر التخزين، وتوليد مجموعات التخزين المتوافقة والآمنة.
             </p>
           </div>
-          <button 
-            onClick={handleRunAnalysis}
-            disabled={analyzing || loading || chemicals.length === 0}
-            className="px-8 py-4 bg-tertiary text-on-tertiary rounded-2xl font-bold hover:shadow-lg hover:shadow-tertiary/30 transition-all flex items-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-          >
-            <Sparkles size={24} className={analyzing ? "animate-spin" : ""} />
-            <span>{analyzing ? 'جاري التحليل...' : 'تشغيل خوارزمية التوافق'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <PageActionsSlot
+              appearance="soft-2xl"
+              buttonClassName="px-5 py-4 rounded-2xl font-bold text-sm shadow-sm"
+              className="gap-3"
+            />
+            <button 
+              onClick={handleRunAnalysis}
+              disabled={analyzing || loading || chemicals.length === 0}
+              className="px-8 py-4 bg-tertiary text-on-tertiary rounded-2xl font-bold hover:shadow-lg hover:shadow-tertiary/30 transition-all flex items-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+            >
+              <Sparkles size={24} className={analyzing ? "animate-spin" : ""} />
+              <span>{analyzing ? 'جاري التحليل...' : 'تشغيل خوارزمية التوافق'}</span>
+            </button>
+          </div>
         </header>
 
         {!loading && chemicals.length > 0 && (

@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '../../lib/utils';
 import { Chemical } from '../../types/chemicals';
 import { ChemicalStatusFilter } from '../../hooks/useChemicalsLogic';
+import { PageActionsSlot } from '../../components/layout/PageActionsSlot';
 
 interface BulkProgressState {
   current: number;
@@ -141,6 +142,10 @@ export default function ChemicalsToolbar({
                 </>
               )}
             </button>
+
+            <PageActionsSlot
+              buttonClassName="bg-surface text-secondary border border-outline/15 px-4 py-2.5 rounded-xl text-xs font-black hover:bg-surface-container-low hover:text-primary"
+            />
 
             <button
               type="button"

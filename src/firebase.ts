@@ -6,9 +6,14 @@ import { getStorage } from 'firebase/storage';
 import { getAnalytics } from 'firebase/analytics';
 import { getFunctions } from 'firebase/functions';
 import firebaseConfig from '../firebase-applet-config.json';
-import { awaitFraudDefenseSafely, resolveRecaptchaSiteKey } from './utils/fraudDefense';
+import {
+  awaitFraudDefenseSafely,
+  resolveAppCheckSiteKey,
+  resolveRecaptchaSiteKey,
+} from './utils/fraudDefense';
 import {
   ensureAuthPersistenceConfigured,
+  getKeepSignedInPreference,
   initializePersistentAuth,
   syncServerSessionCookie,
 } from './utils/authPersistence';
@@ -23,6 +28,49 @@ const fbError = (...a: unknown[]) => { if (_isDev) console.error(...a); };
 
 // Initialize Firebase SDK
 const app = initializeApp(firebaseConfig);
+
+export const recaptchaSiteKey = resolveRecaptchaSiteKey({
+  envSiteKey: import.meta.env.VITE_RECAPTCHA_SITE_KEY,
+  configSiteKey: (firebaseConfig as { recaptchaSiteKey?: string }).recaptchaSiteKey,
+});
+
+export const appCheckSiteKey = resolveAppCheckSiteKey({
+  envAppCheckSiteKey: import.meta.env.VITE_FIREBASE_APP_CHECK_SITE_KEY,
+  envRecaptchaSiteKey: import.meta.env.VITE_RECAPTCHA_SITE_KEY,
+  configSiteKey: (firebaseConfig as { recaptchaSiteKey?: string }).recaptchaSiteKey,
+});
+
+export let appCheck: AppCheck | null = null;
+
+function configureAppCheckDebugModeFromEnv(): void {
+  if (typeof window === 'undefined') return;
+  const rawDebug = import.meta.env.VITE_FIREBASE_APP_CHECK_DEBUG_TOKEN;
+  if (typeof rawDebug !== 'string' || !rawDebug.trim()) return;
+  const trimmed = rawDebug.trim();
+  (globalThis as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean | string }).FIREBASE_APPCHECK_DEBUG_TOKEN =
+    trimmed.toLowerCase() === 'true' ? true : trimmed;
+}
+
+function initAppCheckOnce(): AppCheck | null {
+  if (typeof window === 'undefined' || !appCheckSiteKey) return null;
+  if (appCheck) return appCheck;
+  try {
+    configureAppCheckDebugModeFromEnv();
+    appCheck = initializeAppCheck(app, {
+      provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+    fbLog('[Firebase App Check] Initialized with ReCaptchaEnterpriseProvider.');
+    return appCheck;
+  } catch (err: any) {
+    fbWarn('[Firebase App Check] Initialization notice:', err?.code || err?.message || err);
+    return null;
+  }
+}
+
+// App Check is initialized right after preloadEnterpriseRecaptchaScript resolves
+// so grecaptcha.enterprise already has ?render=<siteKey> loaded for Auth Fraud Defense.
+
 export const functions = getFunctions(app);
 
 // Initialize Firestore with explicit database ID from config if present
@@ -73,19 +121,12 @@ export const authPersistenceReady: Promise<void> =
 if (typeof window !== 'undefined') {
   void authPersistenceReady.then(() => {
     onIdTokenChanged(auth, (currentUser) => {
-      if (currentUser) {
+      if (currentUser && getKeepSignedInPreference()) {
         void syncServerSessionCookie(currentUser);
       }
     });
   });
 }
-
-export const recaptchaSiteKey = resolveRecaptchaSiteKey({
-  envSiteKey: import.meta.env.VITE_RECAPTCHA_SITE_KEY,
-  configSiteKey: (firebaseConfig as { recaptchaSiteKey?: string }).recaptchaSiteKey,
-});
-
-export let appCheck: AppCheck | null = null;
 
 async function preloadEnterpriseRecaptchaScript(siteKey: string, timeoutMs: number = 3500): Promise<void> {
   if (typeof window === 'undefined' || !siteKey) return;
@@ -94,7 +135,7 @@ async function preloadEnterpriseRecaptchaScript(siteKey: string, timeoutMs: numb
 
   const expectedSrc = `https://www.google.com/recaptcha/enterprise.js?render=${encodeURIComponent(siteKey)}`;
   const existing = Array.from(document.querySelectorAll('script')).find(
-    (s) => s.src && s.src.includes('recaptcha/enterprise.js')
+    (s) => s.src && s.src.includes(`recaptcha/enterprise.js?render=${encodeURIComponent(siteKey)}`)
   );
   if (existing) {
     await new Promise<void>((resolve) => {
@@ -132,29 +173,14 @@ async function preloadEnterpriseRecaptchaScript(siteKey: string, timeoutMs: numb
   });
 }
 
-function initAppCheckOnce(): AppCheck | null {
-  if (typeof window === 'undefined' || !recaptchaSiteKey) return null;
-  if (appCheck) return appCheck;
-  try {
-    appCheck = initializeAppCheck(app, {
-      provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
-      isTokenAutoRefreshEnabled: true,
-    });
-    fbLog('[Firebase App Check] Initialized with ReCaptchaEnterpriseProvider.');
-    return appCheck;
-  } catch (err: any) {
-    fbWarn('[Firebase App Check] Initialization notice:', err?.code || err?.message || err);
-    return null;
-  }
-}
-
 // Pre-load Identity Platform Fraud Defense without overriding auth persistence hierarchy
 export const fraudDefenseReady: Promise<boolean> =
   typeof window !== 'undefined'
     ? (async () => {
         try {
-          if (recaptchaSiteKey) {
-            await preloadEnterpriseRecaptchaScript(recaptchaSiteKey);
+          const siteKeyToPreload = appCheckSiteKey || recaptchaSiteKey;
+          if (siteKeyToPreload) {
+            await preloadEnterpriseRecaptchaScript(siteKeyToPreload);
             initAppCheckOnce();
           }
           await initializeRecaptchaConfig(auth);
@@ -325,11 +351,12 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 
   if (errorMessage.includes('auth/unauthorized-domain')) {
     const domainMsg = "نطاق هذا الموقع غير مصرح به في إعدادات Firebase. يرجى إضافة النطاقات التالية إلى Authorized Domains في Firebase Console:";
-    const domains = [
-      window.location.hostname,
-      "ais-dev-taasz6avz63v2tmlffkref-711250098837.europe-west2.run.app",
-      "ais-pre-taasz6avz63v2tmlffkref-711250098837.europe-west2.run.app"
-    ].join(', ');
+    const domains = Array.from(
+      new Set([
+        typeof window !== 'undefined' ? window.location.hostname : '',
+        firebaseConfig.authDomain || `${firebaseConfig.projectId}.firebaseapp.com`,
+      ].filter(Boolean))
+    ).join(', ');
     
     throw new Error(JSON.stringify({
       error: domainMsg,

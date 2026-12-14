@@ -16,9 +16,13 @@ import {
   EQUIPMENT_STATUS_LABELS,
   EquipmentStatus,
   MaintenanceLog,
+  buildEquipmentFormDraft,
+  createEmptyEquipmentDraft,
   getEquipmentStatusLabel,
   getEquipmentTypeLabel,
 } from '../types/equipment';
+import { deleteStoredFile } from '../lib/fileStorage';
+import { isDirectPrintableImageUrl, isSafeEquipmentImageUrl } from '../utils/equipmentImageUtils';
 import {
   buildEquipmentRegistryCustomHtml,
   buildEquipmentRegistryKpiCards,
@@ -111,18 +115,8 @@ export function useEquipmentLogic(_isNested = false) {
       if (item) {
         setEditingEquipment(item);
         setNewEquipment({
-          name: item.name,
-          type: item.type,
-          serialNumber: item.serialNumber,
-          status: item.status,
-          totalQuantity: item.totalQuantity,
-          availableQuantity: item.availableQuantity,
-          brokenQuantity: item.brokenQuantity,
-          supplier: item.supplier || '',
-          location: item.location || '',
-          notes: item.notes || '',
-          foundationalInventory: item.foundationalInventory || '',
-          decennialReview: item.decennialReview || ''
+          ...buildEquipmentFormDraft(item),
+          type: resolveEffectiveEquipmentType(item),
         });
         setIsAddModalOpen(true);
       }
@@ -147,24 +141,9 @@ export function useEquipmentLogic(_isNested = false) {
   const [isApplyingSmartUpdates, setIsApplyingSmartUpdates] = useState(false);
   const cancelSmartAnalysisRef = useRef(false);
   
-  const [newEquipment, setNewEquipment] = useState<Partial<Equipment>>({
-    name: '',
-    type: 'glassware',
-    serialNumber: '',
-    status: 'functional',
-    totalQuantity: 0,
-    availableQuantity: 0,
-    brokenQuantity: 0,
-    supplier: '',
-    location: '',
-    notes: '',
-    source: '',
-    price: '',
-    registrationDate: '',
-    exitDate: '',
-    foundationalInventory: '',
-    decennialReview: ''
-  });
+  const [newEquipment, setNewEquipment] = useState<Partial<Equipment>>(
+    () => createEmptyEquipmentDraft()
+  );
 
   const { data: sqlEquipment, loading: sqlLoading } = useFirestoreCollection<Equipment>('equipment');
 
@@ -322,42 +301,67 @@ export function useEquipmentLogic(_isNested = false) {
             imageKeyword: newEquipment.imageKeyword,
             rawType: newEquipment.type,
           });
+
+      const cleanImageUrl =
+        newEquipment.imageUrl && isSafeEquipmentImageUrl(newEquipment.imageUrl)
+          ? newEquipment.imageUrl.trim()
+          : '';
+
       const payloadToSave: Partial<Equipment> = {
         ...newEquipment,
+        name: (newEquipment.name || '').trim(),
+        smartNameAr: (newEquipment.smartNameAr || '').trim(),
+        smartDescriptionAr: (newEquipment.smartDescriptionAr || '').trim(),
+        imageKeyword: (newEquipment.imageKeyword || '').trim(),
+        serialNumber: (newEquipment.serialNumber || '').trim(),
         type: resolvedType,
+        typeManuallySet: Boolean(newEquipment.typeManuallySet),
+        status: newEquipment.status || 'functional',
+        totalQuantity: Math.max(0, Number(newEquipment.totalQuantity) || 0),
+        availableQuantity: Math.max(0, Number(newEquipment.availableQuantity) || 0),
+        brokenQuantity: Math.max(0, Number(newEquipment.brokenQuantity) || 0),
+        lastCalibration: (newEquipment.lastCalibration || '').trim(),
+        nextCalibration: (newEquipment.nextCalibration || '').trim(),
+        source: (newEquipment.source || '').trim(),
+        supplier: (newEquipment.supplier || '').trim(),
+        price: (newEquipment.price || '').trim(),
+        location: (newEquipment.location || '').trim(),
+        registrationDate: (newEquipment.registrationDate || '').trim(),
+        foundationalInventory: (newEquipment.foundationalInventory || '').trim(),
+        decennialReview: (newEquipment.decennialReview || '').trim(),
+        exitDate: (newEquipment.exitDate || '').trim(),
+        notes: (newEquipment.notes || '').trim(),
+        imageUrl: cleanImageUrl,
       };
 
       if (editingEquipment) {
-        const { id } = editingEquipment;
+        const { id, imageUrl: previousImageUrl } = editingEquipment;
         const { updateEquipment } = await import('../lib/api/equipment');
         await updateEquipment(id, payloadToSave as Equipment);
-        await logActivity(schoolId, LogAction.UPDATE, LogModule.EQUIPMENT, `تعديل بيانات الجهاز: ${newEquipment.name}`, id);
+        setEquipment((prev) =>
+          prev.map((item) => (item.id === id ? ({ ...item, ...payloadToSave } as Equipment) : item))
+        );
+        if (
+          previousImageUrl &&
+          previousImageUrl !== cleanImageUrl &&
+          !equipment.some((other) => other.id !== id && other.imageUrl === previousImageUrl)
+        ) {
+          void deleteStoredFile(previousImageUrl).catch(() => undefined);
+        }
+        await logActivity(schoolId, LogAction.UPDATE, LogModule.EQUIPMENT, `تعديل بيانات الجهاز: ${payloadToSave.name}`, id);
+        notifyGlobal('تم حفظ تعديلات الوسيلة التعليمية بنجاح!', 'success');
       } else {
         const { createEquipment } = await import('../lib/api/equipment');
-        const docRef = await createEquipment(payloadToSave as Equipment);
-        await logActivity(schoolId, LogAction.CREATE, LogModule.EQUIPMENT, `إضافة جهاز جديد: ${newEquipment.name}`, docRef?.id);
+        const created = await createEquipment(payloadToSave as Equipment);
+        if (created) {
+          setEquipment((prev) => [created, ...prev.filter((item) => item.id !== created.id)]);
+        }
+        await logActivity(schoolId, LogAction.CREATE, LogModule.EQUIPMENT, `إضافة جهاز جديد: ${payloadToSave.name}`, created?.id);
+        notifyGlobal('تمت إضافة الوسيلة التعليمية بنجاح!', 'success');
       }
       setIsAddModalOpen(false);
       setEditingEquipment(null);
-      setNewEquipment({
-        name: '',
-        type: 'glassware',
-        typeManuallySet: false,
-        serialNumber: '',
-        status: 'functional',
-        totalQuantity: 0,
-        availableQuantity: 0,
-        brokenQuantity: 0,
-        supplier: '',
-        location: '',
-        notes: '',
-        source: '',
-        price: '',
-        registrationDate: '',
-        exitDate: '',
-        foundationalInventory: '',
-        decennialReview: ''
-      });
+      setNewEquipment(createEmptyEquipmentDraft());
     } catch (error) {
       console.error('Failed saving equipment:', error);
       notifyGlobal(editingEquipment ? 'تعذر تحديث بيانات العتاد.' : 'تعذر إضافة العتاد الجديد.', 'error');
@@ -366,8 +370,15 @@ export function useEquipmentLogic(_isNested = false) {
 
   const handleDeleteEquipment = async (id: string, name: string) => {
     try {
+      const targetItem = equipment.find((item) => item.id === id);
       const { deleteEquipment } = await import('../lib/api/equipment');
       await deleteEquipment(id);
+      if (
+        targetItem?.imageUrl &&
+        !equipment.some((other) => other.id !== id && other.imageUrl === targetItem.imageUrl)
+      ) {
+        void deleteStoredFile(targetItem.imageUrl).catch(() => undefined);
+      }
       await logActivity(schoolId, LogAction.DELETE, LogModule.EQUIPMENT, `حذف الجهاز: ${name}`, id);
       notifyGlobal(`تم حذف "${name}" من الجرد.`, 'success');
     } catch (error) {
@@ -588,18 +599,26 @@ export function useEquipmentLogic(_isNested = false) {
 
       const duplicated: Partial<Equipment> = {
         name: `${item.name} (نسخة)`,
+        smartNameAr: item.smartNameAr || '',
+        smartDescriptionAr: item.smartDescriptionAr || '',
+        imageKeyword: item.imageKeyword || '',
+        imageUrl: item.imageUrl || '',
         serialNumber: nextSerial,
         registrationDate: item.registrationDate || '',
         foundationalInventory: item.foundationalInventory || '',
+        decennialReview: item.decennialReview || '',
+        lastCalibration: item.lastCalibration || '',
+        nextCalibration: item.nextCalibration || '',
         totalQuantity: item.totalQuantity || 1,
         availableQuantity: item.availableQuantity || 1,
         brokenQuantity: item.brokenQuantity || 0,
-        source: item.source || item.supplier || '',
-        supplier: item.source || item.supplier || '',
+        source: item.source || '',
+        supplier: item.supplier || '',
         price: item.price || '',
         location: item.location || '',
         status: item.status || 'functional',
         type: resolveEffectiveEquipmentType(item),
+        typeManuallySet: Boolean(item.typeManuallySet),
         exitDate: '',
         notes: item.notes || ''
       };
@@ -921,20 +940,27 @@ export function useEquipmentLogic(_isNested = false) {
   };
 
   const handlePrint = (e: Equipment) => {
+    const safePrintablePhoto = isDirectPrintableImageUrl(e.imageUrl)
+      ? `<div class="photo-wrap"><img src="${escapeEquipmentHtml(e.imageUrl!.trim())}" alt="${escapeEquipmentHtml(e.name)}" /></div>`
+      : '';
+
     const html = `
       <html dir="rtl">
         <head>
-          <title>بطاقة تقنية - ${e.name}</title>
+          <title>بطاقة تقنية - ${escapeEquipmentHtml(e.name)}</title>
           <style>
-            body { font-family: 'Cairo', sans-serif; padding: 40px; background: #fdfdfb; }
-            .header { text-align: center; border-bottom: 3px solid #1a2744; padding-bottom: 30px; margin-bottom: 40px; }
-            .title { font-size: 32px; font-weight: 900; color: #1a2744; margin-bottom: 10px; }
-            .subtitle { font-size: 14px; color: #666; font-weight: bold; }
-            .details { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; }
-            .item { border-bottom: 1px solid #eee; padding: 15px 0; display: flex; justify-content: space-between; }
+            body { font-family: 'Cairo', sans-serif; padding: 36px; background: #fdfdfb; color: #1a2744; }
+            .header { text-align: center; border-bottom: 3px solid #1a2744; padding-bottom: 24px; margin-bottom: 28px; }
+            .title { font-size: 28px; font-weight: 900; color: #1a2744; margin-bottom: 8px; }
+            .subtitle { font-size: 13px; color: #666; font-weight: bold; }
+            .photo-wrap { text-align: center; margin: 0 auto 24px; }
+            .photo-wrap img { max-width: 260px; max-height: 190px; object-fit: contain; border-radius: 12px; border: 1px solid #d7dce5; padding: 6px; background: #fff; }
+            .details { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 30px; }
+            .item { border-bottom: 1px solid #eee; padding: 10px 0; display: flex; justify-content: space-between; gap: 12px; }
             .label { font-weight: 900; color: #1a2744; }
-            .value { font-weight: bold; color: #444; }
-            .footer { margin-top: 80px; text-align: left; font-size: 12px; color: #999; border-top: 1px solid #eee; padding-top: 20px; }
+            .value { font-weight: bold; color: #444; text-align: end; }
+            .notes-box { margin-top: 24px; padding: 14px; border: 1px solid #e5e7eb; border-radius: 10px; background: #f9fafb; font-size: 13px; line-height: 1.7; }
+            .footer { margin-top: 48px; text-align: left; font-size: 12px; color: #888; border-top: 1px solid #eee; padding-top: 16px; }
           </style>
         </head>
         <body>
@@ -942,15 +968,22 @@ export function useEquipmentLogic(_isNested = false) {
             <div class="title">بطاقة تقنية للوسيلة التعليمية</div>
             <div class="subtitle">نظام تسيير المخابر المدرسية — سجل الوسائل التعليمية</div>
           </div>
+          ${safePrintablePhoto}
           <div class="details">
             <div class="item"><span class="label">اسم الصنف:</span> <span class="value">${escapeEquipmentHtml(e.name)}</span></div>
             <div class="item"><span class="label">الصنف / التصنيف:</span> <span class="value">${escapeEquipmentHtml(getEquipmentTypeLabel(resolveEffectiveEquipmentType(e)))}</span></div>
-            <div class="item"><span class="label">الرقم التسلسلي:</span> <span class="value">${escapeEquipmentHtml(e.serialNumber || 'N/A')}</span></div>
+            <div class="item"><span class="label">رقم التسجيل:</span> <span class="value">${escapeEquipmentHtml(e.serialNumber || '—')}</span></div>
             <div class="item"><span class="label">الحالة الحالية:</span> <span class="value">${escapeEquipmentHtml(getEquipmentStatusLabel(e.status))}</span></div>
             <div class="item"><span class="label">الكمية الإجمالية:</span> <span class="value">${escapeEquipmentHtml(e.totalQuantity)}</span></div>
             <div class="item"><span class="label">الكمية المتوفرة:</span> <span class="value">${escapeEquipmentHtml(e.availableQuantity)}</span></div>
             <div class="item"><span class="label">الكمية التالفة:</span> <span class="value">${escapeEquipmentHtml(e.brokenQuantity)}</span></div>
+            <div class="item"><span class="label">مكان الحفظ:</span> <span class="value">${escapeEquipmentHtml(e.location || '—')}</span></div>
+            <div class="item"><span class="label">المصدر / الممون:</span> <span class="value">${escapeEquipmentHtml(e.source || e.supplier || '—')}</span></div>
+            <div class="item"><span class="label">القيمة:</span> <span class="value">${escapeEquipmentHtml(formatEquipmentPriceDzd(e.price))}</span></div>
+            <div class="item"><span class="label">آخر معايرة:</span> <span class="value">${escapeEquipmentHtml(e.lastCalibration || '—')}</span></div>
+            <div class="item"><span class="label">المعايرة القادمة:</span> <span class="value">${escapeEquipmentHtml(e.nextCalibration || '—')}</span></div>
           </div>
+          ${(e.smartDescriptionAr || e.notes) ? `<div class="notes-box"><strong>المواصفات والملاحظات:</strong> ${escapeEquipmentHtml([e.smartDescriptionAr, e.notes].filter(Boolean).join(' — '))}</div>` : ''}
           <div class="footer">طبع بتاريخ: ${new Date().toLocaleString('ar-DZ')}</div>
         </body>
       </html>
@@ -970,7 +1003,9 @@ export function useEquipmentLogic(_isNested = false) {
           { label: 'الكمية المتوفرة', value: e.availableQuantity },
           { label: 'الكمية التالفة', value: e.brokenQuantity },
           { label: 'مكان الحفظ', value: e.location || '—' },
-          { label: 'المصدر / المورد', value: e.source || e.supplier || '—' }
+          { label: 'المصدر / المورد', value: e.source || e.supplier || '—' },
+          { label: 'آخر معايرة', value: e.lastCalibration || '—' },
+          { label: 'المعايرة القادمة', value: e.nextCalibration || '—' },
         ]
       }],
       customHtml: html

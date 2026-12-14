@@ -6,6 +6,8 @@ import {
   normalizeTableMatrix,
   buildRecordsForJson,
   buildUniversalPrintPreviewData,
+  resolveUnifiedActionButtonClasses,
+  resolveDropdownHorizontalAnchor,
 } from './universalPageActionsUtils.ts';
 
 test('shouldExcludeColumnLabel excludes empty, selection, and action columns cleanly', () => {
@@ -80,3 +82,47 @@ test('buildUniversalPrintPreviewData chooses landscape for wide tables (>= 6 col
   });
   assert.equal(narrow.suggestedOrientation, 'portrait');
 });
+
+test('resolveUnifiedActionButtonClasses matches requested preset or page custom classes', () => {
+  const pill = resolveUnifiedActionButtonClasses({ appearance: 'pill', isOpen: false });
+  assert.match(pill, /rounded-full/);
+
+  const soft = resolveUnifiedActionButtonClasses({ appearance: 'soft-2xl', isOpen: false });
+  assert.match(soft, /rounded-2xl/);
+
+  const def = resolveUnifiedActionButtonClasses({ appearance: 'default', isOpen: false });
+  assert.match(def, /rounded-xl/);
+
+  const custom = resolveUnifiedActionButtonClasses({
+    buttonClassName: 'px-4 py-2 rounded-xl bg-surface',
+    activeButtonClassName: 'bg-primary/15',
+    isOpen: true,
+  });
+  assert.match(custom, /px-4 py-2 rounded-xl bg-surface/);
+  assert.match(custom, /bg-primary\/15/);
+});
+
+test('resolveDropdownHorizontalAnchor keeps 288px menus inside viewport across RTL positions', () => {
+  // Button near left edge in RTL -> grows rightward cleanly with left-0
+  assert.equal(
+    resolveDropdownHorizontalAnchor({
+      triggerLeft: 24,
+      triggerRight: 164,
+      viewportWidth: 1280,
+      isRtl: true,
+    }),
+    'left-0'
+  );
+
+  // Button stacked on the right edge on narrow tablet -> left-0 would overflow, so switch to right-0
+  assert.equal(
+    resolveDropdownHorizontalAnchor({
+      triggerLeft: 620,
+      triggerRight: 750,
+      viewportWidth: 768,
+      isRtl: true,
+    }),
+    'right-0'
+  );
+});
+

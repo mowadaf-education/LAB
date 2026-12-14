@@ -146,15 +146,28 @@ export function parseCookieHeader(cookieHeader?: string | null): Record<string, 
   return cookies;
 }
 
+export interface SessionSetCookieOptions {
+  secure?: boolean;
+}
+
 export function formatPersistentSessionSetCookie(
   sealedValue: string,
-  maxAgeSeconds: number = SESSION_MAX_AGE_SECONDS
+  maxAgeSeconds: number = SESSION_MAX_AGE_SECONDS,
+  options: SessionSetCookieOptions = {}
 ): string {
   const safeMaxAge = Math.max(0, Math.floor(maxAgeSeconds));
+  const useSecure = options.secure ?? true;
+  if (!useSecure) {
+    return `${SESSION_COOKIE_NAME}=${encodeURIComponent(sealedValue)}; Max-Age=${safeMaxAge}; Path=/; HttpOnly; SameSite=Lax`;
+  }
   return `${SESSION_COOKIE_NAME}=${encodeURIComponent(sealedValue)}; Max-Age=${safeMaxAge}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned`;
 }
 
-export function formatClearSessionSetCookie(): string {
+export function formatClearSessionSetCookie(options: SessionSetCookieOptions = {}): string {
+  const useSecure = options.secure ?? true;
+  if (!useSecure) {
+    return `${SESSION_COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax`;
+  }
   return `${SESSION_COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=None; Partitioned`;
 }
 

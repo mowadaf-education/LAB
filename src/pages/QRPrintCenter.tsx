@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { PrintService } from '../services/printService';
 import { getEquipment } from '../lib/api/equipment';
 import { getChemicals } from '../lib/api/chemicals';
@@ -237,6 +238,12 @@ export default function QRPrintCenter() {
             <Sliders size={18} />
             <span>تنسيق الملصقات ({qrConfig.preset})</span>
           </button>
+
+          <PageActionsSlot
+            appearance="soft-2xl"
+            buttonClassName="px-5 py-3 rounded-2xl font-bold text-sm shadow-sm"
+            className="gap-3"
+          />
 
           <button
             onClick={handlePrintStickers}

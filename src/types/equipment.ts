@@ -113,8 +113,75 @@ export interface Equipment {
   decennialReview?: string;
   smartNameAr?: string;
   smartDescriptionAr?: string;
+  designationFr?: string;
+  fichier?: string;
+  section?: string;
   imageKeyword?: string;
+  imageUrl?: string;
   lastSmartUpdate?: any;
+}
+
+export function createEmptyEquipmentDraft(): Partial<Equipment> {
+  return {
+    name: '',
+    smartNameAr: '',
+    imageKeyword: '',
+    type: 'glassware',
+    typeManuallySet: false,
+    serialNumber: '',
+    status: 'functional',
+    totalQuantity: 0,
+    availableQuantity: 0,
+    brokenQuantity: 0,
+    lastCalibration: '',
+    nextCalibration: '',
+    supplier: '',
+    location: '',
+    notes: '',
+    smartDescriptionAr: '',
+    source: '',
+    price: '',
+    registrationDate: '',
+    exitDate: '',
+    foundationalInventory: '',
+    decennialReview: '',
+    imageUrl: '',
+  };
+}
+
+export function buildEquipmentFormDraft(item: Equipment): Partial<Equipment> {
+  const totalQty = Number(item.totalQuantity) || 0;
+  const brokenQty = Number(item.brokenQuantity) || 0;
+  const availableQty =
+    item.availableQuantity !== undefined && item.availableQuantity !== null
+      ? Number(item.availableQuantity) || 0
+      : Math.max(0, totalQty - brokenQty);
+
+  return {
+    name: item.name || '',
+    smartNameAr: item.smartNameAr || '',
+    imageKeyword: item.imageKeyword || '',
+    type: item.type || 'other',
+    typeManuallySet: Boolean(item.typeManuallySet),
+    serialNumber: item.serialNumber || '',
+    status: item.status || 'functional',
+    totalQuantity: totalQty,
+    availableQuantity: availableQty,
+    brokenQuantity: brokenQty,
+    lastCalibration: item.lastCalibration || '',
+    nextCalibration: item.nextCalibration || '',
+    supplier: item.supplier || '',
+    location: item.location || '',
+    notes: item.notes || '',
+    smartDescriptionAr: item.smartDescriptionAr || '',
+    source: item.source || '',
+    price: item.price || '',
+    registrationDate: item.registrationDate || '',
+    exitDate: item.exitDate || '',
+    foundationalInventory: item.foundationalInventory || '',
+    decennialReview: item.decennialReview || '',
+    imageUrl: item.imageUrl || '',
+  };
 }
 
 export interface MaintenanceLog {

@@ -265,3 +265,82 @@ export function buildUniversalPrintPreviewData(
     notes: `تم توليد هذا المستند تلقائياً من محتوى الصفحة النشطة (${extracted.rows.length} سجل).`,
   };
 }
+
+export type PageActionAppearance = 'default' | 'soft-2xl' | 'pill';
+
+export function resolveUnifiedActionButtonClasses(options: {
+  appearance?: PageActionAppearance;
+  isOpen?: boolean;
+  buttonClassName?: string;
+  activeButtonClassName?: string;
+}): string {
+  const {
+    appearance = 'default',
+    isOpen = false,
+    buttonClassName,
+    activeButtonClassName,
+  } = options;
+
+  const baseTransition =
+    'inline-flex items-center gap-1.5 sm:gap-2 transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60';
+
+  if (buttonClassName && buttonClassName.trim().length > 0) {
+    const activeStyle =
+      activeButtonClassName && activeButtonClassName.trim().length > 0
+        ? activeButtonClassName
+        : 'ring-2 ring-primary/35 border-primary/50 bg-primary/10 text-primary';
+    return isOpen
+      ? `${baseTransition} ${buttonClassName} ${activeStyle}`
+      : `${baseTransition} ${buttonClassName}`;
+  }
+
+  switch (appearance) {
+    case 'pill':
+      return isOpen
+        ? `${baseTransition} px-5 py-3 rounded-full border-2 border-primary bg-primary/10 text-primary text-xs sm:text-sm font-black shadow-md`
+        : `${baseTransition} px-5 py-3 rounded-full border-2 border-primary/15 bg-surface text-primary hover:bg-primary/5 text-xs sm:text-sm font-black shadow-md active:scale-95`;
+    case 'soft-2xl':
+      return isOpen
+        ? `${baseTransition} px-5 py-3 rounded-2xl border border-primary/45 bg-primary/10 text-primary text-xs sm:text-sm font-black shadow-sm`
+        : `${baseTransition} px-5 py-3 rounded-2xl border border-outline/15 bg-surface text-primary hover:bg-surface-container-low text-xs sm:text-sm font-black shadow-sm active:scale-95`;
+    case 'default':
+    default:
+      return isOpen
+        ? `${baseTransition} px-3.5 py-2.5 min-h-[40px] rounded-xl border border-primary/40 bg-primary/10 text-primary text-xs font-bold shadow-xs`
+        : `${baseTransition} px-3.5 py-2.5 min-h-[40px] rounded-xl border border-outline/15 bg-surface-container-low text-primary hover:bg-surface hover:border-primary/30 text-xs font-bold`;
+  }
+}
+
+export function resolveDropdownHorizontalAnchor(options: {
+  triggerLeft: number;
+  triggerRight: number;
+  viewportWidth: number;
+  menuWidth?: number;
+  isRtl?: boolean;
+  edgePadding?: number;
+}): 'left-0' | 'right-0' {
+  const {
+    triggerLeft,
+    triggerRight,
+    viewportWidth,
+    menuWidth = 288,
+    isRtl = true,
+    edgePadding = 12,
+  } = options;
+
+  // Anchoring `left-0` puts menu across [triggerLeft, triggerLeft + menuWidth]
+  const fitsAlignLeft = triggerLeft + menuWidth <= viewportWidth - edgePadding;
+  // Anchoring `right-0` puts menu across [triggerRight - menuWidth, triggerRight]
+  const fitsAlignRight = triggerRight - menuWidth >= edgePadding;
+
+  if (isRtl) {
+    if (fitsAlignLeft) return 'left-0';
+    if (fitsAlignRight) return 'right-0';
+    return triggerLeft <= viewportWidth - triggerRight ? 'left-0' : 'right-0';
+  }
+
+  if (fitsAlignRight) return 'right-0';
+  if (fitsAlignLeft) return 'left-0';
+  return viewportWidth - triggerRight >= triggerLeft ? 'left-0' : 'right-0';
+}
+

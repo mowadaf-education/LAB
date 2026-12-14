@@ -274,7 +274,7 @@ export const ROUTE_ARABIC_LABELS: Record<string, string> = {
   [ROUTES.CHEMICALS]: 'الكواشف الكيميائية',
   [ROUTES.GLASSWARE_STORE]: 'مخزن الزجاجيات',
   [ROUTES.EQUIPMENT]: 'التجهيزات المخبرية',
-  [ROUTES.INVENTORY_CARDS]: 'سجل بطاقات الجرد',
+  [ROUTES.INVENTORY_CARDS]: 'بطاقات الجرد',
   [ROUTES.TECH_INVENTORY]: 'جرد التجهيزات التقنية',
   [ROUTES.CONSUMABLES_SDS]: 'المستهلكات وبطاقات الأمان',
   [ROUTES.GLASSWARE_BREAKAGE]: 'الزجاجيات والكسور',

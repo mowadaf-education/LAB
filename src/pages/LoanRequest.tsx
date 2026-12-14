@@ -20,6 +20,7 @@ import { cn, formatSchoolWithCommune, resolveActiveLabRank } from '../lib/utils'
 import { logActivity, LogAction, LogModule } from '../services/loggingService';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { PDFService } from '../services/pdfService';
 import { useFeedback } from '../context/FeedbackContext';
 
@@ -266,7 +267,7 @@ export default function LoanRequest() {
             </div>
           </div>
           
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button 
               type="button"
               onClick={handleReset} 
@@ -275,6 +276,11 @@ export default function LoanRequest() {
             >
               <RotateCcw size={24} />
             </button>
+            <PageActionsSlot
+              appearance="soft-2xl"
+              buttonClassName="px-5 py-3.5 rounded-2xl font-black text-sm shadow-sm"
+              className="gap-3"
+            />
             <button 
               type="button"
               onClick={handleSave}

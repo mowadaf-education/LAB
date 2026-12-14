@@ -5,6 +5,7 @@ import { useUserRole } from '../context/UserRoleContext';
 import { useSchool } from '../context/SchoolContext';
 import { useFeedback } from '../context/FeedbackContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { isRouteAllowedForRole } from '../config/permissions';
 import {
   FlaskConical,
@@ -28,6 +29,7 @@ import {
   Search,
   AlertTriangle,
   CheckCircle2,
+  BookOpen,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
@@ -72,7 +74,7 @@ const INVENTORY_SECTIONS: InventorySection[] = [
         path: ROUTES.CHEMICALS,
       },
       {
-        title: 'مخزن الزجاجيات وبطاقات المخزون',
+        title: 'مخزن الزجاجيات',
         desc: 'مخزن مخصص للزجاجيات المخبرية بنماذج قياسية مصورة وطباعة بطاقات المخزون.',
         icon: Beaker,
         accentClass: 'bg-sky-500/10 text-sky-700 dark:text-sky-300',
@@ -86,11 +88,18 @@ const INVENTORY_SECTIONS: InventorySection[] = [
         path: ROUTES.EQUIPMENT,
       },
       {
-        title: 'سجل بطاقات الجرد',
+        title: 'بطاقات الجرد',
         desc: 'سجل رسمي لبطاقات الجرد الدائم للأجهزة والتجهيزات (باستثناء الزجاجيات والمواد).',
         icon: Database,
         accentClass: 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300',
         path: ROUTES.INVENTORY_CARDS,
+      },
+      {
+        title: 'السجلات الرسمية (24-2 · 25-2 · 34-3 · 36-3)',
+        desc: 'سجل الجرد العام، دفتر الجرد الدائم، سجل الجرد العام للمخابر، وسجل استعمال الوسائل المخبرية.',
+        icon: BookOpen,
+        accentClass: 'bg-primary/10 text-primary',
+        path: ROUTES.OFFICIAL_REGISTRIES,
       },
       {
         title: 'جرد التجهيزات التقنية',
@@ -310,13 +319,13 @@ export default function InventoryDashboard() {
         }));
       const ws = XLSX.utils.json_to_sheet(equipRows);
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'سجل بطاقات الجرد');
+      XLSX.utils.book_append_sheet(wb, ws, 'بطاقات الجرد');
       const dateTag = new Date().toISOString().split('T')[0];
       XLSX.writeFile(wb, `سجل_بطاقات_الجرد_${schoolName || 'المؤسسة'}_${dateTag}.xlsx`);
       notify(`تم تصدير ${equipRows.length} بطاقة جرد إلى Excel`, 'success');
     } catch (err) {
       console.error('Inventory cards Excel export error:', err);
-      notify('تعذر تصدير سجل بطاقات الجرد', 'error');
+      notify('تعذر تصدير بطاقات الجرد', 'error');
     }
   };
 
@@ -400,7 +409,7 @@ export default function InventoryDashboard() {
     extraExportItems: [
       {
         id: 'inv-dash-cards-excel',
-        label: `تصدير سجل بطاقات الجرد (${summary.equipmentCount})`,
+        label: `تصدير بطاقات الجرد (${summary.equipmentCount})`,
         icon: 'excel',
         onClick: handleExportCardsExcel,
       },
@@ -428,7 +437,7 @@ export default function InventoryDashboard() {
         </div>
 
         {/* Grouped Command Clusters */}
-        <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {canPrintCards && (
             <button
               type="button"
@@ -439,6 +448,10 @@ export default function InventoryDashboard() {
               <span>بطاقات الجرد</span>
             </button>
           )}
+          <PageActionsSlot
+            buttonClassName="px-3.5 py-2.5 rounded-xl bg-surface-container-low border border-outline/15 text-xs font-black text-primary hover:bg-surface"
+            className="gap-2"
+          />
           <button
             type="button"
             onClick={() => setIsScannerOpen(true)}

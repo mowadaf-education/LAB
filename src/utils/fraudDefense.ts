@@ -33,6 +33,28 @@ export function resolveRecaptchaSiteKey(sources: RecaptchaSiteKeySources): strin
   return '';
 }
 
+export interface AppCheckSiteKeySources {
+  envAppCheckSiteKey?: string | null;
+  envRecaptchaSiteKey?: string | null;
+  configSiteKey?: string | null;
+}
+
+/**
+ * Resolves the reCAPTCHA Enterprise site key used by Firebase App Check.
+ * Prefers explicit `VITE_FIREBASE_APP_CHECK_SITE_KEY` and falls back to
+ * `VITE_RECAPTCHA_SITE_KEY` / `firebase-applet-config.json` `recaptchaSiteKey`.
+ */
+export function resolveAppCheckSiteKey(sources: AppCheckSiteKeySources): string {
+  const appCheckKey =
+    typeof sources.envAppCheckSiteKey === 'string' ? sources.envAppCheckSiteKey.trim() : '';
+  if (appCheckKey) return appCheckKey;
+
+  return resolveRecaptchaSiteKey({
+    envSiteKey: sources.envRecaptchaSiteKey,
+    configSiteKey: sources.configSiteKey,
+  });
+}
+
 /**
  * Normalizes a Firebase Auth error object or code string into a canonical `auth/...` code.
  */

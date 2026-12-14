@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useSchool } from '../context/SchoolContext';
 import { useRegisterPageAi } from '../context/PageAiContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { onSnapshot, query, addDoc, serverTimestamp, orderBy, limit, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { getUserCollection } from '../firebase';
 import { useFeedback } from '../context/FeedbackContext';
@@ -363,6 +364,11 @@ export default function Safety() {
             <Plus size={20} />
             إضافة معدات
           </button>
+          <PageActionsSlot
+            appearance="pill"
+            buttonClassName="bg-surface-container-low text-primary border border-outline/20 px-6 py-3.5 rounded-full font-bold hover:bg-surface-container-high hover:border-outline/40"
+            className="gap-3"
+          />
           <button 
             onClick={() => setIsLogIncidentModalOpen(true)}
             className="bg-primary text-on-primary px-8 py-3.5 rounded-full flex items-center gap-2 font-bold shadow-xl shadow-primary/20 hover:bg-primary-container hover:shadow-2xl transition-all active:scale-95"

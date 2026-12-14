@@ -917,7 +917,7 @@ export default function GlasswareSmartAIModal({
                   <div className="min-w-0">
                     <div className="text-xs font-black text-primary flex items-center gap-1.5">
                       <Package size={14} />
-                      <span>إضافة إلى مخزن الزجاجيات وبطاقات المخزون</span>
+                      <span>إضافة إلى مخزن الزجاجيات</span>
                     </div>
                     <p className="text-[11px] text-secondary/75">
                       ينشئ بطاقة مخزون نشطة بالسعة والكمية المحددة

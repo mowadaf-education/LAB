@@ -7,6 +7,7 @@ import { auth, handleFirestoreError, OperationType, getUserCollection } from '..
 import { useNavigate } from 'react-router-dom';
 import { useRegisterPageAi } from '../context/PageAiContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { ROUTES } from '../config/routes';
 import {
   FileText,
@@ -384,6 +385,9 @@ export default function Reports() {
             <FileText size={15} />
             <span>التقرير اليومي</span>
           </button>
+          <PageActionsSlot
+            buttonClassName="px-4 py-2.5 rounded-xl bg-surface-container-low text-primary border border-outline/15 hover:border-primary/35 text-xs font-bold"
+          />
         </div>
       </header>
 

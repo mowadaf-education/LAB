@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import type { FirebaseApp } from 'firebase/app';
 import {
   browserLocalPersistence,
+  browserSessionPersistence,
+  inMemoryPersistence,
   indexedDBLocalPersistence,
   type Auth,
   type Persistence,
@@ -11,13 +13,17 @@ import {
 } from 'firebase/auth';
 import {
   ServerCookiePersistence,
+  applyKeepSignedInPersistence,
   attachAuthStateObserver,
   buildAuthPersistenceHierarchy,
   clearServerSessionCookie,
   ensureAuthPersistenceConfigured,
+  getKeepSignedInPreference,
   initializePersistentAuth,
   probeStorageWritable,
+  requestIframeStorageAccessSafely,
   resetServerCookieSessionCacheForTest,
+  setKeepSignedInPreference,
   syncServerSessionCookie,
   waitForAuthStateReady,
   type ServerSessionUserJson,
@@ -419,3 +425,185 @@ test('attachAuthStateObserver never subscribes if unmounted before persistenceRe
 
   assert.equal(subscribeCalls, 0);
 });
+
+test('getKeepSignedInPreference and setKeepSignedInPreference default to true, persist toggle, and tolerate SecurityError storage', () => {
+  resetServerCookieSessionCacheForTest();
+  const store = new Map<string, string>();
+  const memoryStorage: StorageProbeTarget = {
+    getItem: (k) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k, v) => {
+      store.set(k, v);
+    },
+    removeItem: (k) => {
+      store.delete(k);
+    },
+  };
+
+  assert.equal(getKeepSignedInPreference(memoryStorage), true);
+
+  setKeepSignedInPreference(false, memoryStorage);
+  assert.equal(getKeepSignedInPreference(memoryStorage), false);
+
+  setKeepSignedInPreference(true, memoryStorage);
+  assert.equal(getKeepSignedInPreference(memoryStorage), true);
+
+  const throwingStorage: StorageProbeTarget = {
+    getItem: () => {
+      throw new Error('SecurityError');
+    },
+    setItem: () => {
+      throw new Error('SecurityError');
+    },
+    removeItem: () => {},
+  };
+
+  setKeepSignedInPreference(false);
+  assert.equal(getKeepSignedInPreference(throwingStorage), false);
+  setKeepSignedInPreference(true);
+  assert.equal(getKeepSignedInPreference(throwingStorage), true);
+  resetServerCookieSessionCacheForTest();
+});
+
+test('ServerCookiePersistence ignores non-authUser keys and awaits POST /api/auth/session on _set', async () => {
+  resetServerCookieSessionCacheForTest();
+  const originalWindow = (globalThis as any).window;
+  const originalFetch = globalThis.fetch;
+
+  const calls: Array<{ method: string; url: string }> = [];
+  const sampleSession: ServerSessionUserJson = {
+    uid: 'user-set-1',
+    email: 'teacher@example.dz',
+    emailVerified: true,
+    isAnonymous: false,
+    apiKey: 'web-api-key',
+    appName: '[DEFAULT]',
+    stsTokenManager: {
+      refreshToken: 'refresh-set-1',
+      accessToken: 'id-token-set-1',
+      expirationTime: Date.now() + 3600_000,
+    },
+  };
+
+  (globalThis as any).window = { location: { hostname: 'localhost' } };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), method: init?.method || 'GET' });
+    return new Response(JSON.stringify({ ok: true, authenticated: false }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const persistence = new ServerCookiePersistence();
+    assert.equal(await persistence._get('firebase:persistence:key:[DEFAULT]'), null);
+    assert.equal(calls.length, 0);
+
+    await persistence._set('firebase:persistence:key:[DEFAULT]', 'LOCAL');
+    assert.equal(calls.length, 0);
+
+    await persistence._set('firebase:authUser:key:[DEFAULT]', sampleSession);
+    assert.equal(calls.filter((c) => c.method === 'POST').length, 1);
+  } finally {
+    resetServerCookieSessionCacheForTest();
+    (globalThis as any).window = originalWindow;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('ensureAuthPersistenceConfigured waits for _initializationPromise without overwriting resolved LOCAL persistence', async () => {
+  resetServerCookieSessionCacheForTest();
+  let initResolved = false;
+  let setPersistenceCalled = false;
+
+  const mockAuth = {
+    currentUser: null,
+    setPersistence: async () => {
+      setPersistenceCalled = true;
+    },
+    _getPersistenceType: () => 'LOCAL',
+    _initializationPromise: Promise.resolve().then(() => {
+      initResolved = true;
+    }),
+  } as unknown as Auth;
+
+  await ensureAuthPersistenceConfigured(mockAuth);
+  assert.equal(initResolved, true);
+  assert.equal(setPersistenceCalled, false);
+});
+
+test('applyKeepSignedInPersistence switches to session/memory persistence and clears server cookie when unchecked', async () => {
+  resetServerCookieSessionCacheForTest();
+  const originalWindow = (globalThis as any).window;
+  const originalFetch = globalThis.fetch;
+
+  const calls: string[] = [];
+  const applied: Persistence[] = [];
+
+  (globalThis as any).window = { location: { hostname: 'localhost' } };
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push(init?.method || 'GET');
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  const mockAuth = { currentUser: null } as unknown as Auth;
+
+  try {
+    await applyKeepSignedInPersistence(mockAuth, false, {
+      setPersistenceFn: async (_auth, persistence) => {
+        applied.push(persistence);
+      },
+    });
+
+    assert.equal(getKeepSignedInPreference(), false);
+    assert.ok(calls.includes('DELETE'));
+    assert.ok(
+      applied[0] === browserSessionPersistence || applied[0] === inMemoryPersistence
+    );
+  } finally {
+    resetServerCookieSessionCacheForTest();
+    (globalThis as any).window = originalWindow;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('requestIframeStorageAccessSafely resolves false promptly when requestStorageAccess stalls', async () => {
+  const originalDocument = (globalThis as any).document;
+  (globalThis as any).document = {
+    hasStorageAccess: () => Promise.resolve(false),
+    requestStorageAccess: () => new Promise<void>(() => {}),
+  };
+
+  try {
+    const start = Date.now();
+    const granted = await requestIframeStorageAccessSafely(30);
+    assert.equal(granted, false);
+    assert.ok(Date.now() - start < 250);
+  } finally {
+    (globalThis as any).document = originalDocument;
+  }
+});
+
+test('applyKeepSignedInPersistence skips redundant setPersistence when auth already uses matching LOCAL persistence', async () => {
+  resetServerCookieSessionCacheForTest();
+  let setPersistenceCalls = 0;
+
+  const mockAuth = {
+    currentUser: null,
+    _getPersistenceType: () => 'LOCAL',
+    setPersistence: async () => {
+      setPersistenceCalls += 1;
+    },
+  } as unknown as Auth;
+
+  try {
+    await applyKeepSignedInPersistence(mockAuth, true);
+    assert.equal(getKeepSignedInPreference(), true);
+    assert.equal(setPersistenceCalls, 0);
+  } finally {
+    resetServerCookieSessionCacheForTest();
+  }
+});
+

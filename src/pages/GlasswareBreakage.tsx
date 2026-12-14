@@ -18,6 +18,7 @@ import { useFirestoreCollection } from '../hooks/useFirestoreCollection';
 import { usePdfPreview } from '../context/PdfPreviewContext';
 import { usePrintSettings } from '../context/PrintSettingsContext';
 import { useRegisterPageActions } from '../context/PageActionsContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { useFeedback } from '../context/FeedbackContext';
 import { PDFService } from '../services/pdfService';
 import { Link } from 'react-router-dom';
@@ -475,6 +476,11 @@ export default function GlasswareBreakage({ isNested = false }: { isNested?: boo
               <Sparkles size={18} />
               إضافة النماذج
             </button>
+            <PageActionsSlot
+              appearance="pill"
+              buttonClassName="bg-surface text-primary border-2 border-primary/10 px-5 py-3 rounded-full font-black text-sm shadow-md hover:bg-primary/5"
+              className="gap-3"
+            />
             <button 
               onClick={handleAddItem}
               className="bg-primary text-on-primary px-6 py-3 rounded-full font-black flex items-center gap-2 shadow-2xl shadow-primary/30 hover:bg-primary-container transition-all active:scale-95 text-sm"

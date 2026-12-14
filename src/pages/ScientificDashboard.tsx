@@ -22,6 +22,7 @@ import { useUserRole } from '../context/UserRoleContext';
 import { useSystemConfig } from '../context/SystemConfigContext';
 import { auth, authPersistenceReady, isProjectOwner } from '../firebase';
 import { attachAuthStateObserver } from '../utils/authPersistence';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 import { motion } from 'motion/react';
 import { cn } from '../lib/utils';
 
@@ -255,13 +256,18 @@ export default function ScientificDashboard() {
           </p>
         </div>
 
-        <button
-          onClick={() => navigate(roleConfig?.defaultPath || ROUTES.HOME)}
-          className="bg-surface-container-lowest text-primary border border-outline/15 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 hover:border-primary/40 transition-colors cursor-pointer"
-        >
-          <ArrowLeft size={18} />
-          <span>العودة للرئيسية</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <PageActionsSlot
+            buttonClassName="bg-surface-container-lowest text-primary border border-outline/15 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold hover:border-primary/40"
+          />
+          <button
+            onClick={() => navigate(roleConfig?.defaultPath || ROUTES.HOME)}
+            className="bg-surface-container-lowest text-primary border border-outline/15 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 hover:border-primary/40 transition-colors cursor-pointer"
+          >
+            <ArrowLeft size={18} />
+            <span>العودة للرئيسية</span>
+          </button>
+        </div>
       </header>
 
       {/* Sections */}

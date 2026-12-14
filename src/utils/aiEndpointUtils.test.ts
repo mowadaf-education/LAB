@@ -36,8 +36,12 @@ test('shouldAttemptConfiguredExpressApi and resolveExpressApiUrl enable static h
   assert.equal(getConfiguredApiBaseUrl('https://api.example.run.app/'), 'https://api.example.run.app');
   assert.equal(getConfiguredApiBaseUrl('http://insecure.example.com'), '');
   assert.equal(
-    resolveExpressApiUrl('/api/auth/session', 'https://api.example.run.app/'),
+    resolveExpressApiUrl('/api/auth/session', 'https://api.example.run.app/', 'mowadaf-education.github.io'),
     'https://api.example.run.app/api/auth/session'
+  );
+  assert.equal(
+    resolveExpressApiUrl('/api/gemini', 'https://ais-pre-abc.europe-west2.run.app', 'ais-dev-abc.europe-west2.run.app'),
+    '/api/gemini'
   );
   assert.equal(resolveExpressApiUrl('/api/auth/session', ''), '/api/auth/session');
 });

@@ -71,10 +71,70 @@ const GENERAL_ARABIC_REPLACEMENTS: Array<[RegExp, string]> = [
   [/أنبوب/g, 'tube'],
   [/قارورة|زجاجة/g, 'bottle'],
   [/كأس/g, 'beaker'],
-  [/مخبري|مخبرية|زجاجي|زجاجية/g, 'laboratory glassware'],
+  [/مجهر|ميكروسكوب/g, 'microscope'],
+  [/ميزان/g, 'balance scale'],
+  [/محرار|ترمومتر/g, 'thermometer'],
+  [/راسم/g, 'oscilloscope'],
+  [/مولد|منبع/g, 'power supply generator'],
+  [/عدسة/g, 'optical lens'],
+  [/موشور|منشور/g, 'optical prism'],
+  [/مطفأ|طفاية/g, 'fire extinguisher'],
+  [/هيكل/g, 'anatomical skeleton'],
+  [/مجسم|نموذج/g, 'anatomical model'],
+  [/حامل/g, 'laboratory stand'],
+  [/ملقط/g, 'tongs forceps'],
+  [/مخبري|مخبرية|زجاجي|زجاجية/g, 'laboratory'],
   [/مدرج|مدرجة/g, 'graduated'],
   [/عيارية|عياري/g, 'volumetric'],
   [/خزفي|خزفية/g, 'porcelain'],
+];
+
+const ARABIC_EQUIPMENT_TO_SCIENTIFIC_MAP: Array<[RegExp, string]> = [
+  [/مجهر\s*(?:ضوئي|ثنائي\s*العينية|بيولوجي)|ميكروسكوب|microscope/i, 'optical binocular microscope laboratory'],
+  [/مجهر\s*(?:إلكتروني|رقمي)|digital\s*microscope/i, 'digital laboratory microscope'],
+  [/مكبرة|عدسة\s*مكبرة|loupe/i, 'magnifying glass hand lens laboratory'],
+  [/موشور|منشور\s*زجاجي|prisme/i, 'optical glass prism physics'],
+  [/عدسة\s*(?:مقربة|محدبة|مقعرة|مبعدة)|lentille/i, 'optical lens physics laboratory'],
+  [/منضدة\s*بصرية|طاولة\s*بصرية|حوض\s*ضوئي|banc\s*optique/i, 'optical bench physics experiment'],
+  [/منبع\s*ليزر|ليزر|laser/i, 'HeNe laser optics physics laboratory'],
+  [/مطياف|سبكترومتر|spectrom[èe]tre|spectroscope/i, 'optical spectrometer laboratory'],
+  [/راسم\s*(?:الاهتزاز|الذبذبات|المهبطي)|أوسيلوسكوب|oscilloscope/i, 'digital storage oscilloscope laboratory'],
+  [/مولد\s*(?:التوترات|الترددات|الإشارات|كهربائي|تيار)?|منبع\s*(?:تغذية|تيار|توتر)|gbf|g[ée]n[ée]rateur|alimentation\s*stabilis[ée]e/i, 'laboratory bench DC power supply generator'],
+  [/متعدد\s*القياسات|ملتيمتر|multim[èe]tre|multimeter/i, 'digital multimeter electronics laboratory'],
+  [/أمبير\s*متر|امبيرمتر|amp[èe]rem[èe]tre|ammeter/i, 'analog ammeter physics laboratory'],
+  [/فولط\s*متر|فولتمتر|voltm[èe]tre|voltmeter/i, 'analog voltmeter physics laboratory'],
+  [/غلفانومتر|جلفانومتر|galvanom[èe]tre/i, 'galvanometer physics laboratory'],
+  [/معدلة|ريوستات|rh[ée]ostat/i, 'sliding rheostat variable resistor physics'],
+  [/ميزان\s*(?:إلكتروني|حساس|رقمي|دقيق)|balance\s*(?:de\s*pr[ée]cision|[ée]lectronique)/i, 'analytical digital balance laboratory scale'],
+  [/ميزان\s*روبربال|balance\s*roberval/i, 'Roberval balance scale physics'],
+  [/دينامومتر|ربيعة|dynamom[èe]tre|spring\s*scale/i, 'spring scale dynamometer physics'],
+  [/بارومتر|مانومتر|barom[èe]tre|manom[èe]tre/i, 'aneroid barometer pressure gauge'],
+  [/ميقاتية|كرونومتر|chronom[èe]tre|stopwatch/i, 'laboratory stopwatch chronometer'],
+  [/مقياس\s*(?:الأس\s*الهيدروجيني|الحموضة)|ph[\s-]*m[èe]tre|ph\s*meter/i, 'digital pH meter laboratory'],
+  [/مقياس\s*الناقلية|conductim[èe]tre/i, 'conductivity meter laboratory'],
+  [/قدم\s*قنوية|pied\s*[àa]\s*coulisse|caliper/i, 'vernier caliper physics measurement'],
+  [/ميكرومتر|بالمير|microm[èe]tre|palmer/i, 'micrometer screw gauge physics'],
+  [/موقد\s*بنسن|bec\s*bunsen|bunsen\s*burner/i, 'Bunsen burner chemistry laboratory'],
+  [/حامل\s*(?:مخبري|معدني|سحاحات)|support\s*universel|retort\s*stand/i, 'laboratory retort ring stand clamp'],
+  [/خلاط\s*مغناطيسي|محرك\s*مغناطيسي|agitateur\s*magn[ée]tique|magnetic\s*stirrer/i, 'magnetic stirrer hot plate laboratory'],
+  [/مسخن\s*دورق|chauffe[\s-]*ballon|heating\s*mantle/i, 'laboratory heating mantle flask'],
+  [/حمام\s*مائي|حمام\s*مريم|bain[\s-]*marie|water\s*bath/i, 'laboratory water bath'],
+  [/طرد\s*مركزي|نابذة|centrifugeuse|centrifuge/i, 'laboratory benchtop centrifuge'],
+  [/أوتوكلاف|معقمة|autoclave/i, 'laboratory steam autoclave sterilizer'],
+  [/مضخة\s*(?:تفريغ|فراغ|هواء)|pompe\s*[àa]\s*vide|vacuum\s*pump/i, 'laboratory vacuum pump'],
+  [/هيكل\s*عظمي|squelette|human\s*skeleton/i, 'human skeleton anatomical model classroom'],
+  [/مجسم\s*(?:القلب|قلب)|mod[èe]le.*c[œo]ur|heart\s*model/i, 'human heart anatomical model biology'],
+  [/مجسم\s*(?:العين|عين)|eye\s*model/i, 'human eye anatomical model biology'],
+  [/مجسم\s*(?:الدماغ|مخ|رأس)|brain\s*model/i, 'human brain anatomical model biology'],
+  [/مجسم\s*(?:الأذن|أذن)|ear\s*model/i, 'human ear anatomical model biology'],
+  [/مجسم\s*(?:الجذع|جذع)|torse\s*humain|torso\s*model/i, 'human torso anatomical model'],
+  [/نموذج\s*(?:جزيئي|ذري)|mod[èe]le\s*mol[ée]culaire|molecular\s*model/i, 'ball and stick molecular model chemistry'],
+  [/عدة\s*(?:التشريح|تشريح)|trousse\s*de\s*dissection|dissection\s*kit/i, 'biology dissection kit instruments'],
+  [/واجهة\s*(?:إكزاو|exao)|لاقط|لواقط|capteur|data\s*logger/i, 'science data logger sensor interface laboratory'],
+  [/مسلاط|داتا\s*شو|vid[ée]oprojecteur|projector/i, 'multimedia data projector classroom'],
+  [/مطفأ|طفاية\s*حريق|extincteur|fire\s*extinguisher/i, 'CO2 fire extinguisher safety equipment'],
+  [/نظارات\s*(?:واقية|حماية)|lunettes\s*de\s*protection|safety\s*goggles/i, 'laboratory safety goggles protective eyewear'],
+  [/طاولة\s*مخبرية|منضدة\s*مخبرية|paillasse|lab\s*bench/i, 'science laboratory workbench'],
 ];
 
 /**
@@ -237,6 +297,68 @@ export function expandGlasswareWebSearchQueries(rawQuery: string, extraHint?: st
   }
 
   if (clean && queries.size < 3) {
+    queries.add(clean);
+  }
+
+  return Array.from(queries).slice(0, 4);
+}
+
+/**
+ * Expands any Arabic, French, or English laboratory equipment query (glassware, optics,
+ * electronics, measurement, biology, safety, tools) into targeted Wikimedia / Wikipedia search terms.
+ */
+export function expandEquipmentWebSearchQueries(
+  rawQuery: string,
+  extraHint?: string,
+  equipmentType?: string
+): string[] {
+  const clean = (rawQuery || '').trim();
+  const cleanHint = (extraHint || '').trim();
+  const combined = `${clean} ${cleanHint}`.trim();
+  if (!combined) return [];
+
+  const queries = new Set<string>();
+
+  for (const [pattern, mappedQuery] of ARABIC_EQUIPMENT_TO_SCIENTIFIC_MAP) {
+    if (pattern.test(combined)) {
+      queries.add(mappedQuery);
+    }
+  }
+
+  for (const [pattern, mappedQuery] of ARABIC_TO_SCIENTIFIC_MAP) {
+    if (pattern.test(combined)) {
+      queries.add(mappedQuery);
+    }
+  }
+
+  const latinCombined = `${cleanHint} ${clean}`
+    .replace(/[^\x20-\x7EÀ-ÿ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (latinCombined.length >= 3) {
+    const hasContext = /(lab|glass|microscope|oscilloscope|balance|sensor|optics|physics|chemistry|biology|safety|instrument|apparatus)/i.test(
+      latinCombined
+    );
+    const typeContext = equipmentType === 'glassware' ? 'laboratory glassware' : 'laboratory equipment';
+    queries.add(hasContext ? latinCombined : `${latinCombined} ${typeContext}`);
+  }
+
+  if (queries.size === 0 && clean) {
+    let rough = clean;
+    for (const [pat, rep] of GENERAL_ARABIC_REPLACEMENTS) {
+      rough = rough.replace(pat, ` ${rep} `);
+    }
+    const asciiRough = rough
+      .replace(/[^\x20-\x7E]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (asciiRough.length >= 3) {
+      queries.add(`${asciiRough} laboratory equipment`);
+    }
+  }
+
+  if (clean && queries.size < 4) {
     queries.add(clean);
   }
 

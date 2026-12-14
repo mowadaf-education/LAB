@@ -13,6 +13,7 @@ import { createGlassware } from '../lib/api/glassware';
 import { Users, Grid, Plus, Trash2, Calendar, User, CheckCircle2, ShieldAlert, Play, Square, Beaker, Save, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useFeedback } from '../context/FeedbackContext';
+import { PageActionsSlot } from '../components/layout/PageActionsSlot';
 
 export default function StudentGroups() {
   useSchool();
@@ -170,15 +171,22 @@ export default function StudentGroups() {
             متابعة الأفواج التربوية، توزيع طاولات العمل خلال الحصة، وتحديد المسؤولية عند الإتلاف بسهولة.
           </p>
         </div>
-        {!activeSession && activeTab === 'sessions' && (
-          <button 
-            onClick={() => setShowSessionModal(true)}
-            className="px-8 py-4 bg-tertiary text-on-tertiary rounded-2xl font-bold hover:shadow-lg hover:shadow-tertiary/30 transition-all flex items-center gap-3"
-          >
-            <Play size={24} />
-            <span>بدء حصة تطبيقية جديدة</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <PageActionsSlot
+            appearance="soft-2xl"
+            buttonClassName="px-6 py-4 bg-surface text-primary border border-outline/15 rounded-2xl font-bold hover:bg-surface-container-low"
+            className="gap-3"
+          />
+          {!activeSession && activeTab === 'sessions' && (
+            <button 
+              onClick={() => setShowSessionModal(true)}
+              className="px-8 py-4 bg-tertiary text-on-tertiary rounded-2xl font-bold hover:shadow-lg hover:shadow-tertiary/30 transition-all flex items-center gap-3"
+            >
+              <Play size={24} />
+              <span>بدء حصة تطبيقية جديدة</span>
+            </button>
+          )}
+        </div>
       </header>
 
       {/* Tabs */}

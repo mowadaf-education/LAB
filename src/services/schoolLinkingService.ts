@@ -300,15 +300,19 @@ export async function saveOrUpdateRegisteredSchool(schoolData: {
     console.warn('Updating director user doc warning:', uErr);
   }
 
-  // 4. Update localStorage and broadcast changes
+  // 4. Update localStorage safely and broadcast changes
   if (typeof window !== 'undefined') {
-    localStorage.setItem('algeria_lab_school_id', schoolId);
-    localStorage.setItem('algeria_lab_school_name', record.name);
-    localStorage.setItem('algeria_lab_directorate', record.directorate);
-    localStorage.setItem('algeria_lab_commune', record.commune);
-    localStorage.setItem('algeria_lab_academic_year', record.academicYear);
-    if (record.logoUrl) {
-      localStorage.setItem('algeria_lab_school_logo', record.logoUrl);
+    try {
+      window.localStorage.setItem('algeria_lab_school_id', schoolId);
+      window.localStorage.setItem('algeria_lab_school_name', record.name);
+      window.localStorage.setItem('algeria_lab_directorate', record.directorate);
+      window.localStorage.setItem('algeria_lab_commune', record.commune);
+      window.localStorage.setItem('algeria_lab_academic_year', record.academicYear);
+      if (record.logoUrl) {
+        window.localStorage.setItem('algeria_lab_school_logo', record.logoUrl);
+      }
+    } catch {
+      // Ignore restricted storage write errors
     }
     window.dispatchEvent(new Event('school_changed'));
     window.dispatchEvent(new Event('storage'));
